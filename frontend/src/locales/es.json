@@ -937,6 +937,8 @@
     "modeView": "Visualizar (solo lectura)",
     "modeEdit": "Edición",
     "modeCopy": "Copia independiente",
+    "copyNameLabel": "Nombre de la copia",
+    "copyNamePlaceholder": "Nombre para el destinatario (puede ser el mismo)",
     "modeShortView": "Solo lectura",
     "modeShortEdit": "Edición",
     "modeShortCopy": "Copia",

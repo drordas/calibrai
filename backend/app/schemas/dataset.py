@@ -41,6 +41,7 @@ class ShareUserOut(BaseModel):
 class DatasetShareRequest(BaseModel):
     target_user_id: int
     share_mode: str = "view"  # "view" | "edit" | "copy"
+    copy_name: Optional[str] = None
 
 
 class DatasetShareRespondRequest(BaseModel):

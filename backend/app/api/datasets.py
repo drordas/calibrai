@@ -77,16 +77,24 @@ def list_datasets(
         )
         .all()
     )
-    outgoing_shared_ids = {
-        s.dataset_id
-        for s in db.query(DatasetShare)
+    outgoing_shares = (
+        db.query(DatasetShare)
         .filter(
             DatasetShare.owner_user_id == current_user.id,
-            DatasetShare.share_mode.in_(["view", "edit"]),
             DatasetShare.status.in_(["pending", "accepted"]),
         )
         .all()
-    }
+    )
+    outgoing_shared_ids = set()
+    hidden_copy_ids = set()
+    for s in outgoing_shares:
+        if s.share_mode == "copy":
+            if s.source_dataset_id:
+                outgoing_shared_ids.add(s.source_dataset_id)
+            if s.target_user_id != current_user.id:
+                hidden_copy_ids.add(s.dataset_id)
+        elif s.share_mode in ("view", "edit"):
+            outgoing_shared_ids.add(s.dataset_id)
 
     owner_ids = {s.owner_user_id for s in incoming_shares}
     owners = (
@@ -101,6 +109,8 @@ def list_datasets(
 
     enriched: List[DatasetSummary] = []
     for ds in datasets:
+        if ds.id in hidden_copy_ids:
+            continue
         rec = records.get(ds.id)
         share = share_by_dataset.get(ds.id)
         is_owner = bool(rec and rec.owner_user_id == current_user.id)
@@ -200,9 +210,11 @@ def list_dataset_shares(
     shares = (
         db.query(DatasetShare)
         .filter(
-            DatasetShare.dataset_id == dataset_id,
+            or_(
+                DatasetShare.dataset_id == dataset_id,
+                DatasetShare.source_dataset_id == dataset_id,
+            ),
             DatasetShare.owner_user_id == current_user.id,
-            DatasetShare.share_mode.in_(["view", "edit"]),
             DatasetShare.status.in_(["pending", "accepted"]),
         )
         .all()
@@ -268,14 +280,22 @@ def revoke_dataset_share(
         db.query(DatasetShare)
         .filter(
             DatasetShare.id == share_id,
-            DatasetShare.dataset_id == dataset_id,
+            or_(
+                DatasetShare.dataset_id == dataset_id,
+                DatasetShare.source_dataset_id == dataset_id,
+            ),
             DatasetShare.owner_user_id == current_user.id,
         )
         .first()
     )
     if not share:
         raise HTTPException(status_code=404, detail="Compartición no encontrada")
+    is_copy = share.share_mode == "copy"
+    copy_ds_id = share.dataset_id
     db.delete(share)
+    if is_copy:
+        db.query(DatasetRecord).filter(DatasetRecord.dataset_id == copy_ds_id).delete(synchronize_session=False)
+        dataset_engine.delete_dataset(copy_ds_id)
     db.commit()
     return {"status": "revoked", "share_id": share_id}
 
@@ -310,18 +330,20 @@ def share_dataset(
         )
 
     target_dataset_id = dataset_id
+    copy_display_name: Optional[str] = None
     if mode == "copy":
         meta = dataset_engine.datasets.get(dataset_id)
         src_path = meta.get("file_path") if meta else None
         if not src_path or not Path(src_path).exists():
             raise HTTPException(status_code=500, detail="No se encontró el archivo origen del dataset para copiar")
+        copy_display_name = (req.copy_name or "").strip() or ds.name
         copy_stem = f"copy_{uuid.uuid4().hex[:8]}_{Path(src_path).stem}"
         copy_filename = f"{copy_stem}{Path(src_path).suffix}"
         copy_path = settings.upload_dir / copy_filename
         shutil.copy2(src_path, copy_path)
         copied_summary = dataset_engine.register_dataset(
             file_path=copy_path,
-            name=f"{ds.name} (Copia)",
+            name=copy_display_name,
             is_sample=False,
             dataset_id=f"upload_{copy_stem}",
             is_ground_truth=ds.is_ground_truth,
@@ -332,7 +354,7 @@ def share_dataset(
             DatasetRecord(
                 dataset_id=target_dataset_id,
                 owner_user_id=target_user.id,
-                display_name=f"{ds.name} (Copia)",
+                display_name=copy_display_name,
                 is_ground_truth=ds.is_ground_truth,
             )
         )
@@ -359,6 +381,7 @@ def share_dataset(
             target_user_id=target_user.id,
             share_mode=mode,
             status="pending",
+            custom_name=copy_display_name,
         )
     )
     db.commit()

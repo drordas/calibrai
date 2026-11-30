@@ -937,6 +937,8 @@
     "modeView": "View only (read-only)",
     "modeEdit": "Edit",
     "modeCopy": "Independent copy",
+    "copyNameLabel": "Copy name",
+    "copyNamePlaceholder": "Name for recipient (can match original)",
     "modeShortView": "Read-only",
     "modeShortEdit": "Edit",
     "modeShortCopy": "Copy",

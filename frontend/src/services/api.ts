@@ -232,12 +232,17 @@ export async function fetchShareableUsers(
 export async function shareDatasetWithUser(
   datasetId: string,
   targetUserId: number,
-  shareMode: "view" | "edit" | "copy" = "view"
+  shareMode: "view" | "edit" | "copy" = "view",
+  copyName?: string
 ): Promise<void> {
   const res = await fetch(`${API_BASE}/datasets/${datasetId}/share`, {
     method: "POST",
     headers: getAuthHeaders(),
-    body: JSON.stringify({ target_user_id: targetUserId, share_mode: shareMode }),
+    body: JSON.stringify({
+      target_user_id: targetUserId,
+      share_mode: shareMode,
+      ...(shareMode === "copy" && copyName?.trim() ? { copy_name: copyName.trim() } : {}),
+    }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: "Error compartiendo dataset" }));

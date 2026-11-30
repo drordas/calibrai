@@ -163,6 +163,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
   const [editingName, setEditingName] = useState("");
   const [renaming, setRenaming] = useState(false);
   const [copyingId, setCopyingId] = useState<string | null>(null);
+  const [copyShareName, setCopyShareName] = useState("");
 
   const loadDatasets = useCallback(async () => {
     setLoading(true);
@@ -227,6 +228,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
   const handleOpenShare = async (ds: DatasetSummary) => {
     setShareTarget(ds);
     setShareMode("view");
+    setCopyShareName(ds.name || "");
     setActiveShares([]);
     setError(null);
     try {
@@ -243,7 +245,12 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
     setSharingUserId(targetUser.id);
     setError(null);
     try {
-      await shareDatasetWithUser(shareTarget.id, targetUser.id, shareMode);
+      await shareDatasetWithUser(
+        shareTarget.id,
+        targetUser.id,
+        shareMode,
+        shareMode === "copy" ? copyShareName : undefined
+      );
       setShareTarget(null);
       setFeedback(t("dashboardDatasets.shareSuccess", { username: targetUser.username }));
       await loadDatasets();
@@ -871,7 +878,16 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
                   </Label>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Select value={shareMode} onValueChange={(v) => setShareMode(v as "view" | "edit" | "copy")}>
+                  <Select
+                    value={shareMode}
+                    onValueChange={(v) => {
+                      const nextMode = v as "view" | "edit" | "copy";
+                      setShareMode(nextMode);
+                      if (nextMode === "copy" && !copyShareName.trim() && shareTarget) {
+                        setCopyShareName(shareTarget.name || "");
+                      }
+                    }}
+                  >
                     <SelectTrigger className="h-9 text-xs bg-background border-border rounded-sm flex-1">
                       <SelectValue />
                     </SelectTrigger>
@@ -899,6 +915,20 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
                     )}
                   </Button>
                 </div>
+                {shareMode === "copy" && (
+                  <div className="space-y-1">
+                    <Label htmlFor="share-copy-name" className="text-[11px] font-medium text-muted-foreground">
+                      {t("dashboardDatasets.copyNameLabel")}
+                    </Label>
+                    <Input
+                      id="share-copy-name"
+                      value={copyShareName}
+                      onChange={(e) => setCopyShareName(e.target.value)}
+                      placeholder={t("dashboardDatasets.copyNamePlaceholder")}
+                      className="h-8 text-xs bg-background border-border rounded-sm"
+                    />
+                  </div>
+                )}
               </div>
             )}
 
