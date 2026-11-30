@@ -396,9 +396,10 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                             </button>
                           </TooltipTrigger>
                           <TooltipContent
-                            side="top"
+                            side="bottom"
                             align="center"
-                            className="max-w-xs sm:max-w-sm p-3 bg-card text-foreground border border-border shadow-lg rounded-sm space-y-1.5 text-left font-sans normal-case whitespace-normal z-50"
+                            collisionPadding={12}
+                            className="w-72 sm:w-80 max-w-[calc(100vw-24px)] p-3 bg-card text-foreground border border-border shadow-lg rounded-sm space-y-1.5 text-left font-sans normal-case whitespace-normal z-50"
                           >
                             <div className="text-xs font-serif font-bold text-foreground border-b border-border pb-1">
                               {getCardLabel(card)}
