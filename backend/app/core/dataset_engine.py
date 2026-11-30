@@ -131,11 +131,19 @@ class DatasetEngine:
                         jdata = json.load(jf)
                 
                 rows_list = None
+                annotations_map = jdata.get("annotations") if (isinstance(jdata, dict) and isinstance(jdata.get("annotations"), dict)) else None
+                id_col_hint = jdata.get("idCol") if isinstance(jdata, dict) else None
+
                 if isinstance(jdata, dict):
                     for k in ["reviews", "items", "samples", "data", "rows"]:
                         if k in jdata and isinstance(jdata[k], list):
                             rows_list = jdata[k]
                             break
+                    if not rows_list and annotations_map:
+                        rows_list = [
+                            {"id": ann_id, **(ann_val if isinstance(ann_val, dict) else {})}
+                            for ann_id, ann_val in annotations_map.items()
+                        ]
                 elif isinstance(jdata, list):
                     rows_list = jdata
 
@@ -144,16 +152,54 @@ class DatasetEngine:
                     for r in rows_list:
                         if not isinstance(r, dict):
                             continue
-                        rid = str(r.get("id") or r.get("review_id") or "")
-                        rec = {"id": rid, "_raw_json": json.dumps(r, ensure_ascii=False)}
+                        rid = str(
+                            r.get("id")
+                            or r.get("review_id")
+                            or r.get("sample_id")
+                            or (r.get(id_col_hint) if id_col_hint else "")
+                            or ""
+                        ).strip()
+                        rec = {"id": rid}
 
                         # Flatten input
                         if "input" in r and isinstance(r["input"], dict):
                             for ik, iv in r["input"].items():
                                 rec[f"input.{ik}"] = iv
-                        
-                        # Flatten ground_truth / target
+
+                        # Flatten ground_truth / target (or top-level annotations map keyed by rid)
                         gt = r.get("ground_truth") or r.get("target")
+                        if not gt and annotations_map and rid in annotations_map and isinstance(annotations_map[rid], dict):
+                            raw_ann = annotations_map[rid]
+                            normalized_gt: Dict[str, Any] = {}
+                            for dim_k, dim_val in raw_ann.items():
+                                if str(dim_k).startswith("_"):
+                                    continue
+                                if isinstance(dim_val, dict):
+                                    norm_dim: Dict[str, Any] = {}
+                                    for subk, subv in dim_val.items():
+                                        subk_low = str(subk).lower()
+                                        if subk_low == "sentiment" and (subv is None or str(subv).strip() == ""):
+                                            norm_dim[subk] = "blank"
+                                        elif any(tok in subk_low for tok in ("marker", "cita", "snippet", "extract")) and isinstance(subv, str):
+                                            parts = [
+                                                p.strip()
+                                                for chunk in subv.split("\n")
+                                                for p in chunk.split("||")
+                                                if p.strip()
+                                            ]
+                                            norm_dim[subk] = parts
+                                        else:
+                                            norm_dim[subk] = subv
+                                    normalized_gt[dim_k] = norm_dim
+                                else:
+                                    normalized_gt[dim_k] = dim_val
+                            gt = normalized_gt
+
+                        raw_payload = dict(r)
+                        if gt and isinstance(gt, dict):
+                            raw_payload["ground_truth"] = gt
+                        rec["_raw_json"] = json.dumps(raw_payload, ensure_ascii=False)
+
                         if gt and isinstance(gt, dict):
                             for gk, gv in gt.items():
                                 if isinstance(gv, dict):

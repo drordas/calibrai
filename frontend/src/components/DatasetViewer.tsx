@@ -635,10 +635,13 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
 
         <CardContent className="space-y-3">
           {gtUploadError && (
-            <Alert variant="destructive" className="py-2 text-xs">
-              <AlertCircle className="w-4 h-4" />
-              <AlertDescription>{gtUploadError}</AlertDescription>
-            </Alert>
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 p-3 rounded-lg border border-destructive/50 bg-destructive/5 text-destructive text-xs leading-relaxed"
+            >
+              <Info className="w-4 h-4 shrink-0 mt-0.5" />
+              <span className="min-w-0 break-words">{gtUploadError}</span>
+            </div>
           )}
 
           {!selectedDataset ? (
