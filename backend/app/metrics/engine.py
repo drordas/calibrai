@@ -1,4 +1,5 @@
 import ast
+from collections import Counter
 import difflib
 import math
 import re
@@ -152,6 +153,27 @@ class ModelBenchmarkSummary(BaseModel):
     task_type: str = "generic"
     failed_samples: int = 0
     sample_errors: List[str] = Field(default_factory=list)
+
+def find_snippet_overlaps(
+    pos_snippets: set,
+    neg_snippets: set,
+    neu_snippets: set,
+) -> List[Dict[str, Any]]:
+    """Detects overlapping quotes across positive, negative, and neutral sets."""
+    overlaps: List[Dict[str, Any]] = []
+    for ps in pos_snippets:
+        for ns in neg_snippets:
+            if ps == ns or (len(ps) > 5 and ps in ns) or (len(ns) > 5 and ns in ps):
+                overlaps.append({"quote": ps, "types": ["Positivo", "Negativo"]})
+        for neu in neu_snippets:
+            if ps == neu or (len(ps) > 5 and ps in neu) or (len(neu) > 5 and neu in ps):
+                overlaps.append({"quote": ps, "types": ["Positivo", "Neutro"]})
+    for ns in neg_snippets:
+        for neu in neu_snippets:
+            if ns == neu or (len(ns) > 5 and ns in neu) or (len(neu) > 5 and neu in ns):
+                overlaps.append({"quote": ns, "types": ["Negativo", "Neutro"]})
+    return overlaps
+
 
 def _to_numeric(val: Any) -> float:
     if isinstance(val, (int, float)):
@@ -314,6 +336,15 @@ def evaluate_safe_expression(expr: str, env: Dict[str, Any]) -> Any:
                             if sx.lower() not in ("", "blank", "none") and sx not in seen:
                                 seen.append(sx)
                     return seen
+                if func_name == "slice":
+                    arr = _eval_raw(n.args[0]) if len(n.args) > 0 else []
+                    start = int(_to_numeric(_eval_raw(n.args[1]))) if len(n.args) > 1 else 0
+                    end = int(_to_numeric(_eval_raw(n.args[2]))) if len(n.args) > 2 else None
+                    if isinstance(arr, (list, tuple)):
+                        return list(arr[start:end])
+                    if isinstance(arr, str):
+                        return arr[start:end]
+                    return []
                 args = [_to_numeric(_eval_raw(a)) for a in n.args]
                 if func_name in ["abs", "absoluto"]: return abs(args[0]) if args else 0.0
                 elif func_name in ["suma", "sum"]: return sum(args)
@@ -417,7 +448,7 @@ def apply_computed_specs_to_parsed(
             return False
 
         def _eval_spec_on_env(target_env: Dict[str, Any]) -> Any:
-            if fn == "conditional_rule":
+            if fn in ("conditional_rule", "switch_rule"):
                 return evaluate_conditional_rules(rules, default_val, target_env)
             if spec.expression and spec.expression.strip():
                 raw_val = evaluate_safe_expression(spec.expression, target_env)
@@ -502,7 +533,7 @@ def evaluate_computed_specs(
 
         val: Any = 0.0
 
-        if fn == "conditional_rule":
+        if fn in ("conditional_rule", "switch_rule"):
             rules = getattr(spec, "rules", None) or []
             default_val = getattr(spec, "default_value", None)
             if getattr(spec, "apply_to_nested", False) and isinstance(parsed_json, dict):
@@ -652,7 +683,7 @@ def attach_computed_specs_to_summary(
 
     for spec in eval_spec.computed_specs:
         spec_vals = [r.get("computed_specs", {}).get(spec.name, 0.0) for r in results if "computed_specs" in r]
-        if (spec.function or "").lower() == "conditional_rule":
+        if (spec.function or "").lower() in ("conditional_rule", "switch_rule"):
             flat_cats: List[str] = []
             for sv in spec_vals:
                 if isinstance(sv, dict):
@@ -1010,6 +1041,20 @@ def extract_aspect_items(
 
     return []
 
+def _is_valid_result_row(r: Dict[str, Any]) -> bool:
+    """Returns True only if the row succeeded without transport/schema/enum validation errors."""
+    if not r.get("success", False):
+        return False
+    if r.get("error_message"):
+        return False
+    if r.get("is_valid_json") is False:
+        return False
+    pj = r.get("parsed_json")
+    if isinstance(pj, dict) and pj.get("_validation_errors"):
+        return False
+    return True
+
+
 class MetricsEngine:
     """
     Universal Polymorphic Evaluation Engine.
@@ -1061,16 +1106,17 @@ class MetricsEngine:
             for r in results
             if r.get("error_message")
         ))[:5]
+        valid_results = [r for r in results if _is_valid_result_row(r)]
 
         task_type = eval_spec.task_type if eval_spec else "generic"
 
         # Check if parsed results contain qualitative aspects/dimensions
-        has_aspects = any(bool(extract_aspect_items(r.get("parsed_json") or {})) for r in results[:10])
+        has_aspects = any(bool(extract_aspect_items(r.get("parsed_json") or {})) for r in valid_results[:10])
         target_field = eval_spec.output_fields[0].name if eval_spec and eval_spec.output_fields else "resultado_calculo"
         has_numeric = any(
             any(k in (r.get("parsed_json") or {}) and isinstance((r.get("parsed_json") or {})[k], (int, float))
                 for k in [target_field, "resultado_calculo", "resultado", "total", "raw_number"])
-            for r in results[:10]
+            for r in valid_results[:10]
         )
 
         # Auto-detect or override aspect_polarity if qualitative aspect structures are present
@@ -1110,7 +1156,7 @@ class MetricsEngine:
                         return None
                 return cur
 
-            for r in results:
+            for r in valid_results:
                 parsed = apply_computed_specs_to_parsed(
                     r.get("row_context") or {},
                     r.get("parsed_json") or {},
@@ -1267,7 +1313,7 @@ class MetricsEngine:
                 dimensions = eval_spec.dimensions
             else:
                 found_dims = set()
-                for r in results[:10]:
+                for r in valid_results[:10]:
                     p = r.get("parsed_json") or {}
                     for item in extract_aspect_items(p):
                         if item.get("dimension"):
@@ -1275,7 +1321,7 @@ class MetricsEngine:
                 if found_dims:
                     dimensions = sorted(list(found_dims))
                 else:
-                    dimensions = ["brand_awareness", "brand_associations", "perceived_quality", "brand_loyalty"]
+                    dimensions = []
 
             dim_keys = [d.lower().replace(" ", "_") for d in dimensions]
             dim_activations = {d: 0 for d in dim_keys}
@@ -1288,11 +1334,14 @@ class MetricsEngine:
             net_sentiment_scores: List[float] = []
 
             verbatim_mode = "tolerant"
+            disjointness_scope = "global"
             p1_quote_fields = None
             if eval_spec and getattr(eval_spec, "methodology_config", None):
                 p1_cfg = eval_spec.methodology_config.get("pilar_1") or {}
                 if p1_cfg.get("verbatim_mode") in ["strict", "tolerant"]:
                     verbatim_mode = p1_cfg["verbatim_mode"]
+                if p1_cfg.get("disjointness_scope") in ["global", "block"]:
+                    disjointness_scope = p1_cfg["disjointness_scope"]
                 if isinstance(p1_cfg.get("quote_fields"), list) and p1_cfg.get("quote_fields"):
                     p1_quote_fields = p1_cfg["quote_fields"]
 
@@ -1322,7 +1371,7 @@ class MetricsEngine:
                         return None
                 return cur
 
-            for r in results:
+            for r in valid_results:
                 parsed = apply_computed_specs_to_parsed(
                     r.get("row_context") or {},
                     r.get("parsed_json") or {},
@@ -1360,6 +1409,7 @@ class MetricsEngine:
                 pos_snippets = set()
                 neg_snippets = set()
                 neu_snippets = set()
+                block_overlap = False
 
                 for item in aspects_list:
                     dim_name = str(item.get("dimension", "")).lower().replace(" ", "_")
@@ -1380,20 +1430,29 @@ class MetricsEngine:
                             if raw_source_text and is_verbatim_match(snip, raw_source_text, mode=verbatim_mode):
                                 verbatim_matches += 1
 
+                    item_pos = set()
+                    item_neg = set()
+                    item_neu = set()
                     for snip in item.get("markers_positive", []):
                         cs = normalize_for_verbatim(snip)
                         if cs and cs not in ["blank", "none"]:
                             pos_snippets.add(cs)
+                            item_pos.add(cs)
 
                     for snip in item.get("markers_negative", []):
                         cs = normalize_for_verbatim(snip)
                         if cs and cs not in ["blank", "none"]:
                             neg_snippets.add(cs)
+                            item_neg.add(cs)
 
                     for snip in item.get("markers_neutral", []):
                         cs = normalize_for_verbatim(snip)
                         if cs and cs not in ["blank", "none"]:
                             neu_snippets.add(cs)
+                            item_neu.add(cs)
+
+                    if disjointness_scope == "block" and find_snippet_overlaps(item_pos, item_neg, item_neu):
+                        block_overlap = True
 
                     # Logical rule check
                     total_evals += 1
@@ -1401,30 +1460,10 @@ class MetricsEngine:
                         rule_consistent_evals += 1
 
                 # Check snippet disjointness for this review (Pilar 1)
-                overlap = False
-                for ps in pos_snippets:
-                    for ns in neg_snippets:
-                        if ps == ns or (len(ps) > 5 and ps in ns) or (len(ns) > 5 and ns in ps):
-                            overlap = True
-                            break
-                    if overlap:
-                        break
-                if not overlap:
-                    for ps in pos_snippets:
-                        for neu in neu_snippets:
-                            if ps == neu or (len(ps) > 5 and ps in neu) or (len(neu) > 5 and neu in ps):
-                                overlap = True
-                                break
-                        if overlap:
-                            break
-                if not overlap:
-                    for ns in neg_snippets:
-                        for neu in neu_snippets:
-                            if ns == neu or (len(ns) > 5 and ns in neu) or (len(neu) > 5 and neu in ns):
-                                overlap = True
-                                break
-                        if overlap:
-                            break
+                if disjointness_scope == "block":
+                    overlap = block_overlap
+                else:
+                    overlap = bool(find_snippet_overlaps(pos_snippets, neg_snippets, neu_snippets))
 
                 if not overlap:
                     disjoint_consistent_samples += 1
@@ -1702,6 +1741,21 @@ class MetricsEngine:
         is_human_b = model_b == "human_expert" or model_b.startswith("human_expert")
         is_vs_human = (is_human_a or is_human_b) and not (is_human_a and is_human_b)
 
+        valid_pair_indices = [
+            i
+            for i in range(min_len)
+            if _is_valid_result_row(results_a[i]) and _is_valid_result_row(results_b[i])
+        ]
+        if not valid_pair_indices:
+            return PairwiseComparison(
+                model_a=model_a,
+                model_b=model_b,
+                samples_compared=0,
+                evaluated_fields=[],
+                task_type=task_type,
+                is_vs_human=is_vs_human,
+            )
+
         # 1. Numeric Comparison
         if task_type == "numeric_math":
             nums_a: List[float] = []
@@ -1709,7 +1763,7 @@ class MetricsEngine:
             diffs: List[float] = []
             agreement_matches = 0
 
-            for i in range(min_len):
+            for i in valid_pair_indices:
                 pa = results_a[i].get("parsed_json") or {}
                 pb = results_b[i].get("parsed_json") or {}
 
@@ -1746,7 +1800,7 @@ class MetricsEngine:
                     raw_agreement_rate=round(raw_agree, 1),
                     pearson_correlation=corr,
                     mean_absolute_difference=round(mean_diff, 3),
-                    samples_compared=min_len,
+                    samples_compared=len(valid_pair_indices),
                     evaluated_fields=[target_field],
                     task_type="numeric_math",
                     is_vs_human=is_vs_human
@@ -1782,7 +1836,7 @@ class MetricsEngine:
                     total = len([x for x in citas_fallback if x and str(x).strip().lower() not in ["blank", "none"]])
             return total
 
-        for i in range(min_len):
+        for i in valid_pair_indices:
             pa = results_a[i].get("parsed_json") or {}
             pb = results_b[i].get("parsed_json") or {}
             if not is_human_a and eval_spec:

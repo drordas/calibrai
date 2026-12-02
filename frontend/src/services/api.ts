@@ -1196,3 +1196,77 @@ export async function exportExperimentModelsJson(
   const blob = await res.blob();
   return { blob, filename };
 }
+
+export type LocalizedGuideText = string | { es?: string; en?: string; [key: string]: string | undefined };
+
+export interface OutputFormatConfigResponse {
+  config: {
+    version?: string;
+    syntax?: {
+      block_format?: {
+        mode?: "header_line" | "xml_tag" | "markdown_heading" | "custom_wrapper" | string;
+        case_sensitive?: boolean;
+        tag_name?: string;
+        custom_prefix?: string;
+        custom_suffix?: string;
+      };
+      kv_delimiters?: string[];
+      guide_title?: LocalizedGuideText;
+      guide_description?: LocalizedGuideText;
+    };
+    list_parsing?: {
+      default_separator?: string;
+      auto_detect_phrases?: string[];
+      allowed_separators?: string[];
+      null_tokens?: string[];
+      guide_title?: LocalizedGuideText;
+      guide_description?: LocalizedGuideText;
+    };
+    types: Record<
+      string,
+      {
+        kind?: string;
+        base?: string;
+        pattern?: string;
+        strip_suffix?: string;
+        min?: number;
+        max?: number;
+        guide_title?: LocalizedGuideText;
+        guide_description?: LocalizedGuideText;
+        schema_example?: string;
+      }
+    >;
+    [key: string]: any;
+  };
+  is_custom: boolean;
+}
+
+export async function fetchOutputFormatConfig(): Promise<OutputFormatConfigResponse> {
+  const res = await fetch(`${API_BASE}/auth/output-format-config`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error("Error al cargar configuración de formato de salida");
+  return res.json();
+}
+
+export async function saveOutputFormatConfig(config: Record<string, any>): Promise<OutputFormatConfigResponse> {
+  const res = await fetch(`${API_BASE}/auth/output-format-config`, {
+    method: "PUT",
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ config }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al guardar configuración de formato de salida");
+  }
+  return res.json();
+}
+
+export async function resetOutputFormatConfig(): Promise<OutputFormatConfigResponse> {
+  const res = await fetch(`${API_BASE}/auth/output-format-config`, {
+    method: "DELETE",
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error("Error al restaurar configuración genérica");
+  return res.json();
+}

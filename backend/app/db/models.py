@@ -77,6 +77,7 @@ class UserConfiguration(Base):
     selected_models = Column(JSONB, default=list)
     api_keys = Column(JSONB, default=dict)
     language = Column(String(10), default="es")
+    output_format_config = Column(JSONB, nullable=True)
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
 
     user = relationship("User", back_populates="configuration")

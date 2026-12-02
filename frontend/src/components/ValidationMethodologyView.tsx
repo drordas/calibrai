@@ -222,9 +222,26 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
   const showNumericToleranceCol = hasCardInModels("tolerance");
   const showJsonValidityCol = !showVerbatimCol && !showDisjointCol && hasCardInModels("json_validity");
 
+  const derivedSpecNames = new Set(
+    (evalSpec?.computed_specs || [])
+      .filter(
+        (cs: any) =>
+          cs?.inject_into_output ||
+          ["conditional_rule", "switch_rule"].includes((cs?.function || "").toLowerCase())
+      )
+      .map((cs: any) => String(cs.name || "").toLowerCase())
+  );
+
   const computedSpecKeys = Array.from(
     new Set(modelList.flatMap((m) => Object.keys(m.computed_specs_summary || {})))
-  );
+  ).filter((sk) => {
+    if (derivedSpecNames.has(sk.toLowerCase())) return false;
+    const sample = modelList.find((m) => m.computed_specs_summary?.[sk])?.computed_specs_summary?.[sk];
+    if (sample && ["conditional_rule", "switch_rule"].includes((sample.function || "").toLowerCase())) {
+      return false;
+    }
+    return true;
+  });
 
   const hasQualitativePilar1 = showVerbatimCol || showDisjointCol || showRulesCol;
   const hasIccData =
@@ -257,12 +274,8 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
 
   const currentPairwiseFields: string[] =
     evalSpec?.methodology_config?.pilar_2?.target_fields ||
-    pairwiseList[0]?.evaluated_fields || [
-      "brand_awareness.sentiment",
-      "brand_associations.sentiment",
-      "perceived_quality.sentiment",
-      "brand_loyalty.sentiment",
-    ];
+    pairwiseList[0]?.evaluated_fields ||
+    [];
 
   // Derive strictly valid spec variables from evalSpec, detectedDimensions, and evaluated_fields
   const availableSpecVariables = React.useMemo(() => {
@@ -305,6 +318,8 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
 
   const currentVerbatimMode: "tolerant" | "strict" =
     evalSpec?.methodology_config?.pilar_1?.verbatim_mode || "tolerant";
+  const currentDisjointnessScope: "global" | "block" =
+    evalSpec?.methodology_config?.pilar_1?.disjointness_scope || "global";
   const currentPilar3CountFields: string[] =
     evalSpec?.methodology_config?.pilar_3?.count_fields || [
       "markers_positive",
@@ -315,6 +330,7 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
     evalSpec?.methodology_config?.pilar_3?.scope || "by_dimension";
 
   const [editingVerbatimMode, setEditingVerbatimMode] = useState<"tolerant" | "strict">(currentVerbatimMode);
+  const [editingDisjointnessScope, setEditingDisjointnessScope] = useState<"global" | "block">(currentDisjointnessScope);
   const [editingPilar2Fields, setEditingPilar2Fields] = useState<string[]>(currentPairwiseFields);
   const [editingPilar3CountFields, setEditingPilar3CountFields] = useState<string[]>(currentPilar3CountFields);
   const [editingPilar3Scope, setEditingPilar3Scope] = useState<"by_dimension" | "by_review">(currentPilar3Scope);
@@ -330,6 +346,7 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
   const handleOpenAdjustModal = () => {
     setEditingBatteries(activeBatteries);
     setEditingVerbatimMode(currentVerbatimMode);
+    setEditingDisjointnessScope(currentDisjointnessScope);
     setEditingPilar2Fields(currentPairwiseFields);
     setEditingPilar3CountFields(currentPilar3CountFields);
     setEditingPilar3Scope(currentPilar3Scope);
@@ -349,6 +366,7 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
           pilar_1: {
             ...(evalSpec?.methodology_config?.pilar_1 || {}),
             verbatim_mode: editingVerbatimMode,
+            disjointness_scope: editingDisjointnessScope,
           },
           pilar_2: {
             target_fields: editingPilar2Fields,
@@ -1463,6 +1481,47 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
                           </div>
                           <p className="text-[10px] text-muted-foreground mt-0.5 leading-snug">
                             Exige coincidencia literal carácter a carácter (penaliza cualquier corrección ortográfica del modelo).
+                          </p>
+                        </button>
+                      </div>
+
+                      <Label className="text-[11px] text-muted-foreground font-medium block pt-2">
+                        Ámbito de Disyunción de Citas:
+                      </Label>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingDisjointnessScope("global")}
+                          className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
+                            editingDisjointnessScope === "global"
+                              ? "border-primary bg-primary/10 text-foreground"
+                              : "border-border bg-background/60 text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          <div className="text-xs font-semibold flex items-center justify-between">
+                            <span>Global (toda la fila)</span>
+                            {editingDisjointnessScope === "global" && <CheckCircle2 className="w-3.5 h-3.5 text-primary" />}
+                          </div>
+                          <p className="text-[10px] text-muted-foreground mt-0.5 leading-snug">
+                            Comprueba que no haya citas solapadas entre polaridades considerando todos los bloques juntos.
+                          </p>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setEditingDisjointnessScope("block")}
+                          className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
+                            editingDisjointnessScope === "block"
+                              ? "border-primary bg-primary/10 text-foreground"
+                              : "border-border bg-background/60 text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          <div className="text-xs font-semibold flex items-center justify-between">
+                            <span>Por bloque</span>
+                            {editingDisjointnessScope === "block" && <CheckCircle2 className="w-3.5 h-3.5 text-primary" />}
+                          </div>
+                          <p className="text-[10px] text-muted-foreground mt-0.5 leading-snug">
+                            Comprueba la disyunción de forma independiente dentro de cada bloque (permite compartir cita entre bloques distintos).
                           </p>
                         </button>
                       </div>

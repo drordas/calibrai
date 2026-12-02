@@ -11,6 +11,11 @@ import {
   updateSavedPrompt,
   deleteSavedPrompt,
   SavedPromptItem,
+  fetchOutputFormatConfig,
+  saveOutputFormatConfig,
+  resetOutputFormatConfig,
+  OutputFormatConfigResponse,
+  LocalizedGuideText,
 } from "../services/api";
 import { METRIC_CATALOG } from "../data/metricCatalog";
 import { useTranslation } from "../i18n";
@@ -54,6 +59,7 @@ import {
   Search,
   PencilSparkles,
   ChevronsLeftRightEllipsis,
+  ToggleRight,
 } from "lucide-react";
 import {
   Dialog,
@@ -83,6 +89,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -537,7 +549,13 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
   initialEvalSpec,
   onEvalSpecChange,
 }) => {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
+  const resolveGuideText = (val: LocalizedGuideText | undefined, fallback = ""): string => {
+    if (!val) return fallback;
+    if (typeof val === "string") return val;
+    const langKey = language === "es" ? "es" : "en";
+    return val[langKey] || val.es || val.en || Object.values(val).find(Boolean) || fallback;
+  };
   const [validation, setValidation] = useState<PromptValidationResponse | null>(null);
   const [isValidating, setIsValidating] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<string>("editor");
@@ -582,6 +600,29 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
     Boolean(initialSections.examples.trim())
   );
   const [openOutputSection, setOpenOutputSection] = useState<boolean>(true);
+  const [openOutputFormatGuide, setOpenOutputFormatGuide] = useState<boolean>(false);
+  const [outputFormatConfig, setOutputFormatConfig] = useState<OutputFormatConfigResponse["config"] | null>(null);
+  const [isCustomOutputFormatConfig, setIsCustomOutputFormatConfig] = useState<boolean>(false);
+  const [isEditingFormatConfigModal, setIsEditingFormatConfigModal] = useState<boolean>(false);
+  const [formatConfigJsonText, setFormatConfigJsonText] = useState<string>("");
+  const [formatConfigError, setFormatConfigError] = useState<string | null>(null);
+  const [isSavingFormatConfig, setIsSavingFormatConfig] = useState<boolean>(false);
+
+  useEffect(() => {
+    let active = true;
+    fetchOutputFormatConfig()
+      .then((res) => {
+        if (!active) return;
+        setOutputFormatConfig(res.config);
+        setIsCustomOutputFormatConfig(res.is_custom);
+      })
+      .catch(() => {
+        // fallback silently to default rendering if offline
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [outputSchemaText, setOutputSchemaText] = useState<string>(initialDecomposed.outputSchemaStr);
   const [computedSpecs, setComputedSpecs] = useState<ComputedSpec[]>(
@@ -661,6 +702,7 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
 
   // Spec Builder Form State
   const [isAddingSpec, setIsAddingSpec] = useState<boolean>(false);
+  const [specValidationAlert, setSpecValidationAlert] = useState<{ title: string; message: string } | null>(null);
   const [editingSpecIndex, setEditingSpecIndex] = useState<number | null>(null);
   const [newSpecName, setNewSpecName] = useState<string>("");
   const [showSpecNameSuggest, setShowSpecNameSuggest] = useState<boolean>(false);
@@ -688,16 +730,39 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
   interface SavedFormulaTemplate {
     id: string;
     name: string;
+    category?: string;
     baseFunction: string;
     tree: FormulaNode;
+    rules?: Array<{ exprTree: FormulaNode; resultValue: string }>;
+    switchCases?: Array<{ matchValue: string; resultValue: string }>;
+    defaultValue?: string;
   }
+
+  const getSavedFormulasStorageKey = () => {
+    try {
+      const token = localStorage.getItem("token");
+      if (token) {
+        const payload = JSON.parse(atob(token.split(".")[1]));
+        const uid = payload?.sub ?? payload?.user_id ?? payload?.username;
+        if (uid !== undefined && uid !== null && String(uid).trim() !== "") {
+          return `calibrai_saved_spec_formulas_${String(uid).trim()}`;
+        }
+      }
+    } catch {
+      // ignore malformed token
+    }
+    return "calibrai_saved_spec_formulas_anon";
+  };
 
   const [formulaTree, setFormulaTree] = useState<FormulaNode | null>(null);
   const [activeSlotPath, setActiveSlotPath] = useState<number[] | null>(null);
+  const [activeSlotMode, setActiveSlotMode] = useState<"none" | "functions" | "variables">("none");
+  const [fnSearchQuery, setFnSearchQuery] = useState<string>("");
+  const [expandedFnGroups, setExpandedFnGroups] = useState<Record<string, boolean>>({});
   const [dragOverPathKey, setDragOverPathKey] = useState<string | null>(null);
   const [savedFormulas, setSavedFormulas] = useState<SavedFormulaTemplate[]>(() => {
     try {
-      const raw = localStorage.getItem("calibrai_saved_spec_formulas");
+      const raw = localStorage.getItem(getSavedFormulasStorageKey());
       return raw ? JSON.parse(raw) : [];
     } catch {
       return [];
@@ -705,10 +770,17 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
   });
   const [isSavingFormulaTemplate, setIsSavingFormulaTemplate] = useState<boolean>(false);
   const [formulaTemplateName, setFormulaTemplateName] = useState<string>("");
+  const [formulaTemplateCategory, setFormulaTemplateCategory] = useState<string>("");
+  const [editingSavedFormulaId, setEditingSavedFormulaId] = useState<string | null>(null);
+  const [switchVariable, setSwitchVariable] = useState<string>("");
+  const [switchExprTree, setSwitchExprTree] = useState<FormulaNode>({ kind: "empty", label: "hueco" });
+  const [switchCases, setSwitchCases] = useState<
+    Array<{ id: string; matchValue: string; resultValue: string }>
+  >([{ id: "sw_1", matchValue: "", resultValue: "" }]);
 
   useEffect(() => {
     try {
-      localStorage.setItem("calibrai_saved_spec_formulas", JSON.stringify(savedFormulas));
+      localStorage.setItem(getSavedFormulasStorageKey(), JSON.stringify(savedFormulas));
     } catch {
       // ignore storage quota errors
     }
@@ -735,6 +807,20 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
         return { kind: "call", fn, args: [{ kind: "empty", label: "var 1" }, { kind: "empty", label: "var 2" }] };
       case "abs":
         return { kind: "call", fn: "abs", args: [{ kind: "empty", label: "var" }] };
+      case "eq":
+      case "neq":
+      case "gt":
+      case "gte":
+      case "lt":
+      case "lte":
+      case "in_op":
+      case "not_in":
+        return { kind: "call", fn, args: [{ kind: "empty", label: "hueco 1" }, { kind: "empty", label: "hueco 2" }] };
+      case "and_op":
+      case "or_op":
+        return { kind: "call", fn, args: [{ kind: "empty", label: "condición 1" }, { kind: "empty", label: "condición 2" }] };
+      case "not_op":
+        return { kind: "call", fn: "not_op", args: [{ kind: "empty", label: "condición" }] };
       case "len":
       case "is_empty":
       case "not_empty":
@@ -749,6 +835,8 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
         return { kind: "call", fn: "join", args: [{ kind: "empty", label: "array" }] };
       case "split":
         return { kind: "call", fn: "split", args: [{ kind: "empty", label: "texto" }, { kind: "literal", value: "," }] };
+      case "slice":
+        return { kind: "call", fn: "slice", args: [{ kind: "empty", label: "lista" }, { kind: "literal", value: "0" }, { kind: "literal", value: "3" }] };
       case "internal_consistency":
         return {
           kind: "call",
@@ -840,7 +928,13 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
     if (!node) return "";
     if (node.kind === "empty") return "";
     if (node.kind === "var") return node.path;
-    if (node.kind === "literal") return JSON.stringify(node.value);
+    if (node.kind === "literal") {
+      const trimmed = node.value.trim();
+      if (/^-?\d+(\.\d+)?$/.test(trimmed)) return trimmed;
+      if (trimmed.toLowerCase() === "true") return "True";
+      if (trimmed.toLowerCase() === "false") return "False";
+      return JSON.stringify(node.value);
+    }
     const compiled = node.args.map(compileFormulaNode);
     switch (node.fn) {
       case "suma": {
@@ -859,6 +953,28 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
         return `((${compiled[0] || "0"} - ${compiled[1] || "0"}) / (${compiled[0] || "0"} + ${compiled[1] || "0"}))`;
       case "diff":
         return `abs(${compiled[0] || "0"} - ${compiled[1] || "0"})`;
+      case "eq":
+        return compiled[0] && compiled[1] ? `(${compiled[0]} == ${compiled[1]})` : "";
+      case "neq":
+        return compiled[0] && compiled[1] ? `(${compiled[0]} != ${compiled[1]})` : "";
+      case "gt":
+        return compiled[0] && compiled[1] ? `(${compiled[0]} > ${compiled[1]})` : "";
+      case "gte":
+        return compiled[0] && compiled[1] ? `(${compiled[0]} >= ${compiled[1]})` : "";
+      case "lt":
+        return compiled[0] && compiled[1] ? `(${compiled[0]} < ${compiled[1]})` : "";
+      case "lte":
+        return compiled[0] && compiled[1] ? `(${compiled[0]} <= ${compiled[1]})` : "";
+      case "in_op":
+        return compiled[0] && compiled[1] ? `(${compiled[0]} in ${compiled[1]})` : "";
+      case "not_in":
+        return compiled[0] && compiled[1] ? `(${compiled[0]} not in ${compiled[1]})` : "";
+      case "and_op":
+        return compiled[0] && compiled[1] ? `(${compiled[0]} and ${compiled[1]})` : "";
+      case "or_op":
+        return compiled[0] && compiled[1] ? `(${compiled[0]} or ${compiled[1]})` : "";
+      case "not_op":
+        return compiled[0] ? `(not (${compiled[0]}))` : "";
       default: {
         const parts = compiled.filter(Boolean);
         return parts.length ? `${node.fn}(${parts.join(", ")})` : "";
@@ -866,11 +982,114 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
     }
   };
 
+  const getVariableType = (path: string): "number" | "array" | "boolean" | "string" | "unknown" => {
+    if (!path) return "unknown";
+    if (detectedOutputTypes[path]) return detectedOutputTypes[path];
+    const matchingFull = Object.entries(detectedOutputTypes).find(([k]) => {
+      const leaf = k.includes(".") ? k.split(".").slice(1).join(".") : k;
+      return leaf === path;
+    });
+    if (matchingFull) return matchingFull[1];
+    const dsCol = (dataset.columns || []).find((c) => c.name === path);
+    if (dsCol) {
+      const dt = (dsCol.data_type || "").toLowerCase();
+      if (/(int|float|double|num|dec|real)/.test(dt)) return "number";
+      if (/(bool)/.test(dt)) return "boolean";
+      return "string";
+    }
+    const prevSpec = computedSpecs.find((s) => s.name === path);
+    if (prevSpec) {
+      return prevSpec.function === "conditional_rule" || prevSpec.function === "switch_rule"
+        ? "string"
+        : "number";
+    }
+    return "unknown";
+  };
+
+  const getFormulaOutputType = (
+    node: FormulaNode | null
+  ): "number" | "string" | "array" | "boolean" | "unknown" => {
+    if (!node || node.kind === "empty") return "unknown";
+    if (node.kind === "var") return getVariableType(node.path);
+    if (node.kind === "literal") {
+      const trimmed = node.value.trim();
+      if (/^-?\d+(\.\d+)?$/.test(trimmed)) return "number";
+      if (trimmed.toLowerCase() === "true" || trimmed.toLowerCase() === "false") return "boolean";
+      return "string";
+    }
+    if (
+      [
+        "eq",
+        "neq",
+        "gt",
+        "gte",
+        "lt",
+        "lte",
+        "and_op",
+        "or_op",
+        "not_op",
+        "in_op",
+        "not_in",
+        "is_empty",
+        "not_empty",
+        "contains",
+      ].includes(node.fn)
+    ) {
+      return "boolean";
+    }
+    if (
+      [
+        "suma",
+        "resta",
+        "multiplicacion",
+        "division",
+        "promedio",
+        "min",
+        "max",
+        "diff",
+        "abs",
+        "nss",
+        "tolerance_match",
+        "len",
+      ].includes(node.fn)
+    ) {
+      return "number";
+    }
+    if (["lower", "upper", "trim", "join"].includes(node.fn)) return "string";
+    if (["split", "slice", "intersect", "union"].includes(node.fn)) return "array";
+    if (node.fn === "concat") {
+      const argTypes = node.args.map(getFormulaOutputType);
+      if (argTypes.includes("array")) return "array";
+      if (argTypes.includes("string")) return "string";
+    }
+    return "unknown";
+  };
+
+  const hasEmptyFormulaSlot = (node: FormulaNode | null): boolean => {
+    if (!node || node.kind === "empty") return true;
+    if (node.kind === "call") return node.args.some(hasEmptyFormulaSlot);
+    return false;
+  };
+
+  const findFirstEmptyPath = (node: FormulaNode | null, prefix: number[] = []): number[] | null => {
+    if (!node) return null;
+    if (node.kind === "empty") return prefix;
+    if (node.kind === "call") {
+      for (let i = 0; i < node.args.length; i++) {
+        const found = findFirstEmptyPath(node.args[i], [...prefix, i]);
+        if (found !== null) return found;
+      }
+    }
+    return null;
+  };
+
   const getExpectedTypeForPath = (
     root: FormulaNode | null,
-    path: number[] | null
-  ): "number" | "string" | "array" | "collection" | "any" => {
+    path: number[] | null,
+    rootExpectedType: "number" | "string" | "array" | "collection" | "boolean" | "any" = "any"
+  ): "number" | "string" | "array" | "collection" | "boolean" | "any" => {
     if (!root || !path || path.length === 0) {
+      if (rootExpectedType === "boolean") return "boolean";
       if (root?.kind === "call") {
         if (["suma", "resta", "multiplicacion", "division", "promedio", "min", "max", "diff", "abs", "nss", "tolerance_match"].includes(root.fn)) {
           return "number";
@@ -878,12 +1097,35 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
         if (["len", "is_empty", "not_empty", "concat"].includes(root.fn)) return "collection";
         if (["lower", "upper", "trim"].includes(root.fn)) return "string";
         if (["join", "intersect", "union"].includes(root.fn)) return "array";
+        if (["eq", "neq", "gt", "gte", "lt", "lte", "and_op", "or_op", "not_op", "contains"].includes(root.fn)) {
+          return "boolean";
+        }
+      }
+      const trimmedSpec = newSpecName.trim().toLowerCase();
+      if (trimmedSpec) {
+        const matchedEntry = Object.entries(detectedOutputTypes).find(([k]) => {
+          const leaf = k.includes(".") ? k.split(".").slice(1).join(".") : k;
+          return k.toLowerCase() === trimmedSpec || leaf.toLowerCase() === trimmedSpec;
+        });
+        if (matchedEntry) {
+          const t = matchedEntry[1];
+          if (t === "number" || t === "string" || t === "array" || t === "boolean") return t;
+        }
       }
       return "any";
     }
     const parent = getNodeAtPath(root, path.slice(0, -1));
     const argIdx = path[path.length - 1];
     if (!parent || parent.kind !== "call") return "any";
+    if (["and_op", "or_op", "not_op"].includes(parent.fn)) return "boolean";
+    if (["gt", "gte", "lt", "lte"].includes(parent.fn)) return "number";
+    if (["in_op", "not_in"].includes(parent.fn)) return argIdx === 0 ? "any" : "collection";
+    if (parent.fn === "eq" || parent.fn === "neq") {
+      const sibling = parent.args[argIdx === 0 ? 1 : 0];
+      const sibType = getFormulaOutputType(sibling || null);
+      if (sibType !== "unknown") return sibType;
+      return "any";
+    }
     if (["suma", "resta", "multiplicacion", "division", "promedio", "min", "max", "diff", "abs", "nss", "tolerance_match"].includes(parent.fn)) {
       return "number";
     }
@@ -891,6 +1133,7 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
     if (["lower", "upper", "trim"].includes(parent.fn)) return "string";
     if (["join", "intersect", "union"].includes(parent.fn)) return "array";
     if (parent.fn === "split") return argIdx === 0 ? "string" : "any";
+    if (parent.fn === "slice") return argIdx === 0 ? "array" : "number";
     if (parent.fn === "contains") return argIdx === 0 ? "collection" : "any";
     return "any";
   };
@@ -901,11 +1144,13 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
     variable: string;
     operator: VisualCondOp;
     value: string;
+    valueMode?: "literal" | "variable";
   }
   interface VisualRuleBlock {
     id: string;
     combinator: "and" | "or";
     conditions: VisualCondition[];
+    exprTree: FormulaNode;
     resultValue: string;
   }
 
@@ -913,32 +1158,41 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
   const makeEmptyVisualRule = (defaultVar = ""): VisualRuleBlock => ({
     id: mkSpecId(),
     combinator: "and",
-    conditions: [{ id: mkSpecId(), variable: defaultVar, operator: "not_empty", value: "" }],
+    conditions: [{ id: mkSpecId(), variable: defaultVar, operator: "not_empty", value: "", valueMode: "literal" }],
+    exprTree: defaultVar ? { kind: "var", path: defaultVar } : { kind: "empty", label: "hueco" },
     resultValue: "",
   });
 
   const [visualSpecRules, setVisualSpecRules] = useState<VisualRuleBlock[]>(() => [makeEmptyVisualRule()]);
+  type ActiveRuleTarget =
+    | { kind: "switch_expr"; path: number[] }
+    | { kind: "if_expr"; ruleId: string; path: number[] }
+    | null;
+  const [activeRuleTarget, setActiveRuleTarget] = useState<ActiveRuleTarget>(null);
 
   const compileCondition = (c: VisualCondition): string => {
     const v = c.variable.trim();
     if (!v) return "";
     const val = c.value.trim();
+    const isVarRef = c.valueMode === "variable" && Boolean(val);
     switch (c.operator) {
       case "not_empty":
         return `len(${v}) > 0`;
       case "is_empty":
         return `len(${v}) == 0`;
       case "len_gt":
-        return `len(${v}) > ${Number(val) || 0}`;
+        return `len(${v}) > ${isVarRef ? val : Number(val) || 0}`;
       case "len_eq":
-        return `len(${v}) == ${Number(val) || 0}`;
+        return `len(${v}) == ${isVarRef ? val : Number(val) || 0}`;
       case "gt":
-        return `${v} > ${Number(val) || 0}`;
+        return `${v} > ${isVarRef ? val : Number(val) || 0}`;
       case "lt":
-        return `${v} < ${Number(val) || 0}`;
+        return `${v} < ${isVarRef ? val : Number(val) || 0}`;
       case "eq":
+        if (isVarRef) return `${v} == ${val}`;
         return isNaN(Number(val)) || val === "" ? `${v} == ${JSON.stringify(val)}` : `${v} == ${Number(val)}`;
       case "neq":
+        if (isVarRef) return `${v} != ${val}`;
         return isNaN(Number(val)) || val === "" ? `${v} != ${JSON.stringify(val)}` : `${v} != ${Number(val)}`;
     }
   };
@@ -946,49 +1200,198 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
   const compileVisualRulesToSpecs = (blocks: VisualRuleBlock[]): Array<{ condition: string; value: string }> =>
     blocks
       .map((b) => {
-        const parts = b.conditions.map(compileCondition).filter(Boolean);
+        const compiledTree = compileFormulaNode(b.exprTree);
+        const condition =
+          compiledTree ||
+          b.conditions.map(compileCondition).filter(Boolean).join(` ${b.combinator} `);
         return {
-          condition: parts.join(` ${b.combinator} `),
+          condition,
           value: b.resultValue.trim(),
         };
       })
       .filter((r) => r.condition.length > 0);
 
+  const parseExprToTree = (rawExpr: string): FormulaNode => {
+    let s = (rawExpr || "").trim();
+    if (!s) return { kind: "empty", label: "hueco" };
+
+    // Strip outer balanced parentheses only when index 0 matches final char
+    while (s.startsWith("(") && s.endsWith(")")) {
+      let depth = 0;
+      let inQuote: string | null = null;
+      let wrapsWhole = true;
+      for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        if (inQuote) {
+          if (ch === inQuote && s[i - 1] !== "\\") inQuote = null;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          inQuote = ch;
+          continue;
+        }
+        if (ch === "(") depth++;
+        else if (ch === ")") {
+          depth--;
+          if (depth === 0 && i < s.length - 1) {
+            wrapsWhole = false;
+            break;
+          }
+        }
+      }
+      if (!wrapsWhole || depth !== 0) break;
+      s = s.slice(1, -1).trim();
+    }
+
+    if (!s) return { kind: "empty", label: "hueco" };
+
+    const splitTopLevelKeyword = (str: string, kw: string): string[] | null => {
+      const parts: string[] = [];
+      let depth = 0;
+      let inQuote: string | null = null;
+      let lastIdx = 0;
+      const lower = str.toLowerCase();
+      for (let i = 0; i < str.length; i++) {
+        const ch = str[i];
+        if (inQuote) {
+          if (ch === inQuote && str[i - 1] !== "\\") inQuote = null;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          inQuote = ch;
+          continue;
+        }
+        if (ch === "(" || ch === "[") depth++;
+        else if (ch === ")" || ch === "]") depth--;
+        else if (depth === 0 && lower.startsWith(kw, i)) {
+          const before = i === 0 ? " " : str[i - 1];
+          const after = i + kw.length >= str.length ? " " : str[i + kw.length];
+          if (/\s/.test(before) && /\s/.test(after)) {
+            parts.push(str.slice(lastIdx, i).trim());
+            lastIdx = i + kw.length;
+            i += kw.length - 1;
+          }
+        }
+      }
+      if (parts.length === 0) return null;
+      parts.push(str.slice(lastIdx).trim());
+      return parts;
+    };
+
+    const orParts = splitTopLevelKeyword(s, "or");
+    if (orParts && orParts.length > 1) {
+      return orParts.slice(1).reduce<FormulaNode>(
+        (acc, p) => ({ kind: "call", fn: "or_op", args: [acc, parseExprToTree(p)] }),
+        parseExprToTree(orParts[0])
+      );
+    }
+
+    const andParts = splitTopLevelKeyword(s, "and");
+    if (andParts && andParts.length > 1) {
+      return andParts.slice(1).reduce<FormulaNode>(
+        (acc, p) => ({ kind: "call", fn: "and_op", args: [acc, parseExprToTree(p)] }),
+        parseExprToTree(andParts[0])
+      );
+    }
+
+    if (/^not\s+/i.test(s)) {
+      return { kind: "call", fn: "not_op", args: [parseExprToTree(s.replace(/^not\s+/i, ""))] };
+    }
+
+    const compOps: Array<{ token: string; fn: string; word?: boolean }> = [
+      { token: " not in ", fn: "not_in", word: true },
+      { token: " in ", fn: "in_op", word: true },
+      { token: "==", fn: "eq" },
+      { token: "!=", fn: "neq" },
+      { token: ">=", fn: "gte" },
+      { token: "<=", fn: "lte" },
+      { token: ">", fn: "gt" },
+      { token: "<", fn: "lt" },
+    ];
+    {
+      let depth = 0;
+      let inQuote: string | null = null;
+      const lower = s.toLowerCase();
+      for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        if (inQuote) {
+          if (ch === inQuote && s[i - 1] !== "\\") inQuote = null;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          inQuote = ch;
+          continue;
+        }
+        if (ch === "(" || ch === "[") depth++;
+        else if (ch === ")" || ch === "]") depth--;
+        else if (depth === 0) {
+          for (const op of compOps) {
+            if (lower.startsWith(op.token, i)) {
+              const lhs = s.slice(0, i).trim();
+              const rhs = s.slice(i + op.token.length).trim();
+              if (lhs && rhs) {
+                return { kind: "call", fn: op.fn, args: [parseExprToTree(lhs), parseExprToTree(rhs)] };
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const fnMatch = s.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\(([\s\S]*)\)$/);
+    if (fnMatch) {
+      const fnName = fnMatch[1];
+      const inner = fnMatch[2].trim();
+      const args: string[] = [];
+      let depth = 0;
+      let inQuote: string | null = null;
+      let lastIdx = 0;
+      for (let i = 0; i < inner.length; i++) {
+        const ch = inner[i];
+        if (inQuote) {
+          if (ch === inQuote && inner[i - 1] !== "\\") inQuote = null;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          inQuote = ch;
+          continue;
+        }
+        if (ch === "(" || ch === "[") depth++;
+        else if (ch === ")" || ch === "]") depth--;
+        else if (ch === "," && depth === 0) {
+          args.push(inner.slice(lastIdx, i).trim());
+          lastIdx = i + 1;
+        }
+      }
+      if (inner.length > 0) args.push(inner.slice(lastIdx).trim());
+      return {
+        kind: "call",
+        fn: fnName,
+        args: args.length > 0 ? args.map(parseExprToTree) : [{ kind: "empty", label: "hueco" }],
+      };
+    }
+
+    if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+      return { kind: "literal", value: s.slice(1, -1) };
+    }
+    if (/^-?\d+(\.\d+)?$/.test(s) || /^(true|false)$/i.test(s)) {
+      return { kind: "literal", value: s };
+    }
+    if (/^[a-zA-Z_][a-zA-Z0-9_.]*$/.test(s)) {
+      return { kind: "var", path: s };
+    }
+    return { kind: "empty", label: "hueco" };
+  };
+
   const parseRulesToVisualBlocks = (rules?: Array<{ condition: string; value: string }>): VisualRuleBlock[] => {
     if (!rules || rules.length === 0) return [makeEmptyVisualRule()];
-    return rules.map((r) => {
-      const hasOr = /\s+or\s+/i.test(r.condition);
-      const combinator: "and" | "or" = hasOr ? "or" : "and";
-      const rawParts = r.condition.split(hasOr ? /\s+or\s+/i : /\s+and\s+/i);
-      const conditions: VisualCondition[] = rawParts.map((part) => {
-        const p = part.trim();
-        let m = p.match(/^len\(([^)]+)\)\s*>\s*0$/i);
-        if (m) return { id: mkSpecId(), variable: m[1].trim(), operator: "not_empty", value: "" };
-        m = p.match(/^len\(([^)]+)\)\s*==\s*0$/i);
-        if (m) return { id: mkSpecId(), variable: m[1].trim(), operator: "is_empty", value: "" };
-        m = p.match(/^len\(([^)]+)\)\s*>\s*(\d+)$/i);
-        if (m) return { id: mkSpecId(), variable: m[1].trim(), operator: "len_gt", value: m[2] };
-        m = p.match(/^len\(([^)]+)\)\s*==\s*(\d+)$/i);
-        if (m) return { id: mkSpecId(), variable: m[1].trim(), operator: "len_eq", value: m[2] };
-        m = p.match(/^([a-zA-Z0-9_.]+)\s*(==|!=|>|<)\s*(.+)$/);
-        if (m) {
-          const opMap: Record<string, VisualCondOp> = { "==": "eq", "!=": "neq", ">": "gt", "<": "lt" };
-          return {
-            id: mkSpecId(),
-            variable: m[1].trim(),
-            operator: opMap[m[2]] || "eq",
-            value: m[3].trim().replace(/^["']|["']$/g, ""),
-          };
-        }
-        return { id: mkSpecId(), variable: "", operator: "not_empty", value: "" };
-      });
-      return {
-        id: mkSpecId(),
-        combinator,
-        conditions: conditions.length > 0 ? conditions : [{ id: mkSpecId(), variable: "", operator: "not_empty", value: "" }],
-        resultValue: r.value || "",
-      };
-    });
+    return rules.map((r) => ({
+      id: mkSpecId(),
+      combinator: /\s+or\s+/i.test(r.condition) ? "or" : "and",
+      conditions: [{ id: mkSpecId(), variable: "", operator: "not_empty", value: "" }],
+      exprTree: parseExprToTree(r.condition),
+      resultValue: r.value || "",
+    }));
   };
 
   const resetNewSpecForm = () => {
@@ -1009,11 +1412,34 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
     setNewSpecInjectIntoOutput(true);
     setFormulaTree(null);
     setActiveSlotPath(null);
+    setActiveRuleTarget(null);
+    setActiveSlotMode("none");
+    setFnSearchQuery("");
+    setExpandedFnGroups({});
     setDragOverPathKey(null);
     setIsSavingFormulaTemplate(false);
     setFormulaTemplateName("");
+    setFormulaTemplateCategory("");
+    setEditingSavedFormulaId(null);
+    setSwitchVariable("");
+    setSwitchExprTree({ kind: "empty", label: "hueco" });
+    setSwitchCases([{ id: mkSpecId(), matchValue: "", resultValue: "" }]);
+    setActiveRuleTarget(null);
     setIsAddingSpec(false);
   };
+
+  useEffect(() => {
+    if (!isAddingSpec) return;
+    if (newSpecName.trim() && !newSpecFunction && !formulaTree) {
+      setFormulaTree({ kind: "empty", label: "hueco" });
+    } else if (!newSpecName.trim() && !newSpecFunction && formulaTree) {
+      setFormulaTree(null);
+      setActiveSlotPath(null);
+      setActiveSlotMode("none");
+      setFnSearchQuery("");
+      setExpandedFnGroups({});
+    }
+  }, [isAddingSpec, newSpecName, newSpecFunction, formulaTree]);
 
   // Parse detected leaf output paths from current JSON schema text (recursively)
   const detectedOutputKeys = useMemo<string[]>(() => {
@@ -1042,6 +1468,7 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
 
   const detectedOutputTypes = useMemo<Record<string, "number" | "array" | "boolean" | "string">>(() => {
     const types: Record<string, "number" | "array" | "boolean" | "string"> = {};
+    const cfgTypes = outputFormatConfig?.types || {};
     try {
       const parsed = JSON.parse(outputSchemaText);
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
@@ -1056,6 +1483,25 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
               types[path] = "number";
             } else if (typeof v === "boolean") {
               types[path] = "boolean";
+            } else if (typeof v === "string") {
+              const trimmed = v.trim().toLowerCase();
+              const matchedCustom = Object.entries(cfgTypes).find(
+                ([tName]) => tName.trim().toLowerCase() === trimmed
+              );
+              if (matchedCustom) {
+                const tSpec = matchedCustom[1];
+                if (tSpec.kind === "range" || tSpec.base === "number") {
+                  types[path] = "number";
+                } else if (tSpec.base === "boolean") {
+                  types[path] = "boolean";
+                } else if (tSpec.kind === "list") {
+                  types[path] = "array";
+                } else {
+                  types[path] = "string";
+                }
+              } else {
+                types[path] = "string";
+              }
             } else {
               types[path] = "string";
             }
@@ -1067,7 +1513,47 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
       // invalid JSON
     }
     return types;
-  }, [outputSchemaText]);
+  }, [outputSchemaText, outputFormatConfig]);
+
+  const unsupportedSchemaTypes = useMemo<Array<{ path: string; typeName: string }>>(() => {
+    if (!outputFormatConfig?.types) return [];
+    const cfgTypes = outputFormatConfig.types;
+    const registeredLower = new Set(Object.keys(cfgTypes).map((k) => k.trim().toLowerCase()));
+    const enumRegex = /\([^()]*\|[^()]*\)/;
+    const issues: Array<{ path: string; typeName: string }> = [];
+    try {
+      const parsed = JSON.parse(outputSchemaText);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const walk = (obj: Record<string, any>, prefix: string) => {
+          for (const [k, v] of Object.entries(obj)) {
+            const path = prefix ? `${prefix}.${k}` : k;
+            if (v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length > 0) {
+              walk(v, path);
+            } else if (Array.isArray(v)) {
+              if (!registeredLower.has("array")) issues.push({ path, typeName: "array" });
+            } else if (typeof v === "number") {
+              if (!registeredLower.has("number")) issues.push({ path, typeName: "number" });
+            } else if (typeof v === "boolean") {
+              if (!registeredLower.has("boolean")) issues.push({ path, typeName: "boolean" });
+            } else if (typeof v === "string") {
+              const s = v.trim();
+              const sLow = s.toLowerCase();
+              const isBaseString = sLow === "string" || sLow.startsWith("string ");
+              const isEnum = enumRegex.test(s) && registeredLower.has("enum");
+              const isCustomRegistered = registeredLower.has(sLow);
+              if (s && !isBaseString && !isEnum && !isCustomRegistered) {
+                issues.push({ path, typeName: s });
+              }
+            }
+          }
+        };
+        walk(parsed, "");
+      }
+    } catch {
+      // invalid JSON handled elsewhere
+    }
+    return issues;
+  }, [outputSchemaText, outputFormatConfig]);
 
   // JSON Schema validity indicator
   const isSchemaJsonValid = useMemo<boolean>(() => {
@@ -1704,24 +2190,43 @@ const calibraiJsonEditorTheme = EditorView.theme({
       }
     };
 
+    const isFieldCoveredBySpec = (keyPath: string, parentBlock?: string): boolean => {
+      const keyLower = keyPath.toLowerCase();
+      const leafLower = keyLower.includes(".") ? keyLower.split(".").slice(1).join(".") : keyLower;
+      return computedSpecs.some((sp) => {
+        const spName = (sp.name || "").trim().toLowerCase();
+        if (!spName) return false;
+        if (spName === keyLower) return true;
+        if (spName === leafLower) {
+          if (!parentBlock) return true;
+          if (sp.target_blocks && sp.target_blocks.length > 0) {
+            return sp.target_blocks.some((tb) => tb.toLowerCase() === parentBlock.toLowerCase());
+          }
+          return true;
+        }
+        return false;
+      });
+    };
+
     const objectStatuses = topKeys.map((topKey, idx) => {
       const keyLower = topKey.toLowerCase();
       const sectionTokens = sectionTokensByTopKey.get(keyLower);
       const sliceText = sectionSlicesByTopKey.get(keyLower) || "";
-      const topFound = Boolean(sectionTokens);
+      const topCoveredBySpec = isFieldCoveredBySpec(topKey);
+      const topFound = Boolean(sectionTokens) || topCoveredBySpec;
       if (!topFound) missingKeys.push(topKey);
       const val = parsedOutputSchema[topKey];
       const missingSubfields: string[] = [];
       if (topFound && sectionTokens && val && typeof val === "object" && !Array.isArray(val)) {
         for (const [subKey, subVal] of Object.entries(val)) {
-          if (!sectionTokens.has(subKey.toLowerCase())) {
+          if (!sectionTokens.has(subKey.toLowerCase()) && !isFieldCoveredBySpec(`${topKey}.${subKey}`, topKey)) {
             missingSubfields.push(subKey);
             missingKeys.push(`${topKey}.${subKey}`);
-          } else {
+          } else if (sectionTokens.has(subKey.toLowerCase())) {
             checkLineCategories(sliceText, subKey, subVal, `${topKey}.${subKey}`);
           }
         }
-      } else if (topFound) {
+      } else if (topFound && sectionTokens) {
         checkLineCategories(sliceText, topKey, val, topKey);
       }
       return {
@@ -1796,7 +2301,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
       missingInJsonKeys,
       labelMismatches,
     };
-  }, [outputSchemaText, parsedOutputSchema, outputPromptText, examplesText, instructionsText, useJsonOutput]);
+  }, [outputSchemaText, parsedOutputSchema, outputPromptText, examplesText, instructionsText, useJsonOutput, computedSpecs]);
 
   const hasGroundTruth = Boolean(
     groundTruthDatasetId || (groundTruthDatasetIds && groundTruthDatasetIds.length > 0)
@@ -2719,11 +3224,15 @@ const calibraiJsonEditorTheme = EditorView.theme({
   const handleFunctionChange = (fn: string) => {
     setNewSpecFunction(fn);
     setActiveSlotPath(null);
+    setActiveRuleTarget(null);
+    setActiveSlotMode("none");
+    setFnSearchQuery("");
+    setExpandedFnGroups({});
     setDragOverPathKey(null);
     setIsSavingFormulaTemplate(false);
     setFormulaTemplateName("");
     if (!fn) {
-      setFormulaTree(null);
+      setFormulaTree(newSpecName.trim() ? { kind: "empty", label: "hueco" } : null);
       setNewSpecArgs([]);
       setNewSpecCustomExpr("");
       setIsFormulaManuallyEdited(false);
@@ -2732,6 +3241,39 @@ const calibraiJsonEditorTheme = EditorView.theme({
     if (fn.startsWith("saved:")) {
       const tpl = savedFormulas.find((f) => f.id === fn.slice(6));
       if (tpl) {
+        if (tpl.baseFunction === "conditional_rule" && tpl.rules && tpl.rules.length > 0) {
+          setNewSpecFunction("conditional_rule");
+          const loadedRules = tpl.rules.map((r) => ({
+            id: mkSpecId(),
+            combinator: "and" as const,
+            conditions: [{ id: mkSpecId(), variable: "", operator: "not_empty" as const, value: "" }],
+            exprTree: stripFormulaVars(r.exprTree),
+            resultValue: r.resultValue || "",
+          }));
+          setVisualSpecRules(loadedRules);
+          setNewSpecDefaultValue(tpl.defaultValue || "");
+          const firstEmpty = findFirstEmptyPath(loadedRules[0].exprTree) ?? [];
+          setActiveRuleTarget({ kind: "if_expr", ruleId: loadedRules[0].id, path: firstEmpty });
+          setFormulaTree(null);
+          setActiveSlotPath(null);
+          return;
+        }
+        if (tpl.baseFunction === "switch_rule") {
+          setNewSpecFunction("switch_rule");
+          const cleanSwitchTree = stripFormulaVars(tpl.tree);
+          setSwitchExprTree(cleanSwitchTree);
+          setSwitchVariable(compileFormulaNode(cleanSwitchTree));
+          setSwitchCases(
+            tpl.switchCases && tpl.switchCases.length > 0
+              ? tpl.switchCases.map((c) => ({ id: mkSpecId(), matchValue: c.matchValue, resultValue: c.resultValue }))
+              : [{ id: mkSpecId(), matchValue: "", resultValue: "" }]
+          );
+          setNewSpecDefaultValue(tpl.defaultValue || "");
+          setActiveRuleTarget({ kind: "switch_expr", path: findFirstEmptyPath(cleanSwitchTree) ?? [] });
+          setFormulaTree(null);
+          setActiveSlotPath(null);
+          return;
+        }
         const cleanTree = stripFormulaVars(tpl.tree);
         setFormulaTree(cleanTree);
         setNewSpecArgs([]);
@@ -2793,6 +3335,50 @@ const calibraiJsonEditorTheme = EditorView.theme({
       spec.rules && spec.rules.length > 0 ? spec.rules : [{ condition: "", value: "" }]
     );
     setVisualSpecRules(parseRulesToVisualBlocks(spec.rules));
+    if (spec.function === "switch_rule" && spec.rules && spec.rules.length > 0) {
+      let parsedVar = "";
+      const parsedCases = spec.rules.map((r) => {
+        const condStr = r.condition || "";
+        // Find top-level == separating switch expression from CASE match value
+        let depth = 0;
+        let inQuote: string | null = null;
+        let splitIdx = -1;
+        for (let i = 0; i < condStr.length - 1; i++) {
+          const ch = condStr[i];
+          if (inQuote) {
+            if (ch === inQuote && condStr[i - 1] !== "\\") inQuote = null;
+            continue;
+          }
+          if (ch === '"' || ch === "'") {
+            inQuote = ch;
+            continue;
+          }
+          if (ch === "(" || ch === "[") depth++;
+          else if (ch === ")" || ch === "]") depth--;
+          else if (depth === 0 && condStr[i] === "=" && condStr[i + 1] === "=") {
+            splitIdx = i;
+          }
+        }
+        if (splitIdx !== -1) {
+          const lhs = condStr.slice(0, splitIdx).trim();
+          const rhs = condStr.slice(splitIdx + 2).trim();
+          if (!parsedVar) parsedVar = lhs;
+          return {
+            id: mkSpecId(),
+            matchValue: rhs.replace(/^["']|["']$/g, ""),
+            resultValue: r.value || "",
+          };
+        }
+        return { id: mkSpecId(), matchValue: "", resultValue: r.value || "" };
+      });
+      setSwitchVariable(parsedVar);
+      setSwitchExprTree(parsedVar ? parseExprToTree(parsedVar) : { kind: "empty", label: "hueco" });
+      setSwitchCases(parsedCases);
+    } else {
+      setSwitchVariable("");
+      setSwitchExprTree({ kind: "empty", label: "hueco" });
+      setSwitchCases([{ id: mkSpecId(), matchValue: "", resultValue: "" }]);
+    }
     setNewSpecDefaultValue(spec.default_value || "");
     setNewSpecApplyToNested(Boolean(spec.apply_to_nested) && !(spec.target_blocks && spec.target_blocks.length > 0));
     setNewSpecTargetBlocks(spec.target_blocks || []);
@@ -2808,21 +3394,69 @@ const calibraiJsonEditorTheme = EditorView.theme({
     // Check duplicate (ignore self if editing)
     const isDup = computedSpecs.some((s, idx) => s.name === cleanName && idx !== editingSpecIndex);
     if (isDup) {
-      alert(`Ya existe una especificación con el nombre "${cleanName}". Usa otro nombre.`);
+      setSpecValidationAlert({
+        title: "Nombre duplicado",
+        message: `Ya existe una especificación con el nombre "${cleanName}". Usa otro nombre.`,
+      });
       return;
     }
 
-    const resolvedFn = newSpecFunction.startsWith("saved:")
+    const resolvedFn = !newSpecFunction
+      ? "custom_expr"
+      : newSpecFunction.startsWith("saved:")
       ? savedFormulas.find((f) => f.id === newSpecFunction.slice(6))?.baseFunction || "custom_expr"
       : newSpecFunction;
     const isConditional = resolvedFn === "conditional_rule";
+    const isSwitch = resolvedFn === "switch_rule";
+
+    if (isSwitch) {
+      if (hasEmptyFormulaSlot(switchExprTree)) {
+        setSpecValidationAlert({
+          title: "Condición incompleta",
+          message: "Completa todos los huecos de la condición del SWITCH antes de guardar.",
+        });
+        return;
+      }
+    }
+
+    if (isConditional) {
+      for (const rb of visualSpecRules) {
+        if (hasEmptyFormulaSlot(rb.exprTree)) {
+          setSpecValidationAlert({
+            title: "Condición incompleta",
+            message: "Completa todos los huecos de las condiciones IF / ELSE IF antes de guardar.",
+          });
+          return;
+        }
+      }
+    }
+
     const cleanRules = isConditional
       ? compileVisualRulesToSpecs(visualSpecRules)
+      : isSwitch
+      ? switchCases
+          .filter((c) => switchVariable.trim() && c.matchValue.trim() && c.resultValue.trim())
+          .map((c) => {
+            const rawVal = c.matchValue.trim();
+            const rhs =
+              rawVal.toLowerCase() === "true"
+                ? "True"
+                : rawVal.toLowerCase() === "false"
+                ? "False"
+                : /^-?\d+(\.\d+)?$/.test(rawVal)
+                ? rawVal
+                : JSON.stringify(rawVal);
+            return {
+              condition: `${switchVariable.trim()} == ${rhs}`,
+              value: c.resultValue.trim(),
+            };
+          })
       : undefined;
 
-    const expr = isConditional
-      ? undefined
-      : (newSpecCustomExpr.trim() || generateDefaultFormula(resolvedFn, newSpecArgs));
+    const expr =
+      isConditional || isSwitch
+        ? undefined
+        : newSpecCustomExpr.trim() || generateDefaultFormula(resolvedFn, newSpecArgs);
 
     const sharedParents = Array.from(
       new Set(
@@ -2849,10 +3483,15 @@ const calibraiJsonEditorTheme = EditorView.theme({
       arguments: newSpecArgs.length > 0 ? newSpecArgs : (detectedOutputKeys.length > 0 ? [detectedOutputKeys[0]] : []),
       expression: expr || undefined,
       rules: cleanRules,
-      default_value: isConditional ? newSpecDefaultValue.trim() : undefined,
+      default_value: isConditional || isSwitch ? newSpecDefaultValue.trim() : undefined,
       apply_to_nested: (newSpecApplyToNested || Boolean(resolvedTargetBlocks)) || undefined,
       target_blocks: resolvedTargetBlocks,
-      inject_into_output: isConditional ? newSpecInjectIntoOutput : ((newSpecApplyToNested || Boolean(resolvedTargetBlocks)) ? newSpecInjectIntoOutput : undefined),
+      inject_into_output:
+        isConditional || isSwitch
+          ? newSpecInjectIntoOutput
+          : newSpecApplyToNested || Boolean(resolvedTargetBlocks)
+          ? newSpecInjectIntoOutput
+          : undefined,
       ground_truth_col: newSpecGtCol !== "none" ? newSpecGtCol : undefined,
       tolerance: newSpecTolerance,
       description: newSpecDesc.trim() || undefined,
@@ -3594,7 +4233,9 @@ const calibraiJsonEditorTheme = EditorView.theme({
           ) : (
             <div className="flex flex-wrap gap-1.5">
               {selectedDatasetVars.map(({ name: col, role }) => {
-                const isUsed = validation?.detected_variables.includes(col);
+                const isUsed =
+                  Boolean(validation?.detected_variables.includes(col)) ||
+                  Boolean(selectedGroundTruth && selectedGroundTruth !== "none" && selectedGroundTruth === col);
                 const roleBadgeClass =
                   role === "MUESTRA"
                     ? "bg-cyan-500/15 text-cyan-600 dark:text-cyan-400"
@@ -4089,6 +4730,142 @@ const calibraiJsonEditorTheme = EditorView.theme({
                         />
                         {renderMissingVarChips("output")}
 
+                        {(() => {
+                          const sepMatch = outputPromptText.match(
+                            /(?:separated\s+by|separad[oa]s?\s+por)\s+([^\s—\-<>\n\r]+)/i
+                          );
+                          const detectedSep = sepMatch ? sepMatch[1].trim() : null;
+                          const schemaHasArrays = Object.values(detectedOutputTypes).includes("array");
+                          const blockMode = outputFormatConfig?.syntax?.block_format?.mode || "header_line";
+                          const defaultListSep = outputFormatConfig?.list_parsing?.default_separator || ",";
+                          const typeEntries = Object.entries(outputFormatConfig?.types || {});
+
+                          const openFormatConfigEditor = async () => {
+                            setFormatConfigError(null);
+                            if (outputFormatConfig) {
+                              setFormatConfigJsonText(JSON.stringify(outputFormatConfig, null, 2));
+                            } else {
+                              try {
+                                const res = await fetchOutputFormatConfig();
+                                setOutputFormatConfig(res.config);
+                                setIsCustomOutputFormatConfig(res.is_custom);
+                                setFormatConfigJsonText(JSON.stringify(res.config, null, 2));
+                              } catch {
+                                setFormatConfigJsonText("{}");
+                              }
+                            }
+                            setIsEditingFormatConfigModal(true);
+                          };
+
+                          return (
+                            <div className="rounded-sm border border-border/70 bg-muted/25 px-2.5 py-2 space-y-1.5 text-[11px]">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setOpenOutputFormatGuide((prev) => !prev)}
+                                  className="inline-flex items-center gap-1.5 font-medium text-muted-foreground hover:text-foreground transition-colors"
+                                >
+                                  <Info className="w-3.5 h-3.5 text-primary shrink-0" />
+                                  <span>Guía de formato válido para mapear al JSON de salida</span>
+                                  {openOutputFormatGuide ? (
+                                    <ChevronDown className="w-3 h-3 shrink-0" />
+                                  ) : (
+                                    <ChevronRight className="w-3 h-3 shrink-0" />
+                                  )}
+                                </button>
+
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-border bg-background text-muted-foreground font-mono text-[10px]">
+                                    Bloques: <strong className="text-foreground">{blockMode}</strong>
+                                  </span>
+
+                                  {detectedSep ? (
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-mono text-[10px]">
+                                      Separador detectado: <strong>{detectedSep}</strong>
+                                    </span>
+                                  ) : schemaHasArrays ? (
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px]">
+                                      Sin separador explícito (usará <code className="font-mono font-bold">{defaultListSep}</code>)
+                                    </span>
+                                  ) : null}
+
+                                  <button
+                                    type="button"
+                                    onClick={openFormatConfigEditor}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-primary/35 bg-primary/10 text-primary hover:bg-primary/20 text-[10px] font-medium transition-colors"
+                                    title="Editar reglas y tipos permitidos (solo para tu usuario)"
+                                  >
+                                    <Sliders className="w-3 h-3" />
+                                    <span>{isCustomOutputFormatConfig ? "Config. personalizada" : "Configurar JSON"}</span>
+                                  </button>
+                                </div>
+                              </div>
+
+                              {openOutputFormatGuide && (
+                                <ul className="pl-5 list-disc space-y-1.5 text-[11px] text-muted-foreground leading-relaxed pt-1 border-t border-border/50">
+                                  <li>
+                                    <strong className="text-foreground">
+                                      {resolveGuideText(
+                                        outputFormatConfig?.syntax?.guide_title,
+                                        "Estructura de secciones (bloques) y atributos"
+                                      )}:
+                                    </strong>{" "}
+                                    {resolveGuideText(
+                                      outputFormatConfig?.syntax?.guide_description,
+                                      "Las cabeceras de sección en texto plano deben corresponder con las claves de primer nivel del esquema JSON de salida."
+                                    )}
+                                  </li>
+                                  <li>
+                                    <strong className="text-foreground">
+                                      {resolveGuideText(
+                                        outputFormatConfig?.list_parsing?.guide_title,
+                                        "Colecciones (arrays) y delimitadores configurables"
+                                      )}:
+                                    </strong>{" "}
+                                    {resolveGuideText(
+                                      outputFormatConfig?.list_parsing?.guide_description,
+                                      "Declare explícitamente el delimitador mediante 'separated by <SEP>' o 'separado por <SEP>'."
+                                    )}
+                                  </li>
+                                  <li>
+                                    <strong className="text-foreground">
+                                      {language === "es"
+                                        ? "Tipos declarados y soportados en el JSON de salida:"
+                                        : "Declared types supported in the output JSON schema:"}
+                                    </strong>
+                                    <div className="mt-1 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                      {typeEntries.map(([tName, tCfg]) => {
+                                        const titleText = resolveGuideText(tCfg.guide_title, tName);
+                                        const descText = resolveGuideText(tCfg.guide_description);
+                                        return (
+                                          <div
+                                            key={tName}
+                                            className="rounded-sm border border-border/60 bg-background/70 px-2 py-1 text-[10px]"
+                                          >
+                                            <div className="flex items-center justify-between gap-1">
+                                              <span className="font-mono font-semibold text-foreground" title={titleText}>
+                                                {tName}
+                                              </span>
+                                              {tCfg.schema_example && (
+                                                <code className="font-mono text-primary">{tCfg.schema_example}</code>
+                                              )}
+                                            </div>
+                                            {descText && (
+                                              <p className="text-muted-foreground mt-0.5 leading-snug">
+                                                {descText}
+                                              </p>
+                                            )}
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </li>
+                                </ul>
+                              )}
+                            </div>
+                          );
+                        })()}
+
                         {selectedJsonBlockPreview && (
                           <div
                             className={`rounded-sm border p-2.5 space-y-1.5 ${
@@ -4330,6 +5107,27 @@ const calibraiJsonEditorTheme = EditorView.theme({
                       }}
                     />
                   </div>
+                  {unsupportedSchemaTypes.length > 0 && (
+                    <div className="mt-2 rounded-sm border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-800 dark:text-amber-300 flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        <strong>Tipos no declarados en tu configuración de formato:</strong>{" "}
+                        {unsupportedSchemaTypes.map((u) => `${u.path} ("${u.typeName}")`).join(", ")}.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormatConfigError(null);
+                          setFormatConfigJsonText(
+                            outputFormatConfig ? JSON.stringify(outputFormatConfig, null, 2) : "{}"
+                          );
+                          setIsEditingFormatConfigModal(true);
+                        }}
+                        className="underline font-semibold hover:opacity-80 shrink-0"
+                      >
+                        Añadir en Config JSON
+                      </button>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 
@@ -5922,7 +6720,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
           </DialogHeader>
 
           <div className="flex-1 overflow-y-auto space-y-4 py-2 px-1">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
               {(() => {
                 const trimmedSpecName = newSpecName.trim().toLowerCase();
                 const isDerivedSpecName =
@@ -6017,86 +6815,6 @@ const calibraiJsonEditorTheme = EditorView.theme({
                   </div>
                 );
               })()}
-
-              <div className="space-y-1">
-                <Label htmlFor="spec-function" className="text-xs font-medium text-foreground">
-                  {t("prompt.specFunctionLabel")}
-                </Label>
-                <Select
-                  value={newSpecFunction}
-                  onValueChange={handleFunctionChange}
-                  disabled={!newSpecName.trim()}
-                >
-                  <SelectTrigger
-                    id="spec-function"
-                    className="h-8 text-xs bg-background disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <SelectValue placeholder="Seleccionar función" />
-                  </SelectTrigger>
-                  <SelectContent className="bg-card border-border text-xs max-h-72">
-                    {savedFormulas.length > 0 && (
-                      <>
-                        <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-primary">
-                          Fórmulas Guardadas
-                        </div>
-                        {savedFormulas.map((tpl) => (
-                          <SelectItem key={tpl.id} value={`saved:${tpl.id}`}>
-                            {tpl.name}
-                          </SelectItem>
-                        ))}
-                        <div className="my-1 border-t border-border/50" />
-                      </>
-                    )}
-
-                    <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                      Reglas / Campos Derivados
-                    </div>
-                    <SelectItem value="conditional_rule">Regla Condicional (IF / ELSE)</SelectItem>
-
-                    <div className="px-2 py-1 mt-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground border-t border-border/50">
-                      {t("prompt.functionGroupClassic")}
-                    </div>
-                    <SelectItem value="suma">{t("prompt.fnSuma")}</SelectItem>
-                    <SelectItem value="resta">{t("prompt.fnResta")}</SelectItem>
-                    <SelectItem value="multiplicacion">{t("prompt.fnMultiplicacion")}</SelectItem>
-                    <SelectItem value="division">{t("prompt.fnDivision")}</SelectItem>
-                    <SelectItem value="promedio">{t("prompt.fnPromedio")}</SelectItem>
-                    <SelectItem value="diff">{t("prompt.fnDiff")}</SelectItem>
-                    <SelectItem value="abs">{t("prompt.fnAbs")}</SelectItem>
-                    <SelectItem value="min">{t("prompt.fnMin")}</SelectItem>
-                    <SelectItem value="max">{t("prompt.fnMax")}</SelectItem>
-
-                    <div className="px-2 py-1 mt-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground border-t border-border/50">
-                      Cadenas y Arrays
-                    </div>
-                    <SelectItem value="len">Longitud de cadena / array (len)</SelectItem>
-                    <SelectItem value="is_empty">Está vacío (is_empty)</SelectItem>
-                    <SelectItem value="not_empty">No está vacío (not_empty)</SelectItem>
-                    <SelectItem value="contains">Contiene valor / subcadena (contains)</SelectItem>
-                    <SelectItem value="concat">Concatenar cadenas / arrays (concat)</SelectItem>
-                    <SelectItem value="join">Unir array en texto (join)</SelectItem>
-                    <SelectItem value="split">Trocear texto por separador (split)</SelectItem>
-                    <SelectItem value="lower">Minúsculas (lower)</SelectItem>
-                    <SelectItem value="upper">Mayúsculas (upper)</SelectItem>
-                    <SelectItem value="intersect">Intersección de arrays (intersect)</SelectItem>
-                    <SelectItem value="union">Unión de arrays (union)</SelectItem>
-
-                    <div className="px-2 py-1 mt-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground border-t border-border/50">
-                      {t("prompt.functionGroupMethodology")}
-                    </div>
-                    <SelectItem value="nss">{t("prompt.fnNss")}</SelectItem>
-                    <SelectItem value="internal_consistency">{t("prompt.fnInternalConsistency")}</SelectItem>
-                    <SelectItem value="rule_consistency">{t("prompt.fnRuleConsistency")}</SelectItem>
-                    <SelectItem value="verbatim_faithfulness">{t("prompt.fnVerbatimFaithfulness")}</SelectItem>
-                    <SelectItem value="tolerance_match">{t("prompt.fnToleranceMatch")}</SelectItem>
-
-                    <div className="px-2 py-1 mt-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground border-t border-border/50">
-                      {t("prompt.functionGroupCustom")}
-                    </div>
-                    <SelectItem value="custom_expr">{t("prompt.fnCustomExpr")}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
             </div>
 
             {(() => {
@@ -6180,273 +6898,945 @@ const calibraiJsonEditorTheme = EditorView.theme({
               );
             })()}
 
-            {newSpecFunction === "conditional_rule" ? (
-              (() => {
-                const varOptions = Array.from(
-                  new Set([
-                    ...detectedOutputKeys.map((k) => (k.includes(".") ? k.split(".").slice(1).join(".") : k)),
-                    ...availableSpecArgumentCandidates.map((c) => c.name),
-                  ])
+            {(() => {
+              interface VarTreeNode {
+                label: string;
+                fullPath: string;
+                children: VarTreeNode[];
+              }
+
+              const buildOutputTree = (paths: string[]): VarTreeNode[] => {
+                const root: VarTreeNode[] = [];
+                for (const fullPath of paths) {
+                  const parts = fullPath.split(".");
+                  let level = root;
+                  let acc = "";
+                  for (let i = 0; i < parts.length; i++) {
+                    const part = parts[i];
+                    acc = acc ? `${acc}.${part}` : part;
+                    let existing = level.find((n) => n.label === part);
+                    if (!existing) {
+                      existing = { label: part, fullPath: acc, children: [] };
+                      level.push(existing);
+                    }
+                    level = existing.children;
+                  }
+                }
+                return root;
+              };
+
+              const missingInPromptSet = new Set(
+                jsonPromptCoherence.missingKeys.map((k) => k.toLowerCase())
+              );
+              const outputTree = buildOutputTree(detectedOutputKeys);
+              const specLeafOptions = availableSpecArgumentCandidates.filter(
+                (c) => c.type === "spec_col" || c.type === "spec"
+              );
+
+              const isRuleMode = newSpecFunction === "conditional_rule" || newSpecFunction === "switch_rule";
+              const isCustomMode = newSpecFunction === "custom_expr";
+              const expectedSlotType = getExpectedTypeForPath(formulaTree, activeSlotPath);
+
+              const isTypeCompatible = (
+                path: string,
+                targetPath: number[] | null = activeSlotPath,
+                explicitType?: "number" | "string" | "array" | "collection" | "boolean" | "any"
+              ): { ok: boolean; reason?: string; exprToken: string } => {
+                const slotType = explicitType ?? getExpectedTypeForPath(formulaTree, targetPath);
+                const vType = getVariableType(path);
+                if (vType === "unknown" || slotType === "any") {
+                  return { ok: true, exprToken: path };
+                }
+                if (slotType === "boolean") {
+                  if (vType === "boolean") return { ok: true, exprToken: path };
+                  return {
+                    ok: false,
+                    reason: `Tipo incompatible (${vType}): la condición requiere resultado booleano (anida ==, !=, >, <, not_empty, etc.)`,
+                    exprToken: path,
+                  };
+                }
+                if (slotType === "number") {
+                  if (vType === "number") return { ok: true, exprToken: path };
+                  return {
+                    ok: false,
+                    reason:
+                      vType === "array"
+                        ? "Tipo incompatible (array): anida len() en este hueco si necesitas su longitud"
+                        : `Tipo incompatible (${vType === "boolean" ? "booleano" : "texto"}) para operación numérica`,
+                    exprToken: path,
+                  };
+                }
+                if (slotType === "collection") {
+                  if (vType === "array" || vType === "string") return { ok: true, exprToken: path };
+                  return {
+                    ok: false,
+                    reason: `Tipo incompatible (${vType}): se requiere array o texto`,
+                    exprToken: path,
+                  };
+                }
+                if (slotType === "array") {
+                  if (vType === "array") return { ok: true, exprToken: path };
+                  return {
+                    ok: false,
+                    reason: `Tipo incompatible (${vType}): se requiere array`,
+                    exprToken: path,
+                  };
+                }
+                if (slotType === "string") {
+                  if (vType === "string") return { ok: true, exprToken: path };
+                  return {
+                    ok: false,
+                    reason: `Tipo incompatible (${vType}): se requiere texto`,
+                    exprToken: path,
+                  };
+                }
+                return { ok: true, exprToken: path };
+              };
+
+              const updateSwitchTree = (nextTree: FormulaNode) => {
+                setSwitchExprTree(nextTree);
+                setSwitchVariable(compileFormulaNode(nextTree));
+              };
+
+              const getRuleExprTree = (target: ActiveRuleTarget): FormulaNode | null => {
+                if (!target) return null;
+                if (target.kind === "switch_expr") return switchExprTree;
+                return visualSpecRules.find((rb) => rb.id === target.ruleId)?.exprTree ?? null;
+              };
+
+              const updateRuleExprTree = (target: ActiveRuleTarget, nextTree: FormulaNode) => {
+                if (!target) return;
+                if (target.kind === "switch_expr") {
+                  updateSwitchTree(nextTree);
+                } else {
+                  setVisualSpecRules((prev) =>
+                    prev.map((rb) => (rb.id === target.ruleId ? { ...rb, exprTree: nextTree } : rb))
+                  );
+                }
+              };
+
+              const nestFunctionInRule = (target: ActiveRuleTarget, nestedFn: string) => {
+                if (!target) return;
+                const currTree = getRuleExprTree(target);
+                if (!currTree) return;
+                const template = buildInitialFormulaTree(nestedFn);
+                if (!template || template.kind !== "call") return;
+                const existing = getNodeAtPath(currTree, target.path);
+                const nextCall: FormulaNode = { ...template, args: [...template.args] };
+                let nextFocusOffset = 0;
+                if (existing && existing.kind !== "empty") {
+                  nextCall.args[0] = existing;
+                  nextFocusOffset = nextCall.args.length > 1 ? 1 : 0;
+                }
+                const nextTree = updateNodeAtPath(currTree, target.path, () => nextCall);
+                updateRuleExprTree(target, nextTree);
+                const nextEmpty = findFirstEmptyPath(nextTree);
+                const nextPath =
+                  nextEmpty ??
+                  (existing && existing.kind !== "empty" && nextCall.args.length === 1
+                    ? target.path
+                    : [...target.path, nextFocusOffset]);
+                setActiveRuleTarget(
+                  target.kind === "switch_expr"
+                    ? { kind: "switch_expr", path: nextPath }
+                    : { kind: "if_expr", ruleId: target.ruleId, path: nextPath }
                 );
+                setActiveSlotMode("none");
+                setFnSearchQuery("");
+                setExpandedFnGroups({});
+              };
+
+              const assignRuleVariable = (varPath: string, targetOverride?: ActiveRuleTarget) => {
+                const target = targetOverride ?? activeRuleTarget;
+                if (!target) return;
+                const currTree = getRuleExprTree(target);
+                if (!currTree) return;
+                const leafOnly = varPath.includes(".") ? varPath.split(".").slice(1).join(".") : varPath;
+                const resolved =
+                  newSpecApplyToNested && varPath.includes(".") ? leafOnly : varPath;
+                const compat = isTypeCompatible(
+                  varPath,
+                  null,
+                  getExpectedTypeForPath(currTree, target.path)
+                );
+                if (!compat.ok) return;
+                const nextTree = updateNodeAtPath(currTree, target.path, () => ({
+                  kind: "var",
+                  path: resolved,
+                }));
+                updateRuleExprTree(target, nextTree);
+                const nextEmpty = findFirstEmptyPath(nextTree);
+                const nextPath = nextEmpty ?? [];
+                setActiveRuleTarget(
+                  target.kind === "switch_expr"
+                    ? { kind: "switch_expr", path: nextPath }
+                    : { kind: "if_expr", ruleId: target.ruleId, path: nextPath }
+                );
+                if (!nextEmpty) setActiveSlotMode("none");
+              };
+
+              const varOptions = Array.from(
+                new Set([
+                  ...detectedOutputKeys.map((k) => (k.includes(".") ? k.split(".").slice(1).join(".") : k)),
+                  ...availableSpecArgumentCandidates.map((c) => c.name),
+                ])
+              );
+
+              const renderConditionExprBuilder = (
+                prefixLabel: string,
+                tree: FormulaNode,
+                onChangeTree: (nextTree: FormulaNode) => void,
+                targetKind: "switch_expr" | "if_expr",
+                ruleId?: string
+              ) => {
+                const makeTarget = (path: number[]): ActiveRuleTarget =>
+                  targetKind === "switch_expr"
+                    ? { kind: "switch_expr", path }
+                    : { kind: "if_expr", ruleId: ruleId || "", path };
+                const isTargetForThisBuilder = (
+                  t: ActiveRuleTarget
+                ): t is { kind: "switch_expr"; path: number[] } | { kind: "if_expr"; ruleId: string; path: number[] } => {
+                  if (!t) return false;
+                  if (targetKind === "switch_expr") return t.kind === "switch_expr";
+                  return t.kind === "if_expr" && t.ruleId === ruleId;
+                };
+                const keyPrefix = targetKind === "switch_expr" ? "sw" : `if_${ruleId}`;
+
+                const renderExprNode = (node: FormulaNode, path: number[]): React.ReactNode => {
+                  const pathKey = `${keyPrefix}_${path.join(".")}`;
+                  const isActive =
+                    isTargetForThisBuilder(activeRuleTarget) &&
+                    activeRuleTarget.path.length === path.length &&
+                    activeRuleTarget.path.every((v, i) => v === path[i]);
+                  const isDragOver = dragOverPathKey === pathKey;
+
+                  if (node.kind === "literal") {
+                    return (
+                      <span
+                        key={pathKey}
+                        className="inline-flex h-7 items-center gap-0.5 rounded-sm border border-primary/40 bg-background px-1"
+                      >
+                        <input
+                          type="text"
+                          value={node.value}
+                          onChange={(e) => {
+                            const nextTree = updateNodeAtPath(tree, path, () => ({
+                              kind: "literal",
+                              value: e.target.value,
+                            }));
+                            onChangeTree(nextTree);
+                          }}
+                          placeholder="valor"
+                          className="w-20 px-1 py-0.5 bg-transparent text-xs font-mono text-center focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const nextTree = updateNodeAtPath(tree, path, () => ({
+                              kind: "empty",
+                              label: "hueco",
+                            }));
+                            onChangeTree(nextTree);
+                            setActiveRuleTarget(makeTarget(path));
+                          }}
+                          className="p-0.5 text-muted-foreground hover:text-destructive transition-colors"
+                          title="Eliminar valor"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    );
+                  }
+
+                  if (node.kind === "empty" || node.kind === "var") {
+                    const labelText = node.kind === "var" ? node.path : `[${node.label || "hueco"}]`;
+                    return (
+                      <span
+                        key={pathKey}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = "copy";
+                          if (dragOverPathKey !== pathKey) setDragOverPathKey(pathKey);
+                        }}
+                        onDragLeave={() => {
+                          if (dragOverPathKey === pathKey) setDragOverPathKey(null);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setDragOverPathKey(null);
+                          const dropped = e.dataTransfer.getData("text/plain");
+                          if (dropped) {
+                            const target = makeTarget(path);
+                            setActiveRuleTarget(target);
+                            assignRuleVariable(dropped, target);
+                          }
+                        }}
+                        className={`inline-flex h-7 items-center gap-1 rounded-sm border text-xs font-mono transition-all ${
+                          isDragOver
+                            ? "border-primary bg-primary/25 text-primary ring-2 ring-primary/50"
+                            : isActive
+                            ? "border-primary bg-primary/15 text-primary ring-1 ring-primary/40"
+                            : node.kind === "var"
+                            ? "border-emerald-500/40 bg-emerald-500/10 text-foreground hover:border-primary/50"
+                            : "border-dashed border-primary/50 bg-background text-muted-foreground hover:border-primary hover:text-primary"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveRuleTarget((prev) =>
+                              isTargetForThisBuilder(prev) &&
+                              prev.path.length === path.length &&
+                              prev.path.every((v, i) => v === path[i])
+                                ? null
+                                : makeTarget(path)
+                            );
+                            setActiveSlotMode("none");
+                            setFnSearchQuery("");
+                            setExpandedFnGroups({});
+                          }}
+                          className="px-2 py-1 text-left"
+                        >
+                          {labelText}
+                        </button>
+                        {node.kind === "var" && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const nextTree = updateNodeAtPath(tree, path, () => ({
+                                kind: "empty",
+                                label: "hueco",
+                              }));
+                              onChangeTree(nextTree);
+                              setActiveRuleTarget(makeTarget(path));
+                            }}
+                            className="pr-1.5 pl-0.5 py-1 text-muted-foreground hover:text-destructive transition-colors"
+                            title="Eliminar variable del hueco"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </span>
+                    );
+                  }
+
+                  const opSym: Record<string, string> = {
+                    suma: "+",
+                    resta: "−",
+                    multiplicacion: "×",
+                    division: "/",
+                  };
+                  const condInfixOps: Array<{ id: string; label: string }> = [
+                    { id: "eq", label: "==" },
+                    { id: "neq", label: "!=" },
+                    { id: "gt", label: ">" },
+                    { id: "gte", label: ">=" },
+                    { id: "lt", label: "<" },
+                    { id: "lte", label: "<=" },
+                    { id: "in_op", label: "in" },
+                    { id: "not_in", label: "not in" },
+                    { id: "and_op", label: "AND" },
+                    { id: "or_op", label: "OR" },
+                  ];
+                  const isCondInfix = condInfixOps.some((o) => o.id === node.fn);
+                  return (
+                    <span
+                      key={pathKey}
+                      className="inline-flex flex-wrap items-center gap-1 px-1.5 py-0.5 rounded-sm border border-primary/30 bg-primary/5 font-mono text-xs"
+                    >
+                      {isCondInfix ? (
+                        <>
+                          {path.length > 0 && <span>(</span>}
+                          {renderExprNode(node.args[0] || { kind: "empty", label: "hueco 1" }, [...path, 0])}
+                          <Select
+                            value={node.fn}
+                            onValueChange={(newOp) => {
+                              if (newOp === "__unwrap__") {
+                                const nextTree = updateNodeAtPath(tree, path, (curr) => {
+                                  if (curr.kind !== "call") return curr;
+                                  const left = curr.args[0];
+                                  const right = curr.args[1];
+                                  if (left && left.kind !== "empty") return left;
+                                  if (right && right.kind !== "empty") return right;
+                                  return { kind: "empty", label: "hueco" };
+                                });
+                                onChangeTree(nextTree);
+                                setActiveRuleTarget(makeTarget(path));
+                                return;
+                              }
+                              const nextTree = updateNodeAtPath(tree, path, (curr) =>
+                                curr.kind === "call" ? { ...curr, fn: newOp } : curr
+                              );
+                              onChangeTree(nextTree);
+                            }}
+                          >
+                            <SelectTrigger className="h-6 w-auto min-w-[54px] px-1.5 text-[11px] font-mono font-bold text-primary border-primary/40 bg-background">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {condInfixOps.map((o) => (
+                                <SelectItem key={o.id} value={o.id} className="text-xs font-mono">
+                                  {o.label}
+                                </SelectItem>
+                              ))}
+                              <SelectItem
+                                value="__unwrap__"
+                                className="text-xs font-mono text-destructive border-t border-border mt-1 pt-1.5 focus:text-destructive"
+                              >
+                                × Quitar operador
+                              </SelectItem>
+                            </SelectContent>
+                          </Select>
+                          {renderExprNode(node.args[1] || { kind: "empty", label: "hueco 2" }, [...path, 1])}
+                          {path.length > 0 && <span>)</span>}
+                        </>
+                      ) : node.fn === "not_op" ? (
+                        <>
+                          <span className="text-primary font-semibold">NOT (</span>
+                          {renderExprNode(node.args[0] || { kind: "empty", label: "condición" }, [...path, 0])}
+                          <span className="text-primary font-semibold">)</span>
+                        </>
+                      ) : opSym[node.fn] ? (
+                        <>
+                          {path.length > 0 && <span>(</span>}
+                          {node.args.map((arg, idx) => (
+                            <React.Fragment key={idx}>
+                              {idx > 0 && <span className="px-0.5 font-bold">{opSym[node.fn]}</span>}
+                              {renderExprNode(arg, [...path, idx])}
+                            </React.Fragment>
+                          ))}
+                          {path.length > 0 && <span>)</span>}
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveRuleTarget(makeTarget(path));
+                              setActiveSlotMode("none");
+                            }}
+                            className="text-primary font-semibold hover:underline"
+                            title="Seleccionar esta expresión completa para envolverla con otro operador"
+                          >
+                            {node.fn}(
+                          </button>
+                          {node.args.map((arg, idx) => (
+                            <React.Fragment key={idx}>
+                              {idx > 0 && <span>,</span>}
+                              {renderExprNode(arg, [...path, idx])}
+                            </React.Fragment>
+                          ))}
+                          <span className="text-primary font-semibold">)</span>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const nextTree = updateNodeAtPath(tree, path, () => ({
+                            kind: "empty",
+                            label: "hueco",
+                          }));
+                          onChangeTree(nextTree);
+                          setActiveRuleTarget(makeTarget(path));
+                        }}
+                        className="ml-0.5 text-muted-foreground hover:text-destructive transition-colors"
+                        title="Eliminar función"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  );
+                };
+
+                const activePath = isTargetForThisBuilder(activeRuleTarget) ? activeRuleTarget.path : null;
+                const expectedType =
+                  activePath !== null ? getExpectedTypeForPath(tree, activePath) : "any";
+                const hasCompatVars =
+                  activePath !== null &&
+                  (detectedOutputKeys.some(
+                    (k) =>
+                      !missingInPromptSet.has(k.toLowerCase()) &&
+                      isTypeCompatible(k, null, expectedType).ok
+                  ) ||
+                    specLeafOptions.some((cand) =>
+                      isTypeCompatible(cand.name, null, expectedType).ok
+                    ));
+                const exprOutType = getFormulaOutputType(tree);
+                const exprIsComplete = tree.kind !== "empty" && !hasEmptyFormulaSlot(tree);
+                const compatBooleanFns: Array<{ id: string; label: string }> =
+                  exprOutType === "number"
+                    ? [
+                        { id: "eq", label: "==  Igual a" },
+                        { id: "neq", label: "!=  Distinto de" },
+                        { id: "gt", label: ">   Mayor que" },
+                        { id: "gte", label: ">=  Mayor o igual" },
+                        { id: "lt", label: "<   Menor que" },
+                        { id: "lte", label: "<=  Menor o igual" },
+                        { id: "in_op", label: "in  Pertenece a lista" },
+                        { id: "not_in", label: "not in  No pertenece a lista" },
+                      ]
+                    : exprOutType === "string" || exprOutType === "array"
+                    ? [
+                        { id: "eq", label: "==  Igual a" },
+                        { id: "neq", label: "!=  Distinto de" },
+                        { id: "contains", label: "contains(...)  Contiene" },
+                        { id: "is_empty", label: "is_empty(...)  Está vacío" },
+                        { id: "not_empty", label: "not_empty(...)  No está vacío" },
+                        { id: "in_op", label: "in  Pertenece a lista" },
+                        { id: "not_in", label: "not in  No pertenece a lista" },
+                      ]
+                    : exprOutType === "boolean"
+                    ? [
+                        { id: "and_op", label: "AND  Y lógico" },
+                        { id: "or_op", label: "OR   O lógico" },
+                        { id: "not_op", label: "NOT  Negación" },
+                        { id: "eq", label: "==   Igual a" },
+                        { id: "neq", label: "!=   Distinto de" },
+                      ]
+                    : [
+                        { id: "eq", label: "==  Igual a" },
+                        { id: "neq", label: "!=  Distinto de" },
+                        { id: "gt", label: ">   Mayor que" },
+                        { id: "gte", label: ">=  Mayor o igual" },
+                        { id: "lt", label: "<   Menor que" },
+                        { id: "lte", label: "<=  Menor o igual" },
+                        { id: "contains", label: "contains(...)  Contiene" },
+                        { id: "is_empty", label: "is_empty(...)  Está vacío" },
+                        { id: "not_empty", label: "not_empty(...)  No está vacío" },
+                        { id: "in_op", label: "in  Pertenece a lista" },
+                        { id: "not_in", label: "not in  No pertenece a lista" },
+                        { id: "and_op", label: "AND  Y lógico" },
+                        { id: "or_op", label: "OR   O lógico" },
+                        { id: "not_op", label: "NOT  Negación" },
+                      ];
 
                 return (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-mono font-bold text-primary shrink-0">{prefixLabel}</span>
+                      <div className="flex-1 min-w-[180px] p-1.5 rounded-sm border border-border bg-background flex flex-wrap items-center gap-1.5">
+                        {renderExprNode(tree, [])}
+                        {exprIsComplete && (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <button
+                                type="button"
+                                className={`inline-flex items-center justify-center rounded-sm border border-primary/40 bg-primary/10 hover:bg-primary/20 text-primary transition-colors ${
+                                  tree.kind === "call" ? "h-8 w-8" : "h-7 w-7"
+                                }`}
+                                title="Añadir función u operador booleano compatible"
+                              >
+                                <ToggleRight className="w-3.5 h-3.5" />
+                              </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="start" className="w-56">
+                              <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
+                                Funciones booleanas compatibles ({exprOutType === "unknown" ? "todas" : exprOutType})
+                              </DropdownMenuLabel>
+                              <DropdownMenuSeparator />
+                              {compatBooleanFns.map((op) => (
+                                <DropdownMenuItem
+                                  key={op.id}
+                                  onClick={() => nestFunctionInRule(makeTarget([]), op.id)}
+                                  className="text-xs font-mono cursor-pointer"
+                                >
+                                  {op.label}
+                                </DropdownMenuItem>
+                              ))}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )}
+                      </div>
+                      <span className="text-xs font-mono font-bold text-primary shrink-0">)</span>
+                    </div>
+
+                    {activePath !== null && (
+                      <div className="flex items-center justify-start gap-1.5">
+                        <Button
+                          type="button"
+                          variant={activeSlotMode === "functions" ? "default" : "outline"}
+                          size="sm"
+                          onClick={() =>
+                            setActiveSlotMode((prev) => (prev === "functions" ? "none" : "functions"))
+                          }
+                          className="h-6 px-2 text-[11px] font-mono font-semibold rounded-sm"
+                          title="Insertar función en el hueco activo"
+                        >
+                          ƒ(x)
+                        </Button>
+                        <TooltipProvider delayDuration={120}>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span className="inline-flex">
+                                <Button
+                                  type="button"
+                                  variant={activeSlotMode === "variables" ? "default" : "outline"}
+                                  size="sm"
+                                  disabled={!hasCompatVars}
+                                  onClick={() => {
+                                    if (!hasCompatVars) return;
+                                    setActiveSlotMode((prev) =>
+                                      prev === "variables" ? "none" : "variables"
+                                    );
+                                  }}
+                                  className="h-6 px-2 text-[11px] rounded-sm gap-1 disabled:opacity-45 disabled:cursor-not-allowed"
+                                >
+                                  <Calculator className="w-3.5 h-3.5" />
+                                </Button>
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent side="top" className="max-w-xs text-xs">
+                              {hasCompatVars
+                                ? "Habilitar campos calculados compatibles para este hueco"
+                                : `Deshabilitado: no hay campos calculados compatibles de tipo ${
+                                    expectedType === "boolean"
+                                      ? "booleano"
+                                      : expectedType === "number"
+                                      ? "numérico"
+                                      : expectedType === "collection"
+                                      ? "array/texto"
+                                      : expectedType === "array"
+                                      ? "array"
+                                      : expectedType === "string"
+                                      ? "texto"
+                                      : "cualquiera"
+                                  } disponibles.`}
+                            </TooltipContent>
+                          </Tooltip>
+                        </TooltipProvider>
+                        {activePath.length > 0 &&
+                          expectedType !== "array" &&
+                          expectedType !== "collection" && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                const nextTree = updateNodeAtPath(tree, activePath, () => ({
+                                  kind: "literal",
+                                  value: "",
+                                }));
+                                onChangeTree(nextTree);
+                                setActiveSlotMode("none");
+                              }}
+                              className="h-6 px-2 text-[11px] font-mono rounded-sm"
+                              title="Escribir un valor (número o texto) en este hueco"
+                            >
+                              Valor
+                            </Button>
+                          )}
+                      </div>
+                    )}
+                  </div>
+                );
+              };
+
+              const renderSaveCustomFnPanel = () => {
+                if (!isSavingFormulaTemplate) return null;
+                const canSave =
+                  newSpecFunction === "conditional_rule"
+                    ? visualSpecRules.length > 0
+                    : newSpecFunction === "switch_rule"
+                    ? switchExprTree.kind !== "empty"
+                    : Boolean(formulaTree);
+                return (
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-2 rounded-sm border border-primary/30 bg-background">
+                    <Input
+                      value={formulaTemplateName}
+                      onChange={(e) => setFormulaTemplateName(e.target.value)}
+                      placeholder="Nombre de la función (ej. Sentimiento desde markers)"
+                      className="h-7 text-xs flex-1"
+                    />
+                    <Input
+                      list="saved-formula-categories"
+                      value={formulaTemplateCategory}
+                      onChange={(e) => setFormulaTemplateCategory(e.target.value)}
+                      placeholder="Categoría (por defecto Personalizada)"
+                      className="h-7 text-xs flex-1"
+                    />
+                    <datalist id="saved-formula-categories">
+                      <option value="Reglas / Campos Derivados" />
+                      <option value={t("prompt.functionGroupClassic")} />
+                      <option value="Cadenas (Strings)" />
+                      <option value="Listas (Arrays)" />
+                      <option value={t("prompt.functionGroupMethodology")} />
+                      <option value="Personalizada" />
+                    </datalist>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={!formulaTemplateName.trim() || !canSave}
+                        onClick={() => {
+                          const name = formulaTemplateName.trim();
+                          if (!name || !canSave) return;
+                          const category = formulaTemplateCategory.trim() || "Personalizada";
+                          const baseFn = newSpecFunction.startsWith("saved:")
+                            ? savedFormulas.find((f) => f.id === newSpecFunction.slice(6))?.baseFunction || "custom_expr"
+                            : newSpecFunction || "custom_expr";
+                          const payload: Omit<SavedFormulaTemplate, "id"> = {
+                            name,
+                            category,
+                            baseFunction: baseFn,
+                            tree:
+                              baseFn === "switch_rule"
+                                ? stripFormulaVars(switchExprTree)
+                                : baseFn === "conditional_rule"
+                                ? stripFormulaVars(visualSpecRules[0]?.exprTree || { kind: "empty", label: "hueco" })
+                                : stripFormulaVars(formulaTree!),
+                            rules:
+                              baseFn === "conditional_rule"
+                                ? visualSpecRules.map((rb) => ({
+                                    exprTree: stripFormulaVars(rb.exprTree),
+                                    resultValue: rb.resultValue,
+                                  }))
+                                : undefined,
+                            switchCases:
+                              baseFn === "switch_rule"
+                                ? switchCases.map((c) => ({ matchValue: c.matchValue, resultValue: c.resultValue }))
+                                : undefined,
+                            defaultValue:
+                              baseFn === "conditional_rule" || baseFn === "switch_rule"
+                                ? newSpecDefaultValue
+                                : undefined,
+                          };
+                          if (editingSavedFormulaId) {
+                            setSavedFormulas((prev) =>
+                              prev.map((f) => (f.id === editingSavedFormulaId ? { ...f, ...payload } : f))
+                            );
+                          } else {
+                            setSavedFormulas((prev) => [...prev, { id: mkSpecId(), ...payload }]);
+                          }
+                          setFormulaTemplateName("");
+                          setFormulaTemplateCategory("");
+                          setEditingSavedFormulaId(null);
+                          setIsSavingFormulaTemplate(false);
+                        }}
+                        className="h-7 px-2.5 text-xs"
+                      >
+                        {editingSavedFormulaId ? "Actualizar" : "Guardar"}
+                      </Button>
+                      {editingSavedFormulaId && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setEditingSavedFormulaId(null);
+                            setFormulaTemplateName("");
+                            setFormulaTemplateCategory("");
+                            setIsSavingFormulaTemplate(false);
+                          }}
+                          className="h-7 px-2 text-xs text-muted-foreground"
+                        >
+                          Cancelar
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              };
+
+              const ruleBuilderSection =
+                newSpecFunction === "switch_rule" ? (
+                  <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Label className="text-xs font-semibold text-foreground">
+                          Reglas Switch (SWITCH / CASE / DEFAULT)
+                        </Label>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => setIsSavingFormulaTemplate((prev) => !prev)}
+                            className="h-6 w-6 text-muted-foreground hover:text-primary hover:bg-primary/10"
+                            title="Guardar función personalizada para reutilizarla"
+                          >
+                            <Save className="w-3.5 h-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => handleFunctionChange("")}
+                            className="h-6 w-6 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                            title="Quitar función y volver a editar la definición de la SPEC"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+                      {renderSaveCustomFnPanel()}
+
+                      <div className="p-3 rounded-sm border border-border bg-muted/20 space-y-2.5">
+                        {renderConditionExprBuilder(
+                          "SWITCH (",
+                          switchExprTree,
+                          updateSwitchTree,
+                          "switch_expr"
+                        )}
+
+                        <div className="pl-4 border-l-2 border-primary/30 space-y-2">
+                          {switchCases.map((sw) => (
+                            <div key={sw.id} className="grid grid-cols-[60px_minmax(0,1fr)_84px_minmax(0,1fr)_28px] items-center gap-2">
+                              <span className="text-[11px] font-mono font-semibold text-primary">CASE ==</span>
+                              <Input
+                                value={sw.matchValue}
+                                onChange={(e) =>
+                                  setSwitchCases((prev) =>
+                                    prev.map((c) => (c.id === sw.id ? { ...c, matchValue: e.target.value } : c))
+                                  )
+                                }
+                                placeholder="valor (ej. Positive)"
+                                className="h-8 text-xs font-mono bg-background"
+                              />
+                              <span className="text-[11px] font-mono text-muted-foreground text-center">ENTONCES →</span>
+                              <Input
+                                value={sw.resultValue}
+                                onChange={(e) =>
+                                  setSwitchCases((prev) =>
+                                    prev.map((c) => (c.id === sw.id ? { ...c, resultValue: e.target.value } : c))
+                                  )
+                                }
+                                placeholder="resultado (ej. 1)"
+                                className="h-8 text-xs font-mono bg-background"
+                              />
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                disabled={switchCases.length <= 1}
+                                onClick={() =>
+                                  setSwitchCases((prev) => prev.filter((c) => c.id !== sw.id))
+                                }
+                                className="h-8 w-7 text-muted-foreground hover:text-destructive"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </Button>
+                            </div>
+                          ))}
+
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              setSwitchCases((prev) => [
+                                ...prev,
+                                { id: mkSpecId(), matchValue: "", resultValue: "" },
+                              ])
+                            }
+                            className="w-full h-8 text-xs border-dashed gap-1.5"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Añadir caso</span>
+                          </Button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-sm border border-border bg-muted/20">
+                        <div className="space-y-1">
+                          <Label className="text-[11px] font-medium text-muted-foreground">
+                            Valor por defecto (DEFAULT)
+                          </Label>
+                          <Input
+                            value={newSpecDefaultValue}
+                            onChange={(e) => setNewSpecDefaultValue(e.target.value)}
+                            placeholder="ej. blank"
+                            className="h-8 text-xs font-mono bg-background"
+                          />
+                        </div>
+                        <div className="space-y-1.5 flex flex-col justify-end text-xs">
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={newSpecApplyToNested}
+                              onChange={(e) => setNewSpecApplyToNested(e.target.checked)}
+                              className="h-3.5 w-3.5 accent-primary"
+                            />
+                            <span>Aplicar a cada bloque/dimensión anidada</span>
+                          </label>
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={newSpecInjectIntoOutput}
+                              onChange={(e) => setNewSpecInjectIntoOutput(e.target.checked)}
+                              className="h-3.5 w-3.5 accent-primary"
+                            />
+                            <span>Usar campo derivado en métricas y Matriz 1vs1</span>
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  ) : newSpecFunction === "conditional_rule" ? (
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <Label className="text-xs font-semibold text-foreground">
                         Reglas Visuales (IF / THEN / ELSE)
                       </Label>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1">
                         <Button
                           type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            if (!newSpecName.trim()) setNewSpecName("sentiment");
-                            setNewSpecApplyToNested(true);
-                            setNewSpecInjectIntoOutput(true);
-                            setVisualSpecRules([
-                              {
-                                id: mkSpecId(),
-                                combinator: "and",
-                                conditions: [
-                                  { id: mkSpecId(), variable: "markers_positive", operator: "not_empty", value: "" },
-                                  { id: mkSpecId(), variable: "markers_negative", operator: "not_empty", value: "" },
-                                ],
-                                resultValue: "Mixed",
-                              },
-                              {
-                                id: mkSpecId(),
-                                combinator: "and",
-                                conditions: [
-                                  { id: mkSpecId(), variable: "markers_positive", operator: "not_empty", value: "" },
-                                ],
-                                resultValue: "Positive",
-                              },
-                              {
-                                id: mkSpecId(),
-                                combinator: "and",
-                                conditions: [
-                                  { id: mkSpecId(), variable: "markers_negative", operator: "not_empty", value: "" },
-                                ],
-                                resultValue: "Negative",
-                              },
-                              {
-                                id: mkSpecId(),
-                                combinator: "and",
-                                conditions: [
-                                  { id: mkSpecId(), variable: "markers_neutral", operator: "not_empty", value: "" },
-                                ],
-                                resultValue: "Neutral",
-                              },
-                            ]);
-                            setNewSpecDefaultValue("blank");
-                            if (!newSpecDesc.trim()) {
-                              setNewSpecDesc("Calcula sentiment desde markers (neutral no genera Mixed)");
-                            }
-                          }}
-                          className="h-7 px-2.5 text-[11px] font-mono border-primary/40 text-primary hover:bg-primary/10"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setIsSavingFormulaTemplate((prev) => !prev)}
+                          className="h-6 w-6 text-muted-foreground hover:text-primary hover:bg-primary/10"
+                          title="Guardar función personalizada para reutilizarla"
                         >
-                          Cargar plantilla: Sentimiento desde markers
+                          <Save className="w-3.5 h-3.5" />
                         </Button>
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
                           onClick={() => handleFunctionChange("")}
-                          className="h-7 w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                          className="h-6 w-6 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                           title="Quitar función y volver a editar la definición de la SPEC"
                         >
                           <X className="w-3.5 h-3.5" />
                         </Button>
                       </div>
                     </div>
+                    {renderSaveCustomFnPanel()}
 
                     <div className="space-y-3">
                       {visualSpecRules.map((rule, rIdx) => (
-                        <div key={rule.id} className="p-3 rounded-sm border border-border bg-background space-y-2.5">
+                        <div key={rule.id} className="p-3 rounded-sm border border-border bg-muted/20 space-y-2.5">
                           <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              <Badge variant="outline" className="text-[10px] font-mono">
-                                {rIdx === 0 ? "IF" : "ELSE IF"} #{rIdx + 1}
-                              </Badge>
-                              {rule.conditions.length > 1 && (
-                                <Select
-                                  value={rule.combinator}
-                                  onValueChange={(val) =>
-                                    setVisualSpecRules((prev) =>
-                                      prev.map((rb) =>
-                                        rb.id === rule.id ? { ...rb, combinator: val as "and" | "or" } : rb
-                                      )
-                                    )
-                                  }
-                                >
-                                  <SelectTrigger className="h-6 w-20 text-[10px] font-mono">
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    <SelectItem value="and" className="text-xs font-mono">AND</SelectItem>
-                                    <SelectItem value="or" className="text-xs font-mono">OR</SelectItem>
-                                  </SelectContent>
-                                </Select>
-                              )}
-                            </div>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              disabled={visualSpecRules.length <= 1}
-                              onClick={() =>
-                                setVisualSpecRules((prev) => prev.filter((rb) => rb.id !== rule.id))
-                              }
-                              className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                              title="Eliminar regla"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </Button>
+                            <Badge variant="outline" className="text-[10px] font-mono">
+                              {rIdx === 0 ? "IF" : "ELSE IF"} #{rIdx + 1}
+                            </Badge>
+                            {visualSpecRules.length > 1 && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                onClick={() =>
+                                  setVisualSpecRules((prev) => prev.filter((rb) => rb.id !== rule.id))
+                                }
+                                className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                                title="Eliminar regla"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </Button>
+                            )}
                           </div>
 
-                          <div className="pl-4 border-l-2 border-primary/30 space-y-2">
-                            {rule.conditions.map((cond) => {
-                              const needsValue = cond.operator !== "not_empty" && cond.operator !== "is_empty";
-                              return (
-                                <div
-                                  key={cond.id}
-                                  className={`grid items-center gap-2 ${
-                                    needsValue
-                                      ? "grid-cols-[minmax(0,1fr)_165px_100px_28px]"
-                                      : "grid-cols-[minmax(0,1fr)_190px_28px]"
-                                  }`}
-                                >
-                                  <Select
-                                    value={cond.variable}
-                                    onValueChange={(val) =>
-                                      setVisualSpecRules((prev) =>
-                                        prev.map((rb) =>
-                                          rb.id === rule.id
-                                            ? {
-                                                ...rb,
-                                                conditions: rb.conditions.map((c) =>
-                                                  c.id === cond.id ? { ...c, variable: val } : c
-                                                ),
-                                              }
-                                            : rb
-                                        )
-                                      )
-                                    }
-                                  >
-                                    <SelectTrigger className="h-8 text-xs font-mono">
-                                      <SelectValue placeholder="Variable..." />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      {varOptions.map((vo) => (
-                                        <SelectItem key={vo} value={vo} className="text-xs font-mono">
-                                          {vo}
-                                        </SelectItem>
-                                      ))}
-                                    </SelectContent>
-                                  </Select>
-
-                                  <Select
-                                    value={cond.operator}
-                                    onValueChange={(val) =>
-                                      setVisualSpecRules((prev) =>
-                                        prev.map((rb) =>
-                                          rb.id === rule.id
-                                            ? {
-                                                ...rb,
-                                                conditions: rb.conditions.map((c) =>
-                                                  c.id === cond.id ? { ...c, operator: val as VisualCondOp } : c
-                                                ),
-                                              }
-                                            : rb
-                                        )
-                                      )
-                                    }
-                                  >
-                                    <SelectTrigger className="h-8 text-xs">
-                                      <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      <SelectItem value="not_empty" className="text-xs">tiene elementos</SelectItem>
-                                      <SelectItem value="is_empty" className="text-xs">está vacío</SelectItem>
-                                      <SelectItem value="len_gt" className="text-xs">longitud &gt;</SelectItem>
-                                      <SelectItem value="len_eq" className="text-xs">longitud ==</SelectItem>
-                                      <SelectItem value="eq" className="text-xs">es igual a</SelectItem>
-                                      <SelectItem value="neq" className="text-xs">es distinto de</SelectItem>
-                                      <SelectItem value="gt" className="text-xs">mayor que (&gt;)</SelectItem>
-                                      <SelectItem value="lt" className="text-xs">menor que (&lt;)</SelectItem>
-                                    </SelectContent>
-                                  </Select>
-
-                                  {needsValue && (
-                                    <Input
-                                      value={cond.value}
-                                      onChange={(e) =>
-                                        setVisualSpecRules((prev) =>
-                                          prev.map((rb) =>
-                                            rb.id === rule.id
-                                              ? {
-                                                  ...rb,
-                                                  conditions: rb.conditions.map((c) =>
-                                                    c.id === cond.id ? { ...c, value: e.target.value } : c
-                                                  ),
-                                                }
-                                              : rb
-                                          )
-                                        )
-                                      }
-                                      placeholder="valor"
-                                      className="h-8 text-xs font-mono"
-                                    />
-                                  )}
-
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    disabled={rule.conditions.length <= 1}
-                                    onClick={() =>
-                                      setVisualSpecRules((prev) =>
-                                        prev.map((rb) =>
-                                          rb.id === rule.id
-                                            ? { ...rb, conditions: rb.conditions.filter((c) => c.id !== cond.id) }
-                                            : rb
-                                        )
-                                      )
-                                    }
-                                    className="h-8 w-7 text-muted-foreground hover:text-destructive"
-                                  >
-                                    <X className="w-3.5 h-3.5" />
-                                  </Button>
-                                </div>
-                              );
-                            })}
-
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() =>
-                                setVisualSpecRules((prev) =>
-                                  prev.map((rb) =>
-                                    rb.id === rule.id
-                                      ? {
-                                          ...rb,
-                                          conditions: [
-                                            ...rb.conditions,
-                                            { id: mkSpecId(), variable: varOptions[0] || "", operator: "not_empty", value: "" },
-                                          ],
-                                        }
-                                      : rb
-                                  )
-                                )
-                              }
-                              className="h-6 px-2 text-[11px] text-primary gap-1"
-                            >
-                              <Plus className="w-3 h-3" />
-                              <span>Añadir condición</span>
-                            </Button>
-                          </div>
+                          {renderConditionExprBuilder(
+                            rIdx === 0 ? "IF (" : "ELSE IF (",
+                            rule.exprTree,
+                            (nextTree) =>
+                              setVisualSpecRules((prev) =>
+                                prev.map((rb) => (rb.id === rule.id ? { ...rb, exprTree: nextTree } : rb))
+                              ),
+                            "if_expr",
+                            rule.id
+                          )}
 
                           <div className="flex items-center gap-2 pt-1 border-t border-border/50">
                             <span className="text-[11px] font-mono text-muted-foreground shrink-0">
@@ -6462,7 +7852,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                                 )
                               }
                               placeholder="Valor resultante (ej. Mixed, Positive...)"
-                              className="h-8 text-xs font-mono"
+                              className="h-8 text-xs font-mono bg-background"
                             />
                           </div>
                         </div>
@@ -6472,7 +7862,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => setVisualSpecRules((prev) => [...prev, makeEmptyVisualRule(varOptions[0] || "")])}
+                        onClick={() => setVisualSpecRules((prev) => [...prev, makeEmptyVisualRule("")])}
                         className="w-full h-8 text-xs border-dashed gap-1.5"
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -6514,105 +7904,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                       </div>
                     </div>
                   </div>
-                );
-              })()
-            ) : (
-              (() => {
-                interface VarTreeNode {
-                  label: string;
-                  fullPath: string;
-                  children: VarTreeNode[];
-                }
-
-                const buildOutputTree = (paths: string[]): VarTreeNode[] => {
-                  const root: VarTreeNode[] = [];
-                  for (const fullPath of paths) {
-                    const parts = fullPath.split(".");
-                    let level = root;
-                    let acc = "";
-                    for (let i = 0; i < parts.length; i++) {
-                      const part = parts[i];
-                      acc = acc ? `${acc}.${part}` : part;
-                      let existing = level.find((n) => n.label === part);
-                      if (!existing) {
-                        existing = { label: part, fullPath: acc, children: [] };
-                        level.push(existing);
-                      }
-                      level = existing.children;
-                    }
-                  }
-                  return root;
-                };
-
-                const missingInPromptSet = new Set(
-                  jsonPromptCoherence.missingKeys.map((k) => k.toLowerCase())
-                );
-                const outputTree = buildOutputTree(detectedOutputKeys);
-                const specLeafOptions = availableSpecArgumentCandidates.filter(
-                  (c) => c.type === "spec_col" || c.type === "spec"
-                );
-
-                const isCustomMode = newSpecFunction === "custom_expr";
-                const expectedSlotType = getExpectedTypeForPath(formulaTree, activeSlotPath);
-
-                const getVariableType = (path: string): "number" | "array" | "boolean" | "string" | "unknown" => {
-                  if (detectedOutputTypes[path]) return detectedOutputTypes[path];
-                  const dsCol = (dataset.columns || []).find((c) => c.name === path);
-                  if (dsCol) {
-                    const dt = (dsCol.data_type || "").toLowerCase();
-                    if (/(int|float|double|num|dec|real)/.test(dt)) return "number";
-                    if (/(bool)/.test(dt)) return "boolean";
-                    return "string";
-                  }
-                  const prevSpec = computedSpecs.find((s) => s.name === path);
-                  if (prevSpec) {
-                    return prevSpec.function === "conditional_rule" ? "string" : "number";
-                  }
-                  return "unknown";
-                };
-
-                const isTypeCompatible = (path: string): { ok: boolean; reason?: string; exprToken: string } => {
-                  const vType = getVariableType(path);
-                  if (vType === "unknown" || expectedSlotType === "any") {
-                    return { ok: true, exprToken: path };
-                  }
-                  if (expectedSlotType === "number") {
-                    if (vType === "number") return { ok: true, exprToken: path };
-                    return {
-                      ok: false,
-                      reason:
-                        vType === "array"
-                          ? "Tipo incompatible (array): anida len() en este hueco si necesitas su longitud"
-                          : `Tipo incompatible (${vType === "boolean" ? "booleano" : "texto"}) para operación numérica`,
-                      exprToken: path,
-                    };
-                  }
-                  if (expectedSlotType === "collection") {
-                    if (vType === "array" || vType === "string") return { ok: true, exprToken: path };
-                    return {
-                      ok: false,
-                      reason: `Tipo incompatible (${vType}): se requiere array o texto`,
-                      exprToken: path,
-                    };
-                  }
-                  if (expectedSlotType === "array") {
-                    if (vType === "array") return { ok: true, exprToken: path };
-                    return {
-                      ok: false,
-                      reason: `Tipo incompatible (${vType}): se requiere array`,
-                      exprToken: path,
-                    };
-                  }
-                  if (expectedSlotType === "string") {
-                    if (vType === "string") return { ok: true, exprToken: path };
-                    return {
-                      ok: false,
-                      reason: `Tipo incompatible (${vType}): se requiere texto`,
-                      exprToken: path,
-                    };
-                  }
-                  return { ok: true, exprToken: path };
-                };
+                ) : null;
 
                 const syncTreeState = (nextTree: FormulaNode) => {
                   setFormulaTree(nextTree);
@@ -6623,7 +7915,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
 
                 const assignPathValue = (path: number[], varPath: string) => {
                   if (!formulaTree) return;
-                  const compat = isTypeCompatible(varPath);
+                  const compat = isTypeCompatible(varPath, path);
                   if (!compat.ok) return;
                   const leafOnly = varPath.includes(".") ? varPath.split(".").slice(1).join(".") : varPath;
                   const resolved =
@@ -6646,6 +7938,19 @@ const calibraiJsonEditorTheme = EditorView.theme({
                 };
 
                 const nestFunctionAtPath = (path: number[], nestedFn: string) => {
+                  if (
+                    path.length === 0 &&
+                    (nestedFn === "conditional_rule" ||
+                      nestedFn === "switch_rule" ||
+                      nestedFn === "custom_expr" ||
+                      nestedFn.startsWith("saved:"))
+                  ) {
+                    handleFunctionChange(nestedFn);
+                    setActiveSlotMode("none");
+                    setFnSearchQuery("");
+                    setExpandedFnGroups({});
+                    return;
+                  }
                   if (!formulaTree) return;
                   const template = buildInitialFormulaTree(nestedFn);
                   if (!template || template.kind !== "call") return;
@@ -6656,9 +7961,15 @@ const calibraiJsonEditorTheme = EditorView.theme({
                     nextCall.args[0] = existing;
                     nextFocusOffset = nextCall.args.length > 1 ? 1 : 0;
                   }
+                  if (path.length === 0) {
+                    setNewSpecFunction(nestedFn);
+                  }
                   const nextTree = updateNodeAtPath(formulaTree, path, () => nextCall);
                   syncTreeState(nextTree);
                   setActiveSlotPath([...path, nextFocusOffset]);
+                  setActiveSlotMode("none");
+                  setFnSearchQuery("");
+                  setExpandedFnGroups({});
                 };
 
                 const addVariadicArgAtPath = (parentPath: number[], varPath?: string) => {
@@ -6731,6 +8042,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                         key={pathKey}
                         onDragOver={(e) => {
                           e.preventDefault();
+                          e.dataTransfer.dropEffect = "copy";
                           if (dragOverPathKey !== pathKey) setDragOverPathKey(pathKey);
                         }}
                         onDragLeave={() => {
@@ -6757,7 +8069,12 @@ const calibraiJsonEditorTheme = EditorView.theme({
                       >
                         <button
                           type="button"
-                          onClick={() => setActiveSlotPath((prev) => (pathEquals(prev, path) ? null : path))}
+                          onClick={() => {
+                            setActiveSlotPath((prev) => (pathEquals(prev, path) ? null : path));
+                            setActiveSlotMode("none");
+                            setFnSearchQuery("");
+                            setExpandedFnGroups({});
+                          }}
                           className="px-2 py-1 text-left"
                         >
                           {labelText}
@@ -6930,8 +8247,15 @@ const calibraiJsonEditorTheme = EditorView.theme({
                       const isLeaf = node.children.length === 0;
                       if (isLeaf) {
                         const isCalculable = !missingInPromptSet.has(node.fullPath.toLowerCase());
-                        const compat = isTypeCompatible(node.fullPath);
-                        const canSelectTarget = isCustomMode || activeSlotPath !== null;
+                        const fallbackTargetPath = activeSlotPath !== null ? activeSlotPath : findFirstEmptyPath(formulaTree);
+                        const ruleExpectedType =
+                          isRuleMode && activeRuleTarget
+                            ? getExpectedTypeForPath(getRuleExprTree(activeRuleTarget), activeRuleTarget.path)
+                            : undefined;
+                        const compat = isTypeCompatible(node.fullPath, fallbackTargetPath, ruleExpectedType);
+                        const canSelectTarget = isRuleMode
+                          ? activeRuleTarget !== null && activeSlotMode === "variables"
+                          : isCustomMode || (activeSlotPath !== null && activeSlotMode === "variables");
                         const parentBlock = node.fullPath.includes(".") ? node.fullPath.split(".")[0] : "";
                         const isMatchingDerivedField =
                           !isCalculable &&
@@ -6944,6 +8268,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                           isMatchingDerivedField &&
                           (newSpecApplyToNested || newSpecTargetBlocks.includes(parentBlock));
                         const isClickable = isTargetSelectableDerived || (isCalculable && compat.ok && canSelectTarget);
+                        const isEnabledCalculable = isCalculable && compat.ok && canSelectTarget;
                         const vType = getVariableType(node.fullPath);
                         const activeNode = activeSlotPath ? getNodeAtPath(formulaTree, activeSlotPath) : null;
                         const isUsedInActive =
@@ -6952,16 +8277,16 @@ const calibraiJsonEditorTheme = EditorView.theme({
                           <button
                             key={node.fullPath}
                             type="button"
-                            draggable={isCalculable && compat.ok}
+                            draggable={isEnabledCalculable}
                             onDragStart={(e) => {
-                              if (!isCalculable || !compat.ok) {
+                              if (!isEnabledCalculable) {
                                 e.preventDefault();
                                 return;
                               }
                               e.dataTransfer.setData("text/plain", node.fullPath);
                               e.dataTransfer.effectAllowed = "copy";
                             }}
-                            disabled={!isTargetSelectableDerived && (!isCalculable || (canSelectTarget && !compat.ok))}
+                            disabled={!isTargetSelectableDerived && !isEnabledCalculable}
                             onClick={() => {
                               if (isTargetSelectableDerived) {
                                 setNewSpecTargetBlocks((prev) =>
@@ -6972,10 +8297,13 @@ const calibraiJsonEditorTheme = EditorView.theme({
                                 return;
                               }
                               if (!isClickable) return;
-                              if (isCustomMode) {
+                              if (isRuleMode) {
+                                assignRuleVariable(node.fullPath);
+                              } else if (isCustomMode) {
                                 insertIntoCustomExpr(node.fullPath);
-                              } else if (activeSlotPath !== null) {
-                                assignPathValue(activeSlotPath, node.fullPath);
+                              } else if (fallbackTargetPath !== null) {
+                                setActiveSlotPath(fallbackTargetPath);
+                                assignPathValue(fallbackTargetPath, node.fullPath);
                               }
                             }}
                             className={`w-full inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-sm text-xs font-mono transition-all ${
@@ -6987,15 +8315,11 @@ const calibraiJsonEditorTheme = EditorView.theme({
                                 ? "border border-dashed border-primary/70 bg-background text-primary hover:border-primary hover:bg-primary/10 font-medium cursor-pointer"
                                 : !isCalculable
                                 ? "border border-primary/25 bg-primary/5 text-primary/60 opacity-60 cursor-not-allowed"
-                                : !compat.ok && canSelectTarget
+                                : !isEnabledCalculable
                                 ? "border border-border/50 bg-muted/40 text-muted-foreground opacity-50 cursor-not-allowed"
                                 : isUsedInActive
                                 ? "border border-emerald-500 bg-emerald-500/15 text-foreground font-semibold cursor-grab active:cursor-grabbing"
-                                : canSelectTarget
-                                ? "border border-emerald-500/30 bg-background hover:border-emerald-500/70 hover:bg-emerald-500/5 text-foreground cursor-grab active:cursor-grabbing"
-                                : compat.ok
-                                ? "border border-emerald-500/25 bg-background text-foreground cursor-grab active:cursor-grabbing"
-                                : "border border-emerald-500/25 bg-background text-foreground"
+                                : "border border-emerald-500/30 bg-background hover:border-emerald-500/70 hover:bg-emerald-500/5 text-foreground cursor-grab active:cursor-grabbing"
                             }`}
                             title={
                               isTargetSelectableDerived
@@ -7004,14 +8328,18 @@ const calibraiJsonEditorTheme = EditorView.theme({
                                 ? `${node.fullPath} — Seleccionado como destino`
                                 : !isCalculable
                                 ? `${node.fullPath} — Campo derivado (sin definir aún)`
-                                : !compat.ok && canSelectTarget
+                                : !compat.ok
                                 ? compat.reason
+                                : !canSelectTarget
+                                ? activeSlotPath === null
+                                  ? "Haz clic en un hueco de la fórmula primero"
+                                  : "Pulsa el botón de calculadora para habilitar los campos calculados compatibles"
                                 : node.fullPath
                             }
                           >
                             <span className="inline-flex items-center gap-1.5 min-w-0">
                               {isCalculable ? (
-                                <FunctionSquare className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                <Calculator className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                               ) : (
                                 <ChevronsLeftRightEllipsis
                                   className={`w-3.5 h-3.5 shrink-0 ${
@@ -7060,44 +8388,58 @@ const calibraiJsonEditorTheme = EditorView.theme({
                         </div>
                         <div className="pl-3 border-l-2 border-primary/25 space-y-1.5 mt-1 flex flex-col">
                           {specLeafOptions.map((cand) => {
-                            const compat = isTypeCompatible(cand.name);
-                            const canSelectTarget = isCustomMode || activeSlotPath !== null;
+                            const fallbackTargetPath = activeSlotPath !== null ? activeSlotPath : findFirstEmptyPath(formulaTree);
+                            const ruleExpectedType =
+                              isRuleMode && activeRuleTarget
+                                ? getExpectedTypeForPath(getRuleExprTree(activeRuleTarget), activeRuleTarget.path)
+                                : undefined;
+                            const compat = isTypeCompatible(cand.name, fallbackTargetPath, ruleExpectedType);
+                            const canSelectTarget = isRuleMode
+                              ? activeRuleTarget !== null && activeSlotMode === "variables"
+                              : isCustomMode || (activeSlotPath !== null && activeSlotMode === "variables");
                             const isClickable = compat.ok && canSelectTarget;
                             return (
                               <button
                                 key={`${cand.type}-${cand.name}`}
                                 type="button"
-                                draggable={compat.ok}
+                                draggable={isClickable}
                                 onDragStart={(e) => {
-                                  if (!compat.ok) {
+                                  if (!isClickable) {
                                     e.preventDefault();
                                     return;
                                   }
                                   e.dataTransfer.setData("text/plain", cand.name);
                                   e.dataTransfer.effectAllowed = "copy";
                                 }}
-                                disabled={canSelectTarget && !compat.ok}
+                                disabled={!isClickable}
                                 onClick={() => {
                                   if (!isClickable) return;
-                                  if (isCustomMode) {
+                                  if (isRuleMode) {
+                                    assignRuleVariable(cand.name);
+                                  } else if (isCustomMode) {
                                     insertIntoCustomExpr(cand.name);
-                                  } else if (activeSlotPath !== null) {
-                                    assignPathValue(activeSlotPath, cand.name);
+                                  } else if (fallbackTargetPath !== null) {
+                                    setActiveSlotPath(fallbackTargetPath);
+                                    assignPathValue(fallbackTargetPath, cand.name);
                                   }
                                 }}
-                                title={compat.ok ? cand.name : compat.reason}
+                                title={
+                                  !compat.ok
+                                    ? compat.reason
+                                    : !canSelectTarget
+                                    ? activeSlotPath === null
+                                      ? "Haz clic en un hueco de la fórmula primero"
+                                      : "Pulsa el botón de calculadora para habilitar los campos calculados compatibles"
+                                    : cand.name
+                                }
                                 className={`w-full inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-sm border text-xs font-mono transition-colors ${
-                                  !compat.ok && canSelectTarget
+                                  !isClickable
                                     ? "border-border/50 bg-muted/40 text-muted-foreground opacity-50 cursor-not-allowed"
-                                    : canSelectTarget
-                                    ? "border-blue-500/30 bg-blue-500/10 hover:border-blue-500/60 hover:bg-blue-500/15 text-blue-400 cursor-grab active:cursor-grabbing"
-                                    : compat.ok
-                                    ? "border-blue-500/30 bg-blue-500/10 text-blue-400 cursor-grab active:cursor-grabbing"
-                                    : "border-blue-500/30 bg-blue-500/10 text-blue-400"
+                                    : "border-blue-500/30 bg-blue-500/10 hover:border-blue-500/60 hover:bg-blue-500/15 text-blue-400 cursor-grab active:cursor-grabbing"
                                 }`}
                               >
                                 <span className="inline-flex items-center gap-1.5 min-w-0">
-                                  <FunctionSquare className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                                  <Calculator className="w-3.5 h-3.5 text-blue-400 shrink-0" />
                                   <span className="truncate">{cand.name}</span>
                                 </span>
                                 <span className="text-[9px] px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-400 shrink-0">
@@ -7112,9 +8454,22 @@ const calibraiJsonEditorTheme = EditorView.theme({
                   </div>
                 );
 
+                const hasCompatibleCalculableVars =
+                  activeSlotPath !== null &&
+                  (detectedOutputKeys.some(
+                    (k) =>
+                      !missingInPromptSet.has(k.toLowerCase()) &&
+                      isTypeCompatible(k, activeSlotPath).ok
+                  ) ||
+                    specLeafOptions.some((cand) => isTypeCompatible(cand.name, activeSlotPath).ok));
+
                 return (
                   <div className="space-y-3">
-                    {newSpecFunction && !isCustomMode && formulaTree ? (
+                    {ruleBuilderSection}
+                    {!isCustomMode &&
+                    newSpecFunction !== "conditional_rule" &&
+                    newSpecFunction !== "switch_rule" &&
+                    formulaTree ? (
                       <div className="p-3 rounded-sm border border-border bg-muted/20 space-y-2.5">
                         <div className="flex items-start justify-between gap-2">
                           <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5 min-w-0 pt-0.5">
@@ -7157,46 +8512,69 @@ const calibraiJsonEditorTheme = EditorView.theme({
                           </div>
                         </div>
 
-                        {isSavingFormulaTemplate && (
-                          <div className="flex items-center gap-2 p-2 rounded-sm border border-primary/30 bg-background">
-                            <Input
-                              value={formulaTemplateName}
-                              onChange={(e) => setFormulaTemplateName(e.target.value)}
-                              placeholder="Nombre de la fórmula guardada (ej. NSS doble positivo)"
-                              className="h-7 text-xs flex-1"
-                            />
-                            <Button
-                              type="button"
-                              size="sm"
-                              disabled={!formulaTemplateName.trim()}
-                              onClick={() => {
-                                const name = formulaTemplateName.trim();
-                                if (!name || !formulaTree) return;
-                                const baseFn = newSpecFunction.startsWith("saved:")
-                                  ? savedFormulas.find((f) => f.id === newSpecFunction.slice(6))?.baseFunction || "custom_expr"
-                                  : newSpecFunction;
-                                setSavedFormulas((prev) => [
-                                  ...prev,
-                                  {
-                                    id: mkSpecId(),
-                                    name,
-                                    baseFunction: baseFn,
-                                    tree: stripFormulaVars(formulaTree),
-                                  },
-                                ]);
-                                setFormulaTemplateName("");
-                                setIsSavingFormulaTemplate(false);
-                              }}
-                              className="h-7 px-2.5 text-xs"
-                            >
-                              Guardar
-                            </Button>
-                          </div>
-                        )}
+                        {renderSaveCustomFnPanel()}
 
                         <div className="p-2.5 rounded-sm border border-border bg-background">
                           {renderVisualFormula()}
                         </div>
+
+                        {activeSlotPath !== null && (
+                          <div className="flex items-center justify-start gap-1.5">
+                            <Button
+                              type="button"
+                              variant={activeSlotMode === "functions" ? "default" : "outline"}
+                              size="sm"
+                              onClick={() =>
+                                setActiveSlotMode((prev) => (prev === "functions" ? "none" : "functions"))
+                              }
+                              className="h-6 px-2 text-[11px] font-mono font-semibold rounded-sm"
+                              title="Seleccionar función / operación para este hueco"
+                            >
+                              ƒ(x)
+                            </Button>
+                            <TooltipProvider delayDuration={120}>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span className="inline-flex">
+                                    <Button
+                                      type="button"
+                                      variant={activeSlotMode === "variables" ? "default" : "outline"}
+                                      size="sm"
+                                      disabled={!hasCompatibleCalculableVars}
+                                      onClick={() => {
+                                        if (!hasCompatibleCalculableVars) return;
+                                        setActiveSlotMode((prev) => (prev === "variables" ? "none" : "variables"));
+                                      }}
+                                      className="h-6 px-2 text-[11px] rounded-sm gap-1 disabled:opacity-45 disabled:cursor-not-allowed"
+                                      aria-label={
+                                        hasCompatibleCalculableVars
+                                          ? "Habilitar campos calculados compatibles para este hueco"
+                                          : "No hay campos calculados compatibles con este hueco"
+                                      }
+                                    >
+                                      <Calculator className="w-3.5 h-3.5" />
+                                    </Button>
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent side="top" className="max-w-xs text-xs">
+                                  {hasCompatibleCalculableVars
+                                    ? "Habilitar campos calculados compatibles para este hueco"
+                                    : `Deshabilitado: no hay campos calculados compatibles de tipo ${
+                                        expectedSlotType === "number"
+                                          ? "numérico"
+                                          : expectedSlotType === "collection"
+                                          ? "array/texto"
+                                          : expectedSlotType === "array"
+                                          ? "array"
+                                          : expectedSlotType === "string"
+                                          ? "texto"
+                                          : "cualquiera"
+                                      } disponibles para este hueco.`}
+                                </TooltipContent>
+                              </Tooltip>
+                            </TooltipProvider>
+                          </div>
+                        )}
                       </div>
                     ) : newSpecFunction === "custom_expr" ? (
                       <div className="space-y-1.5">
@@ -7229,66 +8607,481 @@ const calibraiJsonEditorTheme = EditorView.theme({
                       </div>
                     ) : null}
 
-                    {(outputTree.length > 0 || specLeafOptions.length > 0) && (
+                    {(outputTree.length > 0 || specLeafOptions.length > 0) && (() => {
+                      type FnPickerItem = { id: string; label: string; savedTpl?: SavedFormulaTemplate };
+                      type FnPickerGroup = { id: string; title: string; accent: boolean; items: FnPickerItem[] };
+
+                      const defaultGroups: FnPickerGroup[] = [
+                        ...(activeSlotPath !== null && activeSlotPath.length === 0
+                          ? [
+                              {
+                                id: "rules",
+                                title: "Reglas / Campos Derivados",
+                                accent: false,
+                                items: [
+                                  { id: "conditional_rule", label: "Regla Condicional (IF / ELSE)" },
+                                  { id: "switch_rule", label: "Regla Switch (SWITCH / CASE)" },
+                                ],
+                              },
+                            ]
+                          : []),
+                        {
+                          id: "boolean",
+                          title: "Condicionales / Booleanos",
+                          accent: false,
+                          items: [
+                            { id: "eq", label: "Igual a (==)" },
+                            { id: "neq", label: "Distinto de (!=)" },
+                            { id: "gt", label: "Mayor que (>)" },
+                            { id: "gte", label: "Mayor o igual (>=)" },
+                            { id: "lt", label: "Menor que (<)" },
+                            { id: "lte", label: "Menor o igual (<=)" },
+                            { id: "and_op", label: "Y lógico (AND)" },
+                            { id: "or_op", label: "O lógico (OR)" },
+                            { id: "not_op", label: "Negación (NOT)" },
+                            { id: "is_empty", label: "Está vacío (is_empty)" },
+                            { id: "not_empty", label: "No está vacío (not_empty)" },
+                            { id: "contains", label: "Contiene elemento (contains)" },
+                          ],
+                        },
+                        {
+                          id: "classic",
+                          title: t("prompt.functionGroupClassic"),
+                          accent: false,
+                          items: [
+                            { id: "suma", label: t("prompt.fnSuma") },
+                            { id: "resta", label: t("prompt.fnResta") },
+                            { id: "multiplicacion", label: t("prompt.fnMultiplicacion") },
+                            { id: "division", label: t("prompt.fnDivision") },
+                            { id: "promedio", label: t("prompt.fnPromedio") },
+                            { id: "diff", label: t("prompt.fnDiff") },
+                            { id: "abs", label: t("prompt.fnAbs") },
+                            { id: "min", label: t("prompt.fnMin") },
+                            { id: "max", label: t("prompt.fnMax") },
+                          ],
+                        },
+                        {
+                          id: "strings",
+                          title: "Cadenas (Strings)",
+                          accent: false,
+                          items: [
+                            { id: "len", label: "Longitud de cadena (len)" },
+                            { id: "is_empty", label: "Cadena vacía (is_empty)" },
+                            { id: "not_empty", label: "Cadena no vacía (not_empty)" },
+                            { id: "contains", label: "Contiene subcadena (contains)" },
+                            { id: "concat", label: "Concatenar cadenas (concat)" },
+                            { id: "split", label: "Trocear texto por separador (split)" },
+                            { id: "lower", label: "Minúsculas (lower)" },
+                            { id: "upper", label: "Mayúsculas (upper)" },
+                          ],
+                        },
+                        {
+                          id: "arrays",
+                          title: "Listas (Arrays)",
+                          accent: false,
+                          items: [
+                            { id: "len", label: "Longitud de lista (len)" },
+                            { id: "is_empty", label: "Lista vacía (is_empty)" },
+                            { id: "not_empty", label: "Lista no vacía (not_empty)" },
+                            { id: "contains", label: "Contiene elemento (contains)" },
+                            { id: "concat", label: "Concatenar listas (concat)" },
+                            { id: "join", label: "Unir lista en texto (join)" },
+                            { id: "slice", label: "Sublista / trocear lista (slice)" },
+                            { id: "intersect", label: "Intersección de listas (intersect)" },
+                            { id: "union", label: "Unión de listas (union)" },
+                          ],
+                        },
+                        ...(activeSlotPath !== null && activeSlotPath.length === 0
+                          ? [
+                              {
+                                id: "methodology",
+                                title: t("prompt.functionGroupMethodology"),
+                                accent: false,
+                                items: [
+                                  { id: "nss", label: t("prompt.fnNss") },
+                                  { id: "internal_consistency", label: t("prompt.fnInternalConsistency") },
+                                  { id: "rule_consistency", label: t("prompt.fnRuleConsistency") },
+                                  { id: "verbatim_faithfulness", label: t("prompt.fnVerbatimFaithfulness") },
+                                  { id: "tolerance_match", label: t("prompt.fnToleranceMatch") },
+                                ],
+                              },
+                              {
+                                id: "custom",
+                                title: t("prompt.functionGroupCustom"),
+                                accent: false,
+                                items: [{ id: "custom_expr", label: t("prompt.fnCustomExpr") }],
+                              },
+                            ]
+                          : []),
+                      ];
+
+                      const resolveDefaultGroupId = (catRaw?: string): string | null => {
+                        const c = (catRaw || "").trim().toLowerCase();
+                        if (!c) return null;
+                        if (
+                          c === "reglas / campos derivados" ||
+                          c === "reglas" ||
+                          c === "condicionales" ||
+                          c === "conditional"
+                        ) {
+                          return "rules";
+                        }
+                        if (
+                          c === t("prompt.functionGroupClassic").toLowerCase() ||
+                          c.includes("matem") ||
+                          c.includes("clásic") ||
+                          c.includes("clasic") ||
+                          c.includes("operadores")
+                        ) {
+                          return "classic";
+                        }
+                        if (c === "cadenas (strings)" || c === "cadenas" || c === "strings") {
+                          return "strings";
+                        }
+                        if (c === "listas (arrays)" || c === "listas" || c === "arrays") {
+                          return "arrays";
+                        }
+                        if (
+                          c === t("prompt.functionGroupMethodology").toLowerCase() ||
+                          c.includes("metodol")
+                        ) {
+                          return "methodology";
+                        }
+                        if (c === t("prompt.functionGroupCustom").toLowerCase()) {
+                          return "custom";
+                        }
+                        return null;
+                      };
+
+                      const collectEmptyPaths = (node: FormulaNode | null, prefix: number[] = []): number[][] => {
+                        if (!node) return [];
+                        if (node.kind === "empty") return [prefix];
+                        if (node.kind === "call") {
+                          return node.args.flatMap((a, idx) => collectEmptyPaths(a, [...prefix, idx]));
+                        }
+                        return [];
+                      };
+
+                      const allAvailableVars = [
+                        ...detectedOutputKeys.filter((k) => !missingInPromptSet.has(k.toLowerCase())),
+                        ...specLeafOptions.map((c) => c.name),
+                      ];
+
+                      const isSavedTemplateCompatible = (tpl: SavedFormulaTemplate): boolean => {
+                        const trees =
+                          tpl.baseFunction === "conditional_rule" && tpl.rules && tpl.rules.length > 0
+                            ? tpl.rules.map((r) => r.exprTree)
+                            : [tpl.tree];
+                        const availSet = new Set(
+                          allAvailableVars.flatMap((v) => {
+                            const lower = v.toLowerCase();
+                            const leaf = lower.includes(".") ? lower.split(".").slice(1).join(".") : lower;
+                            return [lower, leaf];
+                          })
+                        );
+                        for (const t of trees) {
+                          const reqVars = extractFormulaVars(t);
+                          for (const rv of reqVars) {
+                            if (!availSet.has(rv.toLowerCase())) return false;
+                          }
+                          const emptyPaths = collectEmptyPaths(t);
+                          for (const ep of emptyPaths) {
+                            const reqType = getExpectedTypeForPath(t, ep);
+                            if (!allAvailableVars.some((av) => isTypeCompatible(av, null, reqType).ok)) {
+                              return false;
+                            }
+                          }
+                        }
+                        return true;
+                      };
+
+                      const customUserGroupsMap = new Map<string, FnPickerGroup>();
+                      if (activeSlotPath !== null && activeSlotPath.length === 0) {
+                        for (const tpl of savedFormulas) {
+                          if (!isSavedTemplateCompatible(tpl)) continue;
+                          const catTitle = (tpl.category || "").trim() || "Personalizada";
+                          const matchedDefaultId = resolveDefaultGroupId(catTitle);
+                          const item: FnPickerItem = {
+                            id: `saved:${tpl.id}`,
+                            label: tpl.name,
+                            savedTpl: tpl,
+                          };
+                          if (matchedDefaultId) {
+                            const targetGroup = defaultGroups.find((g) => g.id === matchedDefaultId);
+                            if (targetGroup) {
+                              targetGroup.items.push(item);
+                              continue;
+                            }
+                          }
+                          const key = catTitle.toLowerCase();
+                          let customGroup = customUserGroupsMap.get(key);
+                          if (!customGroup) {
+                            customGroup = {
+                              id: `user_cat_${key.replace(/[^a-z0-9]+/g, "_")}`,
+                              title: catTitle,
+                              accent: true,
+                              items: [],
+                            };
+                            customUserGroupsMap.set(key, customGroup);
+                          }
+                          customGroup.items.push(item);
+                        }
+                      }
+
+                      const fnGroups: FnPickerGroup[] = [
+                        ...defaultGroups,
+                        ...Array.from(customUserGroupsMap.values()),
+                      ];
+
+                      const getFnReturnType = (fnId: string): "number" | "string" | "array" | "boolean" | "any" => {
+                        if (
+                          [
+                            "eq",
+                            "neq",
+                            "gt",
+                            "gte",
+                            "lt",
+                            "lte",
+                            "and_op",
+                            "or_op",
+                            "not_op",
+                            "in_op",
+                            "not_in",
+                            "is_empty",
+                            "not_empty",
+                            "contains",
+                          ].includes(fnId)
+                        ) {
+                          return "boolean";
+                        }
+                        if (
+                          [
+                            "suma",
+                            "resta",
+                            "multiplicacion",
+                            "division",
+                            "promedio",
+                            "diff",
+                            "abs",
+                            "min",
+                            "max",
+                            "len",
+                            "nss",
+                            "tolerance_match",
+                          ].includes(fnId)
+                        ) {
+                          return "number";
+                        }
+                        if (["lower", "upper", "trim", "join"].includes(fnId)) return "string";
+                        if (["split", "slice", "intersect", "union"].includes(fnId)) return "array";
+                        return "any";
+                      };
+
+                      const switchFilterType =
+                        activeRuleTarget !== null
+                          ? activeRuleTarget.path.length === 0
+                            ? "any"
+                            : getExpectedTypeForPath(getRuleExprTree(activeRuleTarget), activeRuleTarget.path)
+                          : null;
+
+                      const q = fnSearchQuery.trim().toLowerCase();
+                      const filteredGroups = fnGroups
+                        .filter((g) => {
+                          if (!switchFilterType) return true;
+                          return !["rules", "methodology", "custom"].includes(g.id) && !g.id.startsWith("user_cat_");
+                        })
+                        .map((g) => ({
+                          ...g,
+                          items: g.items.filter((it) => {
+                            if (
+                              q &&
+                              !it.label.toLowerCase().includes(q) &&
+                              !it.id.toLowerCase().includes(q)
+                            ) {
+                              return false;
+                            }
+                            if (switchFilterType) {
+                              const ret = getFnReturnType(it.id);
+                              if (switchFilterType === "any") return true;
+                              if (switchFilterType === "collection") {
+                                return ret === "array" || ret === "string" || ret === "any";
+                              }
+                              return ret === switchFilterType || ret === "any";
+                            }
+                            return true;
+                          }),
+                        }))
+                        .filter((g) => g.items.length > 0);
+
+                      return (
                       <div className="p-3 rounded-sm border border-primary/30 bg-background space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-[11px] font-mono font-semibold text-primary">
-                            {isCustomMode
+                        <div className="flex items-start justify-between gap-3">
+                          <span className="text-[11px] font-mono font-semibold text-primary min-w-0">
+                            {isRuleMode
+                              ? activeRuleTarget !== null
+                                ? "Hueco activo — selecciona la variable o función a evaluar en la regla:"
+                                : "Variables disponibles (haz clic en un hueco de la regla para asignar una variable):"
+                              : isCustomMode
                               ? "Haz clic en una variable calculable para insertarla:"
                               : activeSlotPath !== null
                               ? `Hueco activo — selecciona variable (${expectedSlotType === "number" ? "numérica" : expectedSlotType === "collection" ? "array/texto" : expectedSlotType === "array" ? "array" : expectedSlotType === "string" ? "texto" : "cualquiera"}) o anida una función:`
                               : "Variables disponibles (haz clic en un hueco de la fórmula para asignar o anidar):"}
                           </span>
 
-                          <div className="flex items-center gap-3 text-[10px] text-muted-foreground">
-                            <span className="inline-flex items-center gap-1">
-                              <FunctionSquare className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                              <span>Calculable</span>
+                          <div className="flex flex-col items-end gap-1 text-[10px] text-muted-foreground shrink-0">
+                            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                              <Calculator className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                              <span>Campos calculados</span>
                             </span>
-                            <span className="inline-flex items-center gap-1">
+                            <span className="inline-flex items-center gap-1 whitespace-nowrap">
                               <ChevronsLeftRightEllipsis className="w-3 h-3 text-primary" />
-                              <span className="text-primary font-medium">Campo derivado (sin definir)</span>
+                              <span className="text-primary font-medium">Campos derivados (sin definir)</span>
                             </span>
                           </div>
                         </div>
 
-                        {!isCustomMode && activeSlotPath !== null && formulaTree && (
-                          <div className="flex flex-wrap items-center gap-1 p-2 rounded-sm border border-border/70 bg-muted/20">
-                            <span className="text-[10px] font-medium text-muted-foreground mr-1">
-                              Anidar función en hueco:
-                            </span>
-                            {(
-                              [
-                                { id: "suma", label: "+" },
-                                { id: "resta", label: "−" },
-                                { id: "multiplicacion", label: "×" },
-                                { id: "division", label: "/" },
-                                { id: "abs", label: "abs()" },
-                                { id: "min", label: "min()" },
-                                { id: "max", label: "max()" },
-                                { id: "promedio", label: "promedio()" },
-                                { id: "len", label: "len()" },
-                                { id: "is_empty", label: "is_empty()" },
-                                { id: "not_empty", label: "not_empty()" },
-                                { id: "contains", label: "contains()" },
-                                { id: "concat", label: "concat()" },
-                                { id: "join", label: "join()" },
-                                { id: "split", label: "split()" },
-                                { id: "lower", label: "lower()" },
-                                { id: "upper", label: "upper()" },
-                                { id: "intersect", label: "intersect()" },
-                                { id: "union", label: "union()" },
-                              ] as const
-                            ).map((op) => (
-                              <button
-                                key={op.id}
-                                type="button"
-                                onClick={() => nestFunctionAtPath(activeSlotPath, op.id)}
-                                className="px-1.5 py-0.5 text-[10px] font-mono rounded-sm border border-border bg-background text-foreground hover:border-primary hover:bg-primary/10 hover:text-primary transition-colors"
-                              >
-                                {op.label}
-                              </button>
-                            ))}
+                        {((!isCustomMode && activeSlotPath !== null && formulaTree) || activeRuleTarget !== null) && activeSlotMode === "functions" && (
+                          <div className="p-2.5 rounded-sm border border-primary/30 bg-muted/20 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-semibold text-foreground">
+                                Funciones y operaciones
+                              </span>
+                              <div className="relative w-52">
+                                <Search className="w-3 h-3 text-muted-foreground absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <Input
+                                  type="text"
+                                  value={fnSearchQuery}
+                                  onChange={(e) => setFnSearchQuery(e.target.value)}
+                                  placeholder="Filtrar funciones..."
+                                  className="h-7 pl-6 pr-2 text-[11px] bg-background"
+                                />
+                              </div>
+                            </div>
+
+                            {filteredGroups.length === 0 ? (
+                              <div className="text-[11px] text-muted-foreground py-2 text-center">
+                                No hay funciones que coincidan con "{fnSearchQuery}".
+                              </div>
+                            ) : (
+                              <div className="space-y-1.5">
+                                {filteredGroups.map((group) => {
+                                  const isOpen = Boolean(q) || Boolean(expandedFnGroups[group.id]);
+                                  return (
+                                    <div
+                                      key={group.id}
+                                      className="rounded-sm border border-border/70 bg-background overflow-hidden"
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setExpandedFnGroups((prev) => ({
+                                            ...prev,
+                                            [group.id]: !prev[group.id],
+                                          }))
+                                        }
+                                        className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-left hover:bg-muted/40 transition-colors"
+                                      >
+                                        <span
+                                          className={`inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider ${
+                                            group.accent ? "text-primary" : "text-muted-foreground"
+                                          }`}
+                                        >
+                                          {isOpen ? (
+                                            <ChevronDown className="w-3 h-3 shrink-0" />
+                                          ) : (
+                                            <ChevronRight className="w-3 h-3 shrink-0" />
+                                          )}
+                                          <span>{group.title}</span>
+                                        </span>
+                                        <span className="text-[10px] font-mono text-muted-foreground">
+                                          {group.items.length}
+                                        </span>
+                                      </button>
+                                      {isOpen && (
+                                        <div className="px-2.5 pb-2 pt-1 flex flex-wrap gap-1 border-t border-border/50 bg-muted/10">
+                                          {group.items.map((op) =>
+                                            op.savedTpl ? (
+                                              <div
+                                                key={op.id}
+                                                className="inline-flex items-center rounded-sm border border-primary/40 bg-primary/10 text-primary overflow-hidden"
+                                              >
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    if (activeRuleTarget !== null) {
+                                                      nestFunctionInRule(activeRuleTarget, op.id);
+                                                    } else if (activeSlotPath !== null) {
+                                                      nestFunctionAtPath(activeSlotPath, op.id);
+                                                    }
+                                                  }}
+                                                  className="px-2 py-1 text-[11px] font-mono hover:bg-primary/20 transition-colors"
+                                                >
+                                                  {op.label}
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    const tpl = op.savedTpl!;
+                                                    setEditingSavedFormulaId(tpl.id);
+                                                    setFormulaTemplateName(tpl.name);
+                                                    setFormulaTemplateCategory(tpl.category || "Personalizada");
+                                                    handleFunctionChange(`saved:${tpl.id}`);
+                                                    setIsSavingFormulaTemplate(true);
+                                                    setActiveSlotMode("none");
+                                                  }}
+                                                  className="px-1 py-1 text-primary/70 hover:text-primary hover:bg-primary/20 transition-colors"
+                                                  title="Editar fórmula guardada"
+                                                >
+                                                  <Pencil className="w-3 h-3" />
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    const tpl = op.savedTpl!;
+                                                    setSavedFormulas((prev) => prev.filter((f) => f.id !== tpl.id));
+                                                    if (editingSavedFormulaId === tpl.id) {
+                                                      setEditingSavedFormulaId(null);
+                                                      setFormulaTemplateName("");
+                                                      setFormulaTemplateCategory("");
+                                                      setIsSavingFormulaTemplate(false);
+                                                    }
+                                                  }}
+                                                  className="px-1 py-1 text-primary/70 hover:text-destructive hover:bg-destructive/10 transition-colors"
+                                                  title="Eliminar fórmula guardada"
+                                                >
+                                                  <Trash2 className="w-3 h-3" />
+                                                </button>
+                                              </div>
+                                            ) : (
+                                              <button
+                                                key={op.id}
+                                                type="button"
+                                                onClick={() => {
+                                                  if (activeRuleTarget !== null) {
+                                                    nestFunctionInRule(activeRuleTarget, op.id);
+                                                  } else if (activeSlotPath !== null) {
+                                                    nestFunctionAtPath(activeSlotPath, op.id);
+                                                  }
+                                                }}
+                                                className={`px-2 py-1 text-[11px] rounded-sm border transition-colors ${
+                                                  group.accent
+                                                    ? "font-mono border-primary/40 bg-primary/10 text-primary hover:bg-primary/20"
+                                                    : "border-border bg-background text-foreground hover:border-primary hover:bg-primary/10 hover:text-primary"
+                                                }`}
+                                              >
+                                                {op.label}
+                                              </button>
+                                            )
+                                          )}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
                         )}
 
@@ -7299,11 +9092,11 @@ const calibraiJsonEditorTheme = EditorView.theme({
                           {renderTreeNodes(outputTree)}
                         </div>
                       </div>
-                    )}
+                      );
+                    })()}
                   </div>
                 );
-              })()
-            )}
+              })()}
 
             <div className="space-y-1">
               <Label htmlFor="spec-desc" className="text-xs font-medium text-muted-foreground">
@@ -7350,7 +9143,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                   type="button"
                   size="sm"
                   onClick={handleAddComputedSpec}
-                  disabled={!newSpecName.trim() || !newSpecFunction || missingTargetSelection}
+                  disabled={!newSpecName.trim() || (!newSpecFunction && (!formulaTree || formulaTree.kind === "empty")) || missingTargetSelection}
                   title={
                     missingTargetSelection
                       ? "Selecciona al menos un bloque destino o marca 'Aplicar misma fórmula a todos los bloques'"
@@ -7363,6 +9156,142 @@ const calibraiJsonEditorTheme = EditorView.theme({
                 </Button>
               );
             })()}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Per-user Output Format Configuration JSON Modal */}
+      <Dialog open={isEditingFormatConfigModal} onOpenChange={setIsEditingFormatConfigModal}>
+        <DialogContent className="sm:max-w-3xl max-h-[85vh] flex flex-col bg-card border-border rounded-sm shadow-none">
+          <DialogHeader className="border-b border-border pb-3">
+            <DialogTitle className="font-serif text-base font-bold text-foreground flex items-center gap-2">
+              <Sliders className="w-4 h-4 text-primary" />
+              <span>Configuración de Formato de Salida (JSON)</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Define las reglas de bloques (<code className="font-mono">header_line</code>,{" "}
+              <code className="font-mono">xml_tag</code>,{" "}
+              <code className="font-mono">markdown_heading</code>,{" "}
+              <code className="font-mono">custom_wrapper</code>), delimitadores y tipos permitidos en el{" "}
+              <em>JSON de salida</em>. Los cambios se guardan únicamente para tu usuario.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex-1 overflow-y-auto space-y-2 py-2">
+            {formatConfigError && (
+              <div className="p-2 rounded-sm border border-destructive/40 bg-destructive/10 text-destructive text-xs">
+                {formatConfigError}
+              </div>
+            )}
+            <div className="border border-border rounded-sm overflow-hidden">
+              <CodeMirror
+                value={formatConfigJsonText}
+                height="360px"
+                extensions={[jsonLang(), calibraiJsonEditorTheme, EditorView.lineWrapping]}
+                onChange={(val) => {
+                  setFormatConfigJsonText(val);
+                  setFormatConfigError(null);
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isSavingFormatConfig || !isCustomOutputFormatConfig}
+              onClick={async () => {
+                setIsSavingFormatConfig(true);
+                setFormatConfigError(null);
+                try {
+                  const res = await resetOutputFormatConfig();
+                  setOutputFormatConfig(res.config);
+                  setIsCustomOutputFormatConfig(res.is_custom);
+                  setFormatConfigJsonText(JSON.stringify(res.config, null, 2));
+                } catch (err: any) {
+                  setFormatConfigError(err?.message || "Error al restaurar configuración genérica");
+                } finally {
+                  setIsSavingFormatConfig(false);
+                }
+              }}
+              className="h-8 text-xs rounded-sm gap-1.5"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Restaurar configuración genérica</span>
+            </Button>
+
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsEditingFormatConfigModal(false)}
+                className="h-8 text-xs rounded-sm"
+              >
+                {t("common.cancel")}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={isSavingFormatConfig}
+                onClick={async () => {
+                  setFormatConfigError(null);
+                  let parsedCfg: Record<string, any>;
+                  try {
+                    parsedCfg = JSON.parse(formatConfigJsonText);
+                  } catch {
+                    setFormatConfigError("El contenido no es un JSON válido.");
+                    return;
+                  }
+                  setIsSavingFormatConfig(true);
+                  try {
+                    const res = await saveOutputFormatConfig(parsedCfg);
+                    setOutputFormatConfig(res.config);
+                    setIsCustomOutputFormatConfig(res.is_custom);
+                    setIsEditingFormatConfigModal(false);
+                  } catch (err: any) {
+                    setFormatConfigError(err?.message || "Error al guardar configuración");
+                  } finally {
+                    setIsSavingFormatConfig(false);
+                  }
+                }}
+                className="h-8 text-xs rounded-sm gap-1.5"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>Guardar para mi usuario</span>
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={specValidationAlert !== null}
+        onOpenChange={(open) => {
+          if (!open) setSpecValidationAlert(null);
+        }}
+      >
+        <DialogContent className="max-w-md bg-card border-border">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+              <span>{specValidationAlert?.title || "Validación de SPEC"}</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground pt-1">
+              {specValidationAlert?.message}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end pt-2">
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setSpecValidationAlert(null)}
+              className="h-8 px-4 text-xs rounded-sm"
+            >
+              Entendido
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

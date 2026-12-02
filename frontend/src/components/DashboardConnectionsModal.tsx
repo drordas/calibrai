@@ -321,6 +321,8 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
                             <TableCell className="text-[11px] font-mono text-muted-foreground max-w-[240px] truncate">
                               {p.provider === "ollama"
                                 ? p.ollama_url
+                                : p.api_key.includes("••••")
+                                ? p.api_key
                                 : p.api_key.length > 8
                                 ? `${p.api_key.slice(0, 4)}••••${p.api_key.slice(-4)}`
                                 : "••••••••"}

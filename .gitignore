@@ -29,3 +29,6 @@ frontend/dist/
 # OS / Editor
 .DS_Store
 Thumbs.db
+
+# JCR Paper Documentation (local only, excluded from repo)
+/paper_docs/

@@ -1,12 +1,105 @@
 import os
+import base64
+import hashlib
 import bcrypt
 import jwt
 from datetime import datetime, timedelta
 from typing import Optional, Dict, Any
+from cryptography.fernet import Fernet, InvalidToken
 
 SECRET_KEY = os.getenv("JWT_SECRET_KEY", "calibrai-dev-jwt-secret-change-in-production")
+API_KEY_ENCRYPTION_KEY = os.getenv("API_KEY_ENCRYPTION_KEY", "")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days
+_ENC_PREFIX = "enc:v1:"
+
+
+def _get_fernet() -> Fernet:
+    raw = API_KEY_ENCRYPTION_KEY.strip() or SECRET_KEY
+    digest = hashlib.sha256(raw.encode("utf-8")).digest()
+    return Fernet(base64.urlsafe_b64encode(digest))
+
+
+def is_masked_secret(value: Optional[str]) -> bool:
+    return bool(value and "••••" in value)
+
+
+def encrypt_secret(plain: Optional[str]) -> str:
+    val = (plain or "").strip()
+    if not val:
+        return ""
+    if val.startswith(_ENC_PREFIX):
+        return val
+    token = _get_fernet().encrypt(val.encode("utf-8")).decode("utf-8")
+    return f"{_ENC_PREFIX}{token}"
+
+
+def decrypt_secret(stored: Optional[str]) -> str:
+    val = (stored or "").strip()
+    if not val:
+        return ""
+    if not val.startswith(_ENC_PREFIX):
+        return val
+    try:
+        return _get_fernet().decrypt(val[len(_ENC_PREFIX):].encode("utf-8")).decode("utf-8")
+    except (InvalidToken, Exception):
+        return ""
+
+
+def mask_secret(stored_or_plain: Optional[str]) -> str:
+    plain = decrypt_secret(stored_or_plain)
+    if not plain:
+        return ""
+    if len(plain) <= 8:
+        return "••••"
+    return f"{plain[:4]}••••{plain[-4:]}"
+
+
+def _is_secret_config_key(key: str) -> bool:
+    k = (key or "").strip().lower()
+    if not k or k in ("ollama_url", "ollama") or k.endswith("_profile_id"):
+        return False
+    return True
+
+
+def encrypt_api_keys_dict(
+    incoming: Optional[Dict[str, str]],
+    existing: Optional[Dict[str, str]] = None,
+) -> Dict[str, str]:
+    out: Dict[str, str] = {}
+    prev = existing or {}
+    for k, v in (incoming or {}).items():
+        val = "" if v is None else str(v).strip()
+        if not _is_secret_config_key(k):
+            if val:
+                out[k] = val
+            continue
+        if is_masked_secret(val):
+            if prev.get(k):
+                out[k] = prev[k]
+        elif val:
+            out[k] = encrypt_secret(val)
+    return out
+
+
+def decrypt_api_keys_dict(stored: Optional[Dict[str, str]]) -> Dict[str, str]:
+    out: Dict[str, str] = {}
+    for k, v in (stored or {}).items():
+        val = "" if v is None else str(v).strip()
+        if not val:
+            continue
+        out[k] = decrypt_secret(val) if _is_secret_config_key(k) else val
+    return out
+
+
+def mask_api_keys_dict(stored: Optional[Dict[str, str]]) -> Dict[str, str]:
+    out: Dict[str, str] = {}
+    for k, v in (stored or {}).items():
+        val = "" if v is None else str(v).strip()
+        if not val:
+            continue
+        out[k] = mask_secret(val) if _is_secret_config_key(k) else val
+    return out
 
 def get_password_hash(password: str) -> str:
     pwd_bytes = password.encode("utf-8")

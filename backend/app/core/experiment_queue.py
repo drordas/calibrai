@@ -7,6 +7,7 @@ from backend.app.db.session import SessionLocal
 from backend.app.db.models import Experiment, UserConfiguration
 from backend.app.core.dataset_engine import dataset_engine
 from backend.app.core.prompt_engine import prompt_engine
+from backend.app.core.output_format_config import get_effective_output_format_config
 from backend.app.schemas.prompt import EvaluationSpec
 from backend.app.llm.manager import llm_manager
 from backend.app.metrics.engine import metrics_engine, PairwiseComparison
@@ -169,12 +170,12 @@ class ExperimentQueueManager:
             finally:
                 db.close()
 
-    def _load_experiment_context(self, db: Session, exp: Experiment) -> Dict[str, Any]:
-        """Loads API keys, cleaned prompt/eval_spec, aligned dataset rows, and GT baselines."""
-        user_config = db.query(UserConfiguration).filter(UserConfiguration.user_id == exp.user_id).first()
-        api_keys = dict(user_config.api_keys) if user_config and user_config.api_keys else {}
-
+    def _resolve_user_api_keys(self, db: Session, user_id: int) -> Dict[str, str]:
+        from backend.app.core.security import decrypt_api_keys_dict, decrypt_secret
         from backend.app.db.models import ConnectionProfile, ConnectionProfileShare
+
+        user_config = db.query(UserConfiguration).filter(UserConfiguration.user_id == user_id).first()
+        api_keys = decrypt_api_keys_dict(user_config.api_keys if user_config else None)
         for key_name, prov_target in [
             ("ollama_profile_id", "ollama_url"),
             ("openai_profile_id", "openai"),
@@ -188,19 +189,26 @@ class ExperimentQueueManager:
                     pid = int(pid_raw)
                     prof = db.query(ConnectionProfile).filter(ConnectionProfile.id == pid).first()
                     if prof:
-                        has_access = prof.user_id == exp.user_id or (
+                        has_access = prof.user_id == user_id or (
                             db.query(ConnectionProfileShare)
                             .filter(
                                 ConnectionProfileShare.profile_id == pid,
-                                ConnectionProfileShare.target_user_id == exp.user_id,
+                                ConnectionProfileShare.target_user_id == user_id,
                             )
                             .first()
                             is not None
                         )
                         if has_access:
-                            api_keys[prov_target] = prof.ollama_url if prof.provider == "ollama" else prof.api_key
+                            api_keys[prov_target] = (
+                                prof.ollama_url if prof.provider == "ollama" else decrypt_secret(prof.api_key)
+                            )
                 except (TypeError, ValueError):
                     pass
+        return api_keys
+
+    def _load_experiment_context(self, db: Session, exp: Experiment) -> Dict[str, Any]:
+        """Loads API keys, cleaned prompt/eval_spec, aligned dataset rows, and GT baselines."""
+        api_keys = self._resolve_user_api_keys(db, exp.user_id)
 
         clean_template, eval_spec = prompt_engine.extract_evaluation_spec(exp.template, exp.task_type)
         if exp.eval_spec and isinstance(exp.eval_spec, dict):
@@ -484,6 +492,10 @@ class ExperimentQueueManager:
                         row_context=row,
                         eval_spec=eval_spec,
                         output_schema=eval_spec.output_schema if eval_spec else None,
+                        parsing_spec={
+                            **(eval_spec.parsing_spec if eval_spec and eval_spec.parsing_spec else {}),
+                            "output_format_config": get_effective_output_format_config(db, exp.user_id),
+                        },
                     )
                     existing_map[s_idx] = {
                         "sample_index": s_idx,
@@ -551,37 +563,7 @@ class ExperimentQueueManager:
             if not exp:
                 return
 
-            user_config = db.query(UserConfiguration).filter(UserConfiguration.user_id == exp.user_id).first()
-            api_keys = dict(user_config.api_keys) if user_config and user_config.api_keys else {}
-
-            # Resolve any shared/saved connection profile IDs without storing raw secrets in recipient config
-            from backend.app.db.models import ConnectionProfile, ConnectionProfileShare
-            for key_name, prov_target in [
-                ("ollama_profile_id", "ollama_url"),
-                ("openai_profile_id", "openai"),
-                ("gemini_profile_id", "gemini"),
-                ("anthropic_profile_id", "anthropic"),
-                ("groq_profile_id", "groq"),
-            ]:
-                pid_raw = api_keys.get(key_name)
-                if pid_raw and not api_keys.get(prov_target):
-                    try:
-                        pid = int(pid_raw)
-                        prof = db.query(ConnectionProfile).filter(ConnectionProfile.id == pid).first()
-                        if prof:
-                            has_access = prof.user_id == exp.user_id or (
-                                db.query(ConnectionProfileShare)
-                                .filter(
-                                    ConnectionProfileShare.profile_id == pid,
-                                    ConnectionProfileShare.target_user_id == exp.user_id,
-                                )
-                                .first()
-                                is not None
-                            )
-                            if has_access:
-                                api_keys[prov_target] = prof.ollama_url if prof.provider == "ollama" else prof.api_key
-                    except (TypeError, ValueError):
-                        pass
+            api_keys = self._resolve_user_api_keys(db, exp.user_id)
 
             # 1. Clean prompt template & extract evaluation specification
             clean_template, eval_spec = prompt_engine.extract_evaluation_spec(exp.template, exp.task_type)
@@ -803,7 +785,11 @@ class ExperimentQueueManager:
                         api_keys=api_keys,
                         row_context=row,
                         eval_spec=eval_spec,
-                        output_schema=eval_spec.output_schema if eval_spec else None
+                        output_schema=eval_spec.output_schema if eval_spec else None,
+                        parsing_spec={
+                            **(eval_spec.parsing_spec if eval_spec and eval_spec.parsing_spec else {}),
+                            "output_format_config": get_effective_output_format_config(db, exp.user_id),
+                        }
                     )
 
 

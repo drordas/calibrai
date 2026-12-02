@@ -386,6 +386,8 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                           : "API-Key oculta (compartido)"
                         : p.provider === "ollama"
                         ? `${p.ollama_url} · ${p.vram_gb ?? "?"} GB VRAM`
+                        : p.api_key.includes("••••")
+                        ? p.api_key
                         : p.api_key.length > 8
                         ? `${p.api_key.slice(0, 4)}••••${p.api_key.slice(-4)}`
                         : "••••••••"}

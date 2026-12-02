@@ -9,7 +9,14 @@ from backend.app.db.session import get_db
 from backend.app.db.models import DatasetRecord, DatasetShare, Experiment, ExperimentShare, User, UserConfiguration
 from backend.app.core.dataset_engine import dataset_engine
 from backend.app.core.experiment_queue import experiment_queue
-from backend.app.core.security import verify_password, get_password_hash, create_access_token, decode_access_token
+from backend.app.core.security import (
+    verify_password,
+    get_password_hash,
+    create_access_token,
+    decode_access_token,
+    encrypt_api_keys_dict,
+    mask_api_keys_dict,
+)
 from backend.app.schemas.auth import (
     LoginRequest,
     RegisterRequest,
@@ -52,7 +59,7 @@ def _build_config_out(config: Optional[UserConfiguration]) -> UserConfigOut:
         default_sample_size=(config.default_sample_size or 25) if config else 25,
         default_task_type=(config.default_task_type or "numeric_math") if config else "numeric_math",
         selected_models=(config.selected_models or []) if config else [],
-        api_keys=(config.api_keys or {}) if config else {},
+        api_keys=mask_api_keys_dict(config.api_keys) if config else {},
         language=_normalize_language(config.language if config else "es"),
     )
 
@@ -612,7 +619,7 @@ def update_user_config(
     if update.selected_models is not None:
         config.selected_models = update.selected_models
     if update.api_keys is not None:
-        config.api_keys = update.api_keys
+        config.api_keys = encrypt_api_keys_dict(update.api_keys, config.api_keys or {})
     if update.language is not None:
         lang_val = update.language.lower()
         config.language = "es" if lang_val in ("sp", "es") else lang_val
@@ -629,6 +636,68 @@ def update_user_config(
         default_sample_size=config.default_sample_size,
         default_task_type=config.default_task_type,
         selected_models=config.selected_models or [],
-        api_keys=config.api_keys or {},
+        api_keys=mask_api_keys_dict(config.api_keys),
         language=res_lang
     )
+
+
+@router.get("/output-format-config")
+def get_user_output_format_config(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from backend.app.core.output_format_config import get_effective_output_format_config
+
+    cfg = user.configuration
+    is_custom = bool(cfg and isinstance(cfg.output_format_config, dict) and cfg.output_format_config)
+    return {
+        "config": get_effective_output_format_config(db, user.id),
+        "is_custom": is_custom,
+    }
+
+
+@router.put("/output-format-config")
+def update_user_output_format_config(
+    payload: dict,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from fastapi import HTTPException
+    from backend.app.core.output_format_config import get_effective_output_format_config
+
+    cfg_body = payload.get("config") if isinstance(payload, dict) and "config" in payload else payload
+    if not isinstance(cfg_body, dict) or not isinstance(cfg_body.get("types"), dict):
+        raise HTTPException(
+            status_code=400,
+            detail="La configuración debe ser un objeto JSON válido con la clave 'types'.",
+        )
+
+    config = user.configuration
+    if not config:
+        config = UserConfiguration(user_id=user.id)
+        db.add(config)
+
+    config.output_format_config = cfg_body
+    db.commit()
+    db.refresh(config)
+    return {
+        "config": get_effective_output_format_config(db, user.id),
+        "is_custom": True,
+    }
+
+
+@router.delete("/output-format-config")
+def reset_user_output_format_config(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from backend.app.core.output_format_config import load_default_output_format_config
+
+    config = user.configuration
+    if config:
+        config.output_format_config = None
+        db.commit()
+    return {
+        "config": load_default_output_format_config(),
+        "is_custom": False,
+    }

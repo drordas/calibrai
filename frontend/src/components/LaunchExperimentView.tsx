@@ -211,6 +211,9 @@ export const LaunchExperimentView: React.FC<LaunchExperimentViewProps> = ({
   const [pilar1VerbatimMode, setPilar1VerbatimMode] = useState<"tolerant" | "strict">(
     initialMeth?.pilar_1?.verbatim_mode === "strict" ? "strict" : "tolerant"
   );
+  const [pilar1DisjointnessScope, setPilar1DisjointnessScope] = useState<"global" | "block">(
+    initialMeth?.pilar_1?.disjointness_scope === "block" ? "block" : "global"
+  );
 
   // Extract all variables defined in the spec (JSON schema keys, nested keys, computed_specs, specColumns)
   // and any metric_bindings configured in Step 2 (Catálogo de Métricas)
@@ -320,13 +323,7 @@ export const LaunchExperimentView: React.FC<LaunchExperimentViewProps> = ({
     }
 
     const uniqueVars = Array.from(new Set(vars.filter(Boolean)));
-    const fallbackAaker = [
-      "brand_awareness.sentiment",
-      "brand_associations.sentiment",
-      "perceived_quality.sentiment",
-      "brand_loyalty.sentiment",
-    ];
-    const finalVars = uniqueVars.length > 0 ? uniqueVars : fallbackAaker;
+    const finalVars = uniqueVars;
 
     // Determine initial Pilar 2 fields from metric_bindings or spec sentiment fields
     const rawP2Bindings = bindings["inter_rater_agreement"] || bindings["krippendorff_alpha"];
@@ -508,6 +505,7 @@ export const LaunchExperimentView: React.FC<LaunchExperimentViewProps> = ({
         pilar_1: {
           source_text_col: pilar1SourceCol,
           verbatim_mode: pilar1VerbatimMode,
+          disjointness_scope: pilar1DisjointnessScope,
           quote_fields: pilar1QuoteFields,
         },
         pilar_2: {
@@ -880,6 +878,25 @@ export const LaunchExperimentView: React.FC<LaunchExperimentViewProps> = ({
                       </SelectContent>
                     </Select>
                   </div>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px] text-muted-foreground font-medium">Ámbito de Disyunción de Citas</Label>
+                  <Select
+                    value={pilar1DisjointnessScope}
+                    onValueChange={(v: "global" | "block") => setPilar1DisjointnessScope(v)}
+                  >
+                    <SelectTrigger className="h-8 text-xs bg-background/80">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="global" className="text-xs">
+                        Global (entre todos los bloques de la fila)
+                      </SelectItem>
+                      <SelectItem value="block" className="text-xs">
+                        Por bloque (solo dentro de cada bloque)
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="space-y-1.5">
                   <Label className="text-[11px] text-muted-foreground font-medium">Campos de Citas / Evidencias a Auditar</Label>

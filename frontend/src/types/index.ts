@@ -187,6 +187,7 @@ export interface MethodologyConfig {
     source_text_col?: string;
     quote_fields?: string[];
     verbatim_mode?: "tolerant" | "strict";
+    disjointness_scope?: "global" | "block";
   };
   pilar_2?: {
     target_fields?: string[];
@@ -215,6 +216,7 @@ export interface EvaluationSpec {
   active_batteries?: string[];
   methodology_config?: MethodologyConfig;
   custom_batteries?: CustomBatteryConfig[];
+  parsing_spec?: Record<string, any>;
 }
 
 export interface PromptValidationIssue {
@@ -277,6 +279,8 @@ export interface ModelBenchmarkSummary {
     max: number;
     std: number;
     count: number;
+    categories?: Record<string, number>;
+    mode?: string;
     description?: string;
   }>;
   task_type?: string;

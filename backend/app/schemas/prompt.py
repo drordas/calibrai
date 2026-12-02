@@ -40,6 +40,7 @@ class EvaluationSpec(BaseModel):
     active_batteries: List[str] = Field(default_factory=lambda: ["pilar_1", "pilar_2", "pilar_3", "pilar_4"])
     methodology_config: Optional[Dict[str, Any]] = Field(default_factory=dict)
     custom_batteries: List[Dict[str, Any]] = Field(default_factory=list)
+    parsing_spec: Optional[Dict[str, Any]] = Field(default_factory=dict)
 
 class PromptTemplateRequest(BaseModel):
     dataset_id: str

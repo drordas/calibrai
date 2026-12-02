@@ -1,0 +1,103 @@
+{
+  "version": "1.0",
+  "syntax": {
+    "block_format": {
+      "mode": "header_line",
+      "case_sensitive": false,
+      "tag_name": "block",
+      "custom_prefix": "[[",
+      "custom_suffix": "]]"
+    },
+    "kv_delimiters": [":", "="],
+    "guide_title": {
+      "es": "Estructura de secciones (bloques) y atributos",
+      "en": "Section (block) and attribute structure"
+    },
+    "guide_description": {
+      "es": "Las cabeceras de sección en texto plano deben corresponder con las claves de primer nivel del esquema JSON de salida (p. ej., MI_BLOQUE ↔ mi_bloque). En modo xml_tag admite <mi_bloque>...</mi_bloque> o <block name=\"mi_bloque\">...</block>; en markdown_heading admite ## mi_bloque; en custom_wrapper admite [[mi_bloque]]...[[/mi_bloque]]. Cada atributo interno debe declararse mediante CLAVE: valor o CLAVE = valor (según kv_delimiters).",
+      "en": "Plain-text section headers must match the top-level keys of the output JSON schema (e.g., MY_BLOCK ↔ my_block). In xml_tag mode, both <my_block>...</my_block> and <block name=\"my_block\">...</block> are supported; in markdown_heading, ## my_block; in custom_wrapper, [[my_block]]...[[/my_block]]. Each nested attribute must be declared using KEY: value or KEY = value (according to kv_delimiters)."
+    }
+  },
+  "list_parsing": {
+    "default_separator": ",",
+    "auto_detect_phrases": ["separated by", "separado por", "separados por", "separada por", "separadas por"],
+    "allowed_separators": ["||", "|", ";", ";;", ",", "/", "###"],
+    "null_tokens": ["blank", "none", "null", "n/a", "[]"],
+    "guide_title": {
+      "es": "Colecciones (arrays) y delimitadores configurables",
+      "en": "Collections (arrays) and configurable delimiters"
+    },
+    "guide_description": {
+      "es": "Para campos de tipo lista, declare explícitamente el delimitador mediante 'separated by <SEP>' o 'separado por <SEP>' (admite cualquier token sin espacios como ||, |, ;, ;;, / o ###; en ausencia de declaración se emplea la coma ','). Se reconocen como valores vacíos blank, none, null, N/A y []. Los campos del esquema omitidos en la salida textual pueden derivarse mediante reglas SPEC.",
+      "en": "For list fields, explicitly declare the delimiter using 'separated by <SEP>' or 'separado por <SEP>' (any non-whitespace token such as ||, |, ;, ;;, /, or ### is supported; comma ',' is used by default). Empty values recognized include blank, none, null, N/A, and []. Schema fields omitted from the plain-text output can be derived via SPEC rules."
+    }
+  },
+  "types": {
+    "string": {
+      "kind": "scalar",
+      "base": "string",
+      "guide_title": {
+        "es": "Texto simple (string)",
+        "en": "Plain text (string)"
+      },
+      "guide_description": {
+        "es": "Cadena de texto plana; se eliminan comillas envolventes automáticamente.",
+        "en": "Plain text string; surrounding quotes are stripped automatically."
+      },
+      "schema_example": "\"string\""
+    },
+    "number": {
+      "kind": "scalar",
+      "base": "number",
+      "guide_title": {
+        "es": "Numérico (number)",
+        "en": "Numeric (number)"
+      },
+      "guide_description": {
+        "es": "Valor entero o decimal (p. ej., campo = \"1232\" → 1232).",
+        "en": "Integer or decimal value (e.g., field = \"1232\" → 1232)."
+      },
+      "schema_example": "0"
+    },
+    "boolean": {
+      "kind": "scalar",
+      "base": "boolean",
+      "guide_title": {
+        "es": "Booleano (boolean)",
+        "en": "Boolean (boolean)"
+      },
+      "guide_description": {
+        "es": "Valor lógico (true, false, sí, no, 1, 0).",
+        "en": "Logical value (true, false, yes, no, 1, 0)."
+      },
+      "schema_example": "false"
+    },
+    "array": {
+      "kind": "list",
+      "base": "string",
+      "guide_title": {
+        "es": "Lista / Colección (array)",
+        "en": "List / Collection (array)"
+      },
+      "guide_description": {
+        "es": "Lista de elementos segmentada por el delimitador configurado.",
+        "en": "List of items split by the configured delimiter."
+      },
+      "schema_example": "[\"string\"]"
+    },
+    "enum": {
+      "kind": "enum",
+      "base": "string",
+      "pattern": "\\(([^()]*\\|[^()]*)\\)",
+      "guide_title": {
+        "es": "Dominio enumerado (conjunto cerrado)",
+        "en": "Enumerated domain (closed option set)"
+      },
+      "guide_description": {
+        "es": "Restringe un atributo a un conjunto discreto de opciones separadas por '|' entre paréntesis (p. ej., \"string (Positive | Negative | Neutral | Mixed)\"). Toda salida fuera de dominio se marca como error y se excluye de la comparativa estadística.",
+        "en": "Restricts an attribute to a discrete set of options separated by '|' in parentheses (e.g., \"string (Positive | Negative | Neutral | Mixed)\"). Out-of-domain outputs are flagged as errors and excluded from statistical comparisons."
+      },
+      "schema_example": "\"string (Op1 | Op2 | Op3)\""
+    }
+  }
+}

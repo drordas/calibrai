@@ -7,6 +7,12 @@ from backend.app.db.session import get_db
 from backend.app.db.models import ConnectionProfile, ConnectionProfileShare, User
 from backend.app.api.auth import get_current_user
 from backend.app.llm.base import ModelCatalogItem
+from backend.app.core.security import (
+    encrypt_secret,
+    decrypt_secret,
+    mask_secret,
+    is_masked_secret,
+)
 from backend.app.llm.manager import llm_manager
 
 router = APIRouter(prefix="/api/models", tags=["models"])
@@ -173,7 +179,13 @@ async def discover_remote(
     if req.profile_id is not None:
         profile, _ = _resolve_profile_access(db, req.profile_id, current_user.id)
         target_provider = profile.provider
-        target_key = profile.api_key
+        target_key = decrypt_secret(profile.api_key or "")
+    elif is_masked_secret(target_key):
+        from backend.app.db.models import UserConfiguration
+        from backend.app.core.security import decrypt_api_keys_dict
+        uc = db.query(UserConfiguration).filter(UserConfiguration.user_id == current_user.id).first()
+        decrypted_keys = decrypt_api_keys_dict(uc.api_keys if uc else None)
+        target_key = decrypted_keys.get(target_provider.strip().lower(), "")
 
     is_valid, models, err = await llm_manager.discover_remote_models(target_provider, target_key)
     return DiscoverRemoteResponse(
@@ -233,7 +245,7 @@ def _serialize_profile(
         name=row.name,
         provider=row.provider,
         ollama_url="" if is_shared else (row.ollama_url or ""),
-        api_key="" if is_shared else (row.api_key or ""),
+        api_key="" if is_shared else mask_secret(row.api_key or ""),
         vram_gb=max_vram_gb if is_shared else row.vram_gb,
         is_shared=is_shared,
         is_shared_by_owner=is_shared_by_owner,
@@ -333,7 +345,7 @@ def create_connection_profile(
         name=clean_name,
         provider=clean_provider,
         ollama_url=clean_url if clean_provider == "ollama" else "",
-        api_key="" if clean_provider == "ollama" else clean_key,
+        api_key="" if clean_provider == "ollama" else encrypt_secret(clean_key),
         vram_gb=float(req.vram_gb) if clean_provider == "ollama" and req.vram_gb is not None else None,
     )
     db.add(row)
@@ -513,9 +525,10 @@ def update_connection_profile(
             ConnectionProfileShare.max_vram_gb > float(req.vram_gb),
         ).update({ConnectionProfileShare.max_vram_gb: float(req.vram_gb)}, synchronize_session=False)
     else:
-        if not clean_key:
+        if not clean_key and not row.api_key:
             raise HTTPException(status_code=400, detail="La API-Key es obligatoria para un perfil en la nube.")
-        row.api_key = clean_key
+        if clean_key and not is_masked_secret(clean_key):
+            row.api_key = encrypt_secret(clean_key)
 
     row.name = clean_name
     db.commit()

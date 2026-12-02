@@ -911,7 +911,8 @@ class LLMManager:
         api_keys: Optional[Dict[str, str]] = None,
         row_context: Optional[Dict[str, Any]] = None,
         output_schema: Optional[Dict[str, Any]] = None,
-        eval_spec: Optional[Any] = None
+        eval_spec: Optional[Any] = None,
+        parsing_spec: Optional[Dict[str, Any]] = None,
     ) -> LLMResponse:
         t0 = time.perf_counter()
         provider = model_id.split("/")[0] if "/" in model_id else "unknown"
@@ -920,6 +921,16 @@ class LLMManager:
         
         if not output_schema and eval_spec:
             output_schema = getattr(eval_spec, "output_schema", None)
+        if not parsing_spec and eval_spec:
+            parsing_spec = getattr(eval_spec, "parsing_spec", None)
+
+        def _parse_and_check(raw_content: str) -> tuple[Optional[Dict[str, Any]], bool, Optional[str]]:
+            p, v = extract_and_parse_response(raw_content, output_schema=output_schema, parsing_spec=parsing_spec)
+            if isinstance(p, dict) and p.get("_validation_errors"):
+                errs = p.pop("_validation_errors")
+                err_msg = "; ".join(str(e) for e in errs)
+                return p, False, err_msg
+            return p, v, None
 
         # 1. Real Ollama invocation if provider is ollama
         if provider == "ollama":
@@ -949,7 +960,7 @@ class LLMManager:
                             data = resp.json()
                             content = data.get("message", {}).get("content", "")
                             latency = (time.perf_counter() - t0) * 1000
-                            parsed, valid = extract_and_parse_response(content, output_schema=output_schema)
+                            parsed, valid, err_msg = _parse_and_check(content)
 
                             p_tokens = data.get("prompt_eval_count", int(len(prompt) / 4))
                             c_tokens = data.get("eval_count", int(len(content) / 4))
@@ -963,7 +974,8 @@ class LLMManager:
                                 prompt_tokens=p_tokens,
                                 completion_tokens=c_tokens,
                                 estimated_cost_usd=0.0,
-                                success=True
+                                success=True,
+                                error_message=err_msg,
                             )
                         return self._api_error_response(model_id, "ollama", t0, self._extract_http_error(resp))
                 except Exception as exc:
@@ -997,7 +1009,7 @@ class LLMManager:
                         data = resp.json()
                         content = data["choices"][0]["message"]["content"]
                         latency = (time.perf_counter() - t0) * 1000
-                        parsed, valid = extract_and_parse_response(content, output_schema=output_schema)
+                        parsed, valid, err_msg = _parse_and_check(content)
                         usage = data.get("usage", {})
                         pt = usage.get("prompt_tokens", int(len(prompt) / 4))
                         ct = usage.get("completion_tokens", int(len(content) / 4))
@@ -1012,7 +1024,8 @@ class LLMManager:
                             prompt_tokens=pt,
                             completion_tokens=ct,
                             estimated_cost_usd=cost,
-                            success=True
+                            success=True,
+                            error_message=err_msg,
                         )
                     return self._api_error_response(model_id, "openai", t0, self._extract_http_error(resp))
             except Exception as exc:
@@ -1043,7 +1056,7 @@ class LLMManager:
                             parts = candidates[0]["content"].get("parts", [])
                             content = "".join(p.get("text", "") for p in parts)
                         latency = (time.perf_counter() - t0) * 1000
-                        parsed, valid = extract_and_parse_response(content, output_schema=output_schema)
+                        parsed, valid, err_msg = _parse_and_check(content)
                         usage = data.get("usageMetadata", {})
                         pt = usage.get("promptTokenCount", int(len(prompt) / 4))
                         ct = usage.get("candidatesTokenCount", int(len(content) / 4))
@@ -1058,7 +1071,8 @@ class LLMManager:
                             prompt_tokens=pt,
                             completion_tokens=ct,
                             estimated_cost_usd=cost,
-                            success=True
+                            success=True,
+                            error_message=err_msg,
                         )
                     return self._api_error_response(model_id, "gemini", t0, self._extract_http_error(resp))
             except Exception as exc:
@@ -1093,7 +1107,7 @@ class LLMManager:
                         content_list = data.get("content", [])
                         content = "".join(c.get("text", "") for c in content_list)
                         latency = (time.perf_counter() - t0) * 1000
-                        parsed, valid = extract_and_parse_response(content, output_schema=output_schema)
+                        parsed, valid, err_msg = _parse_and_check(content)
                         usage = data.get("usage", {})
                         pt = usage.get("input_tokens", int(len(prompt) / 4))
                         ct = usage.get("output_tokens", int(len(content) / 4))
@@ -1108,7 +1122,8 @@ class LLMManager:
                             prompt_tokens=pt,
                             completion_tokens=ct,
                             estimated_cost_usd=cost,
-                            success=True
+                            success=True,
+                            error_message=err_msg,
                         )
                     return self._api_error_response(model_id, "anthropic", t0, self._extract_http_error(resp))
             except Exception as exc:
@@ -1138,7 +1153,7 @@ class LLMManager:
                         data = resp.json()
                         content = data["choices"][0]["message"]["content"]
                         latency = (time.perf_counter() - t0) * 1000
-                        parsed, valid = extract_and_parse_response(content, output_schema=output_schema)
+                        parsed, valid, err_msg = _parse_and_check(content)
                         usage = data.get("usage", {})
                         pt = usage.get("prompt_tokens", int(len(prompt) / 4))
                         ct = usage.get("completion_tokens", int(len(content) / 4))
@@ -1152,7 +1167,8 @@ class LLMManager:
                             prompt_tokens=pt,
                             completion_tokens=ct,
                             estimated_cost_usd=(pt * 0.05 + ct * 0.08) / 1_000_000,
-                            success=True
+                            success=True,
+                            error_message=err_msg,
                         )
                     return self._api_error_response(model_id, "groq", t0, self._extract_http_error(resp))
             except Exception as exc:
@@ -1165,7 +1181,6 @@ class LLMManager:
         p_lower = prompt.lower()
         is_math_prompt = any(k in p_lower for k in ["calcula", "resultado_calculo", "fórmula", "math", "operación", "operacion", "numérico"])
         is_class_prompt = any(k in p_lower for k in ["clasifica", "categoria_asignada", "categoría", "categoria"])
-        is_structured_block_prompt = "MARKERS_POSITIVE" in prompt or "BRAND_AWARENESS" in prompt
 
         comment = str((row_context.get("review_comment") or row_context.get("REVIEW") or prompt) if row_context else prompt)
         words = comment.split()
@@ -1239,37 +1254,6 @@ class LLMManager:
             }
             raw_text = json.dumps(simulated_json, indent=2)
             parsed, valid = simulated_json, True
-
-        elif is_structured_block_prompt:
-            # Legacy Aaker Structured Block Format
-            rating = float(row_context.get("review_rating", 4.0)) if row_context else 4.0
-            is_pos = rating >= 4.0
-            is_neg = rating <= 2.0
-            sentiment_label = "Positive" if is_pos else ("Negative" if is_neg else "Neutral")
-            raw_text = f"""BRAND_AWARENESS
-SENTIMENT: blank
-MARKERS_POSITIVE: blank
-MARKERS_NEGATIVE: blank
-MARKERS_NEUTRAL: blank
-
-BRAND_ASSOCIATIONS
-SENTIMENT: {sentiment_label}
-MARKERS_POSITIVE: {cand_snip if is_pos else 'blank'}
-MARKERS_NEGATIVE: {cand_snip if is_neg else 'blank'}
-MARKERS_NEUTRAL: blank
-
-PERCEIVED_QUALITY
-SENTIMENT: {sentiment_label}
-MARKERS_POSITIVE: {cand_snip if is_pos else 'blank'}
-MARKERS_NEGATIVE: {cand_snip if is_neg else 'blank'}
-MARKERS_NEUTRAL: blank
-
-BRAND_LOYALTY
-SENTIMENT: {sentiment_label if is_pos else 'blank'}
-MARKERS_POSITIVE: {cand_snip if is_pos else 'blank'}
-MARKERS_NEGATIVE: blank
-MARKERS_NEUTRAL: blank"""
-            parsed, valid = extract_and_parse_response(raw_text)
 
         else:
             # Generic Aspect & Polarity JSON (Universal Dimension Model)

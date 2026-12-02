@@ -36,6 +36,7 @@ def init_db():
             conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS allow_dataset_sharing BOOLEAN DEFAULT TRUE"))
             conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email ON users (email) WHERE email IS NOT NULL"))
             conn.execute(text("ALTER TABLE user_configurations ADD COLUMN IF NOT EXISTS language VARCHAR(10) DEFAULT 'es'"))
+            conn.execute(text("ALTER TABLE user_configurations ADD COLUMN IF NOT EXISTS output_format_config JSONB"))
             conn.execute(text("ALTER TABLE experiments ADD COLUMN IF NOT EXISTS ground_truth_dataset_id VARCHAR(100)"))
             conn.execute(text("ALTER TABLE experiments ADD COLUMN IF NOT EXISTS ground_truth_dataset_ids JSONB DEFAULT '[]'::jsonb"))
             conn.execute(text("ALTER TABLE experiments ADD COLUMN IF NOT EXISTS ground_truth_name VARCHAR(255) DEFAULT 'Experto Humano'"))

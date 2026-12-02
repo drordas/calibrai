@@ -14,7 +14,22 @@ import {
   Layers,
   ChevronDown,
   Info,
+  ChartBarIncreasing,
 } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Tooltip,
   TooltipContent,
@@ -69,7 +84,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
   const modelList = [...llmModels, ...humanBaselines];
 
   if (modelList.length === 0) {
-    return (
+  return (
       <Card className="bg-card border border-border rounded-sm shadow-none p-12 text-center space-y-3">
         <Trophy className="w-10 h-10 text-muted-foreground mx-auto opacity-40" />
         <CardTitle className="font-serif font-bold text-foreground text-base">{t("results.noResultsTitle")}</CardTitle>
@@ -146,7 +161,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
       const maeA = a.metric_cards.find((c) => c.id === "mae")?.value ?? 999;
       const maeB = b.metric_cards.find((c) => c.id === "mae")?.value ?? 999;
       if (maeA !== maeB) return maeA - maeB;
-      return (a.mean_latency_ms ?? 999999) - (b.mean_latency_ms ?? 999999);
+  return (a.mean_latency_ms ?? 999999) - (b.mean_latency_ms ?? 999999);
     })[0];
   } else {
     winner = modelList.toSorted((a, b) => {
@@ -157,7 +172,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
       const rcA = a.metric_cards.find((c) => c.id === "rating_congruence")?.value ?? -1;
       const rcB = b.metric_cards.find((c) => c.id === "rating_congruence")?.value ?? -1;
       if (Math.abs(rcB - rcA) > 0.001) return rcB - rcA;
-      return (a.mean_latency_ms ?? 999999) - (b.mean_latency_ms ?? 999999);
+  return (a.mean_latency_ms ?? 999999) - (b.mean_latency_ms ?? 999999);
     })[0];
   }
 
@@ -215,6 +230,10 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
         return "Métrica agregada sobre las N muestras evaluadas del experimento";
     }
   };
+
+  const [mirrorSpecKey, setMirrorSpecKey] = React.useState<string | null>(null);
+  const [mirrorLeftModelId, setMirrorLeftModelId] = React.useState<string>("");
+  const [mirrorRightModelId, setMirrorRightModelId] = React.useState<string>("");
 
   return (
     <div className="space-y-6">
@@ -276,7 +295,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
             {modelList.map((m) => {
               const isHuman = Boolean(m.is_human_baseline || m.model_id === "human_expert" || m.model_id.startsWith("human_expert"));
               const label = isHuman ? (m.model_name || t("results.humanExpert")) : (m.model_id.split("/")[1] || m.model_id);
-              return (
+  return (
                 <Badge
                   key={m.model_id}
                   variant="outline"
@@ -425,7 +444,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                   isHuman && idx > 0 && !isHumanSummary(modelList[idx - 1]);
                 const llmRank = modelList.slice(0, idx + 1).filter((item) => !isHumanSummary(item)).length;
 
-                return (
+  return (
                   <TableRow
                     key={m.model_id}
                     className={`transition-colors border-b border-border/70 ${
@@ -468,6 +487,32 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                             {m.model_id.split("/")[0]}
                           </Badge>
                         )}
+                        {!isHuman && (m.failed_samples ?? 0) > 0 && (
+                          <TooltipProvider delayDuration={120}>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Badge
+                                  variant="outline"
+                                  className="text-[9px] font-mono px-1.5 py-0 bg-destructive/10 text-destructive border-destructive/30 rounded-sm cursor-help"
+                                >
+                                  {m.failed_samples} err. excl.
+                                </Badge>
+                              </TooltipTrigger>
+                              <TooltipContent side="bottom" collisionPadding={12} className="max-w-xs text-xs space-y-1">
+                                <p className="font-semibold text-destructive">
+                                  {m.failed_samples} muestra(s) con error excluidas de la comparativa
+                                </p>
+                                {m.sample_errors && m.sample_errors.length > 0 && (
+                                  <ul className="list-disc pl-4 space-y-0.5 text-[11px] font-mono">
+                                    {m.sample_errors.map((err, eIdx) => (
+                                      <li key={eIdx} className="break-words">{err}</li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </TooltipContent>
+                            </Tooltip>
+                          </TooltipProvider>
+                        )}
                       </div>
                     </TableCell>
 
@@ -479,7 +524,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                         isHuman && (card.id === "latency" || card.id === "throughput" || card.id === "cost");
 
                       if (skipHumanOpComparison) {
-                        return (
+  return (
                           <TableCell key={card.id} className="py-3 px-4 text-xs whitespace-nowrap text-center">
                             <span className="font-mono text-xs text-muted-foreground">&mdash;</span>
                           </TableCell>
@@ -495,7 +540,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                           ? formatCurrency(modelCard.value)
                           : modelCard.formatted;
 
-                      return (
+  return (
                         <TableCell key={card.id} className="py-3 px-4 text-xs whitespace-nowrap">
                           <span
                             className={`flex w-full items-center justify-center gap-1.5 px-2.5 py-0.5 rounded-sm font-mono text-xs tabular-nums border ${
@@ -539,8 +584,12 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
             )
           )
         );
+        const hasConditionalSpec = allSpecKeys.some((sKey) => {
+          const meta = modelsWithSpecs.map((m) => m.computed_specs_summary?.[sKey]).find(Boolean);
+          return (meta?.function || "").toLowerCase() === "conditional_rule";
+        });
 
-        return (
+  return (
           <Card className="bg-card border border-border rounded-lg overflow-hidden shadow-sm">
             <CardHeader className="p-4 border-b border-border bg-muted/20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
               <div className="space-y-0.5">
@@ -570,12 +619,17 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                       const modelLabel = m.is_human_baseline
                         ? (m.model_name || t("results.humanExpert"))
                         : (m.model_id.split("/")[1] || m.model_id);
-                      return (
+  return (
                         <TableHead key={m.model_id} className="py-2.5 px-4 text-xs font-semibold text-foreground whitespace-nowrap">
                           {modelLabel}
                         </TableHead>
                       );
                     })}
+                    {hasConditionalSpec && (
+                      <TableHead className="py-2.5 px-4 text-xs font-semibold text-right text-foreground whitespace-nowrap w-14">
+                        <span className="sr-only">Histograma</span>
+                      </TableHead>
+                    )}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -586,7 +640,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
 
                     const formulaLabel = firstMeta?.expression || firstMeta?.function || sKey;
 
-                    return (
+  return (
                       <TableRow key={sKey} className="border-b border-border/50 hover:bg-muted/20">
                         <TableCell className="py-2.5 px-4 text-xs font-mono font-semibold text-foreground">
                           <div className="flex items-center gap-1.5">
@@ -607,13 +661,39 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                         {modelsWithSpecs.map((m) => {
                           const stat = m.computed_specs_summary?.[sKey];
                           if (!stat) {
-                            return (
+  return (
                               <TableCell key={m.model_id} className="py-2.5 px-4 text-xs font-mono text-muted-foreground italic">
                                 —
                               </TableCell>
                             );
                           }
-                          return (
+                          const isCategorical =
+                            Boolean(stat.categories && Object.keys(stat.categories).length > 0) ||
+                            ["conditional_rule", "switch_rule"].includes((stat.function || "").toLowerCase());
+                          if (isCategorical) {
+                            const entries = Object.entries(stat.categories || {}).sort((a, b) => b[1] - a[1]);
+                            const modeLabel = stat.mode || (entries[0]?.[0] ?? "—");
+  return (
+                              <TableCell key={m.model_id} className="py-2.5 px-4 text-xs font-mono">
+                                <div className="space-y-0.5">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-bold text-foreground">
+                                      {modeLabel || "blank"}
+                                    </span>
+                                    <span className="text-[10px] text-muted-foreground font-sans">
+                                      (moda · n={stat.count})
+                                    </span>
+                                  </div>
+                                  {entries.length > 0 && (
+                                    <div className="text-[10px] text-muted-foreground leading-snug">
+                                      {entries.map(([k, v]) => `${k || "blank"}: ${v}`).join(" · ")}
+                                    </div>
+                                  )}
+                                </div>
+                              </TableCell>
+                            );
+                          }
+  return (
                             <TableCell key={m.model_id} className="py-2.5 px-4 text-xs font-mono whitespace-nowrap">
                               <div className="space-y-0.5">
                                 <div className="flex items-center gap-1.5">
@@ -631,6 +711,27 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                             </TableCell>
                           );
                         })}
+                        {hasConditionalSpec && (
+                          <TableCell className="py-2.5 px-4 text-right">
+                            {(firstMeta?.function || "").toLowerCase() === "conditional_rule" && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const firstId = modelsWithSpecs[0]?.model_id || "";
+                                  const secondId = (modelsWithSpecs[1] || modelsWithSpecs[0])?.model_id || "";
+                                  setMirrorLeftModelId(firstId);
+                                  setMirrorRightModelId(secondId);
+                                  setMirrorSpecKey(sKey);
+                                }}
+                                title="Ver histograma comparativo en espejo"
+                                aria-label={`Ver histograma comparativo de ${sKey}`}
+                                className="inline-flex items-center justify-center h-7 w-7 rounded-sm border border-border bg-background hover:bg-primary/10 hover:border-primary/40 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+                              >
+                                <ChartBarIncreasing className="w-4 h-4" />
+                              </button>
+                            )}
+                          </TableCell>
+                        )}
                       </TableRow>
                     );
                   })}
@@ -640,6 +741,143 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
           </Card>
         );
       })()}
+
+      <Dialog
+        open={mirrorSpecKey !== null}
+        onOpenChange={(open) => {
+          if (!open) setMirrorSpecKey(null);
+        }}
+      >
+        <DialogContent className="max-w-2xl bg-card border-border">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <ChartBarIncreasing className="w-4 h-4 text-primary shrink-0" />
+              <span>Histograma comparativo en espejo: {mirrorSpecKey}</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Distribución de frecuencias por categoría compartiendo el eje Y central.
+            </DialogDescription>
+          </DialogHeader>
+          {(() => {
+            if (!mirrorSpecKey) return null;
+            const specModels = modelList.filter((m) => m.computed_specs_summary?.[mirrorSpecKey]);
+            const leftModel = specModels.find((m) => m.model_id === mirrorLeftModelId) || specModels[0];
+            const rightModel = specModels.find((m) => m.model_id === mirrorRightModelId) || specModels[1] || specModels[0];
+            if (!leftModel || !rightModel) return null;
+
+            const formatModelName = (m: ModelBenchmarkSummary) =>
+              m.is_human_baseline ? (m.model_name || t("results.humanExpert")) : (m.model_id.split("/")[1] || m.model_id);
+
+            const leftCats = leftModel.computed_specs_summary?.[mirrorSpecKey]?.categories || {};
+            const rightCats = rightModel.computed_specs_summary?.[mirrorSpecKey]?.categories || {};
+            const leftTotal = leftModel.computed_specs_summary?.[mirrorSpecKey]?.count || 0;
+            const rightTotal = rightModel.computed_specs_summary?.[mirrorSpecKey]?.count || 0;
+
+            const allCats = Array.from(new Set([...Object.keys(leftCats), ...Object.keys(rightCats)])).sort(
+              (a, b) => ((leftCats[b] || 0) + (rightCats[b] || 0)) - ((leftCats[a] || 0) + (rightCats[a] || 0))
+            );
+            const maxVal = Math.max(
+              1,
+              ...allCats.map((c) => Math.max(leftCats[c] || 0, rightCats[c] || 0))
+            );
+
+            return (
+              <div className="space-y-4 pt-1">
+                <div className="grid grid-cols-[minmax(0,1fr)_120px_minmax(0,1fr)] items-center gap-3">
+                  <div className="flex justify-end">
+                    {specModels.length > 2 ? (
+                      <Select value={leftModel.model_id} onValueChange={setMirrorLeftModelId}>
+                        <SelectTrigger className="h-8 w-52 text-xs font-mono">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {specModels.map((m) => (
+                            <SelectItem key={m.model_id} value={m.model_id} className="text-xs font-mono">
+                              {formatModelName(m)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      <Badge variant="outline" className="font-mono text-xs bg-primary/10 text-primary border-primary/30">
+                        {formatModelName(leftModel)} (n={leftTotal})
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="text-center text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
+                    Eje Y
+                  </div>
+                  <div className="flex justify-start">
+                    {specModels.length > 2 ? (
+                      <Select value={rightModel.model_id} onValueChange={setMirrorRightModelId}>
+                        <SelectTrigger className="h-8 w-52 text-xs font-mono">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {specModels.map((m) => (
+                            <SelectItem key={m.model_id} value={m.model_id} className="text-xs font-mono">
+                              {formatModelName(m)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      <Badge variant="outline" className="font-mono text-xs bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30">
+                        {formatModelName(rightModel)} (n={rightTotal})
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-2.5 p-3 rounded-md border border-border bg-muted/15">
+                  {allCats.map((cat) => {
+                    const lv = leftCats[cat] || 0;
+                    const rv = rightCats[cat] || 0;
+                    const lp = leftTotal > 0 ? Math.round((lv / leftTotal) * 100) : 0;
+                    const rp = rightTotal > 0 ? Math.round((rv / rightTotal) * 100) : 0;
+                    const lw = Math.round((lv / maxVal) * 100);
+                    const rw = Math.round((rv / maxVal) * 100);
+                    return (
+                      <div key={cat} className="grid grid-cols-[minmax(0,1fr)_120px_minmax(0,1fr)] items-center gap-2">
+                        {/* Left mirrored bar (grows right-to-left from central Y axis) */}
+                        <div className="flex items-center justify-end gap-2 min-w-0">
+                          <span className="text-[11px] font-mono text-muted-foreground shrink-0">
+                            {lv} ({lp}%)
+                          </span>
+                          <div className="flex-1 h-5 bg-background/60 rounded-l-sm overflow-hidden flex justify-end border border-border/50">
+                            <div
+                              className="h-full bg-primary/75 transition-all"
+                              style={{ width: `${lw}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Shared central Y-axis category label */}
+                        <div className="text-center px-1.5 py-0.5 rounded-sm bg-background border border-border text-[11px] font-mono font-semibold text-foreground truncate" title={cat || "blank"}>
+                          {cat || "blank"}
+                        </div>
+
+                        {/* Right bar (grows left-to-right from central Y axis) */}
+                        <div className="flex items-center justify-start gap-2 min-w-0">
+                          <div className="flex-1 h-5 bg-background/60 rounded-r-sm overflow-hidden flex justify-start border border-border/50">
+                            <div
+                              className="h-full bg-emerald-500/75 transition-all"
+                              style={{ width: `${rw}%` }}
+                            />
+                          </div>
+                          <span className="text-[11px] font-mono text-muted-foreground shrink-0">
+                            {rv} ({rp}%)
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

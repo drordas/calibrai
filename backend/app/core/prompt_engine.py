@@ -144,6 +144,12 @@ class PromptEngine:
                                     slot_map[str(sk)] = [str(sv)]
                             clean_bindings[str(mb_k)] = slot_map
 
+                parsed_pspec = raw_dict.get("parsing_spec") if isinstance(raw_dict.get("parsing_spec"), dict) else {}
+                if not parsed_pspec.get("default_list_separator"):
+                    sep_m = re.search(r"(?:separated\s+by|separad[oa]s?\s+por)\s+([^\s—\-<>\n\r]+)", clean_template, re.IGNORECASE)
+                    if sep_m:
+                        parsed_pspec = {**parsed_pspec, "default_list_separator": sep_m.group(1).strip()}
+
                 spec = EvaluationSpec(
                     task_type=raw_dict.get("task_type", task_hint or "custom"),
                     description=raw_dict.get("description", ""),
@@ -161,7 +167,8 @@ class PromptEngine:
                     metadata=raw_dict.get("metadata", {}),
                     active_batteries=raw_dict.get("active_batteries", ["pilar_1", "pilar_2", "pilar_3", "pilar_4"]),
                     methodology_config=raw_dict.get("methodology_config", {}),
-                    custom_batteries=raw_dict.get("custom_batteries", [])
+                    custom_batteries=raw_dict.get("custom_batteries", []),
+                    parsing_spec=parsed_pspec,
                 )
                 return clean_template.strip(), spec
             except Exception as e:
@@ -185,6 +192,10 @@ class PromptEngine:
             spec.output_schema = output_schema
         if computed_specs:
             spec.computed_specs = computed_specs
+        if not (spec.parsing_spec or {}).get("default_list_separator"):
+            sep_m = re.search(r"(?:separated\s+by|separad[oa]s?\s+por)\s+([^\s—\-<>\n\r]+)", clean_template, re.IGNORECASE)
+            if sep_m:
+                spec.parsing_spec = {**(spec.parsing_spec or {}), "default_list_separator": sep_m.group(1).strip()}
         return clean_template.strip(), spec
 
 
@@ -791,14 +802,33 @@ REGLAS DE EVALUACIÓN:
                 toks = {tok.lower() for tok in re.findall(r"[a-zA-Z0-9_]+", slice_text)}
                 section_tokens_by_top.setdefault(key_lower, set()).update(toks)
 
+            def _is_covered_by_spec(key_path: str, parent_block: Optional[str] = None) -> bool:
+                key_lower = key_path.lower()
+                leaf_lower = key_lower.split(".", 1)[1] if "." in key_lower else key_lower
+                for cs in eval_spec.computed_specs:
+                    cs_name = (cs.name or "").strip().lower()
+                    if not cs_name:
+                        continue
+                    if cs_name == key_lower:
+                        return True
+                    if cs_name == leaf_lower:
+                        if not parent_block:
+                            return True
+                        t_blocks = getattr(cs, "target_blocks", None) or []
+                        if t_blocks:
+                            return any(str(tb).strip().lower() == parent_block.lower() for tb in t_blocks)
+                        return True
+                return False
+
             missing_json_keys = []
             for top_key, top_val in eval_spec.output_schema.items():
                 sec_tokens = section_tokens_by_top.get(top_key.lower())
                 if not sec_tokens:
-                    missing_json_keys.append(top_key)
+                    if not _is_covered_by_spec(top_key):
+                        missing_json_keys.append(top_key)
                 elif isinstance(top_val, dict):
                     for sub_key in top_val.keys():
-                        if sub_key.lower() not in sec_tokens:
+                        if sub_key.lower() not in sec_tokens and not _is_covered_by_spec(f"{top_key}.{sub_key}", top_key):
                             missing_json_keys.append(f"{top_key}.{sub_key}")
             if missing_json_keys:
                 issues.append(PromptValidationIssue(

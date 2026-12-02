@@ -795,14 +795,34 @@ def audit_model_failures(
                 model_id = k
                 break
 
-    from backend.app.metrics.engine import extract_aspect_items, normalize_for_verbatim, classify_verbatim_quote, resolve_source_text
+    from backend.app.metrics.engine import (
+        extract_aspect_items,
+        normalize_for_verbatim,
+        classify_verbatim_quote,
+        resolve_source_text,
+        find_snippet_overlaps,
+        apply_computed_specs_to_parsed,
+    )
+    from backend.app.core.prompt_engine import prompt_engine
+    from backend.app.schemas.prompt import ComputedSpec
+
+    _, _extracted_spec = prompt_engine.extract_evaluation_spec(exp.template or "", exp.task_type)
+    _audit_computed_specs = list(_extracted_spec.computed_specs or [])
+    if exp.eval_spec and isinstance(exp.eval_spec, dict) and exp.eval_spec.get("computed_specs"):
+        _audit_computed_specs = [
+            cs if isinstance(cs, ComputedSpec) else ComputedSpec(**cs)
+            for cs in exp.eval_spec["computed_specs"]
+        ]
 
     verbatim_mode = "tolerant"
+    disjointness_scope = "global"
     if exp.eval_spec and isinstance(exp.eval_spec, dict):
         m_cfg = exp.eval_spec.get("methodology_config") or {}
         p1_cfg = m_cfg.get("pilar_1") or {}
         if p1_cfg.get("verbatim_mode") in ["strict", "tolerant"]:
             verbatim_mode = p1_cfg["verbatim_mode"]
+        if p1_cfg.get("disjointness_scope") in ["global", "block"]:
+            disjointness_scope = p1_cfg["disjointness_scope"]
 
     verbatim_failures = []
     typo_corrections = []
@@ -810,8 +830,8 @@ def audit_model_failures(
     rule_failures = []
 
     for idx, r in enumerate(results):
-        parsed = r.get("parsed_json") or {}
         row_ctx = r.get("row_context") or {}
+        parsed = apply_computed_specs_to_parsed(row_ctx, r.get("parsed_json") or {}, _audit_computed_specs)
         source_text = resolve_source_text(row_ctx, exp.eval_spec, exp.input_columns)
         resolved_id_col, resolved_sample_id = _resolve_sample_id(r, idx, exp.id_column)
 
@@ -823,6 +843,7 @@ def audit_model_failures(
         pos_snippets = set()
         neg_snippets = set()
         neu_snippets = set()
+        block_overlaps = []
 
         for item in aspects:
             citas = list(item.get("citas") or item.get("snippets") or [])
@@ -848,18 +869,27 @@ def audit_model_failures(
                 elif cls_res["status"] == "hallucinated":
                     sample_hallucinations.append(snip)
 
+            item_pos = set()
+            item_neg = set()
+            item_neu = set()
             for snip in item.get("markers_positive", []):
                 cs = normalize_for_verbatim(snip)
                 if cs and cs not in ["blank", "none"]:
                     pos_snippets.add(cs)
+                    item_pos.add(cs)
             for snip in item.get("markers_negative", []):
                 cs = normalize_for_verbatim(snip)
                 if cs and cs not in ["blank", "none"]:
                     neg_snippets.add(cs)
+                    item_neg.add(cs)
             for snip in item.get("markers_neutral", []):
                 cs = normalize_for_verbatim(snip)
                 if cs and cs not in ["blank", "none"]:
                     neu_snippets.add(cs)
+                    item_neu.add(cs)
+
+            if disjointness_scope == "block":
+                block_overlaps.extend(find_snippet_overlaps(item_pos, item_neg, item_neu))
 
             pol = str(item.get("polaridad") or item.get("sentiment") or "").lower()
             if pol not in ["positive", "negative", "neutral", "mixed", "blank", ""]:
@@ -890,14 +920,11 @@ def audit_model_failures(
                 "corrected_quotes": sample_typos
             })
 
-        overlap_quotes = []
-        for ps in pos_snippets:
-            for ns in neg_snippets:
-                if ps == ns or (len(ps) > 5 and ps in ns) or (len(ns) > 5 and ns in ps):
-                    overlap_quotes.append({"quote": ps, "types": ["Positivo", "Negativo"]})
-            for neu in neu_snippets:
-                if ps == neu or (len(ps) > 5 and ps in neu) or (len(neu) > 5 and neu in ps):
-                    overlap_quotes.append({"quote": ps, "types": ["Positivo", "Neutro"]})
+        overlap_quotes = (
+            block_overlaps
+            if disjointness_scope == "block"
+            else find_snippet_overlaps(pos_snippets, neg_snippets, neu_snippets)
+        )
 
         if overlap_quotes:
             disjoint_failures.append({
@@ -1030,12 +1057,24 @@ def audit_pairwise_discrepancies(
     from collections import Counter
     confusion_counts: Counter = Counter()
 
+    from backend.app.metrics.engine import apply_computed_specs_to_parsed
+    from backend.app.core.prompt_engine import prompt_engine
+    from backend.app.schemas.prompt import ComputedSpec
+
+    _, _extracted_spec = prompt_engine.extract_evaluation_spec(exp.template or "", exp.task_type)
+    _audit_computed_specs = list(_extracted_spec.computed_specs or [])
+    if exp.eval_spec and isinstance(exp.eval_spec, dict) and exp.eval_spec.get("computed_specs"):
+        _audit_computed_specs = [
+            cs if isinstance(cs, ComputedSpec) else ComputedSpec(**cs)
+            for cs in exp.eval_spec["computed_specs"]
+        ]
+
     for idx in range(min_len):
         ra = results_a[idx]
         rb = results_b[idx]
-        pa = ra.get("parsed_json") or {}
-        pb = rb.get("parsed_json") or {}
         row_ctx = ra.get("row_context") or rb.get("row_context") or {}
+        pa = apply_computed_specs_to_parsed(ra.get("row_context") or row_ctx, ra.get("parsed_json") or {}, _audit_computed_specs)
+        pb = apply_computed_specs_to_parsed(rb.get("row_context") or row_ctx, rb.get("parsed_json") or {}, _audit_computed_specs)
         source_text = resolve_source_text(row_ctx, exp.eval_spec, exp.input_columns)
         context_fields, spec_fields = _build_assigned_fields(row_ctx)
         resolved_id_col, resolved_sample_id = _resolve_sample_id(ra if ra.get("row_context") else rb, idx, exp.id_column)
