@@ -1037,8 +1037,23 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                     })()}
                   </div>
 
-                  {/* Right Column: Actions */}
-                  <div className="flex items-center gap-1.5 self-end lg:self-center shrink-0">
+                  {/* Right Column: Timestamp (top-right) & Actions */}
+                  <div className="flex flex-col items-end justify-between gap-2 self-end lg:self-stretch shrink-0">
+                    {exp.created_at && (
+                      <span className="flex items-center gap-1 text-[11px] text-muted-foreground font-mono whitespace-nowrap">
+                        <Clock className="w-3 h-3 text-muted-foreground" />
+                        <span>
+                          {new Date(exp.created_at).toLocaleString("es-ES", {
+                            day: "2-digit",
+                            month: "2-digit",
+                            year: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                      </span>
+                    )}
+                    <div className="flex items-center gap-1.5 my-auto">
                     {/* Pause Button (icon-only, matching Eye and Trash2) */}
                     {isProcessing && (
                       <Button
@@ -1155,6 +1170,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                     >
                       <Trash2 className="w-3 h-3" />
                     </Button>
+                    </div>
                   </div>
                 </div>
               </div>
