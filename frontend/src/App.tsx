@@ -45,6 +45,13 @@ import { LaunchExperimentView } from "./components/LaunchExperimentView";
 import { LanguageSelector } from "./components/LanguageSelector";
 import { UserProfileModal } from "./components/UserProfileModal";
 import { ValidationMethodologyView } from "./components/ValidationMethodologyView";
+import {
+  AppTutorial,
+  TourLauncherMenuContent,
+  CALIBRAI_TOURS,
+  InteractiveTour,
+  APP_TOUR_STORAGE_KEY,
+} from "./components/AppTutorial";
 import { useTranslation } from "./i18n";
 import { ExperimentDetail } from "./types";
 import {
@@ -79,6 +86,7 @@ import {
   CheckCheck,
   Download,
   Upload,
+  HelpCircle,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -163,6 +171,95 @@ export function App() {
   const [showProfileModal, setShowProfileModal] = useState<boolean>(false);
   const [openDatasetsSignal, setOpenDatasetsSignal] = useState<number>(0);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+
+  // Interactive App Tutorial state
+  const [activeTour, setActiveTour] = useState<InteractiveTour | null>(null);
+  const [completedTourIds, setCompletedTourIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(APP_TOUR_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const hasAutoLaunchedTour = useRef(false);
+
+  useEffect(() => {
+    if (hasAutoLaunchedTour.current) return;
+    if (!currentUser || checkingAuth || currentMode !== "dashboard") return;
+    try {
+      if (!localStorage.getItem(APP_TOUR_STORAGE_KEY)) {
+        hasAutoLaunchedTour.current = true;
+        const timer = setTimeout(() => {
+          setActiveTour(CALIBRAI_TOURS[0]);
+        }, 450);
+        return () => clearTimeout(timer);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [currentUser, checkingAuth, currentMode]);
+
+  const currentTourRoute =
+    currentMode === "dashboard"
+      ? "#dashboard"
+      : currentMode === "wizard"
+      ? `#wizard/step-${wizardStep}`
+      : `#results/${resultsTab}`;
+
+  const handleNavigateTourRoute = (route: string) => {
+    if (route === "#dashboard") {
+      setCurrentMode("dashboard");
+    } else if (route.startsWith("#wizard/step-")) {
+      const stepNum = Number(route.replace("#wizard/step-", "")) as 1 | 2 | 3 | 4;
+      if (stepNum >= 1 && stepNum <= 4) {
+        if (currentMode !== "wizard") {
+          startNewExperiment();
+        }
+        if (stepNum >= 2 && !selectedDataset && datasets.length > 0) {
+          const demoDs = datasets[0];
+          setSelectedDataset(demoDs);
+          setSampleSize(demoDs.total_rows);
+          const detectedId =
+            demoDs.detected_id_column ||
+            demoDs.columns.find((c) => c.is_id_candidate)?.name ||
+            demoDs.columns.find((c) => c.is_unique)?.name ||
+            "";
+          setIdColumn(detectedId);
+          if (inputColumns.length === 0) {
+            const firstInput =
+              demoDs.columns.find((c) => c.name !== detectedId)?.name ||
+              demoDs.columns[0]?.name;
+            if (firstInput) {
+              setInputColumns([firstInput]);
+            }
+          }
+        }
+        setWizardStep(stepNum);
+      }
+    } else if (route.startsWith("#results/")) {
+      const tab = route.replace("#results/", "") as "leaderboard" | "matrix" | "methodology";
+      setCurrentMode("results");
+      if (tab === "leaderboard" || tab === "matrix" || tab === "methodology") {
+        setResultsTab(tab);
+      }
+    }
+  };
+
+  const handleCloseTour = (tourId: string, _reason: "completed" | "dismissed") => {
+    setActiveTour(null);
+    setCompletedTourIds((prev) => {
+      const next = prev.includes(tourId) ? prev : [...prev, tourId];
+      try {
+        localStorage.setItem(APP_TOUR_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
   const [currentExperimentId, setCurrentExperimentId] = useState<string | null>(null);
   const [currentExperimentDetail, setCurrentExperimentDetail] = useState<ExperimentDetail | null>(null);
   const [isRecalculating, setIsRecalculating] = useState<boolean>(false);
@@ -1116,6 +1213,35 @@ export function App() {
               );
             })()}
 
+            {/* Interactive Tutorial Menu */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="h-8 w-8 rounded-sm border-border bg-card text-foreground hover:bg-muted transition-colors"
+                  title="Tutorial interactivo y guías"
+                  aria-label="Tutorial interactivo y guías"
+                >
+                  <HelpCircle className="w-3.5 h-3.5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-80 p-1 bg-card border-border">
+                <TourLauncherMenuContent
+                  completedTourIds={completedTourIds}
+                  hasActiveExperimentResults={Boolean(currentExperimentId) || Object.keys(summaries).length > 0}
+                  onSelectTour={(tour) => {
+                    if (tour.id === "dashboard-overview") {
+                      setCurrentMode("dashboard");
+                    } else if (tour.id === "results-audit") {
+                      setCurrentMode("results");
+                    }
+                    setActiveTour(tour);
+                  }}
+                />
+              </DropdownMenuContent>
+            </DropdownMenu>
+
             {/* Language Selector (only short code: ES, UK, US) */}
             <LanguageSelector variant="outline" showLabel={false} />
 
@@ -1306,7 +1432,10 @@ export function App() {
 
                 <div className="h-4 w-px bg-border mx-1 hidden sm:block" />
 
-                <div className="flex items-center bg-muted/40 p-0.5 rounded-md border border-border">
+                <div
+                  data-tour="tour-results-tabs"
+                  className="flex items-center bg-muted/40 p-0.5 rounded-md border border-border"
+                >
                   <button
                     type="button"
                     onClick={() => setResultsTab("leaderboard")}
@@ -1368,6 +1497,7 @@ export function App() {
 
               {currentExperimentId && !(currentExperimentDetail?.is_shared && currentExperimentDetail?.share_mode === "view") && (
                 <Button
+                  data-tour="tour-recalculate-btn"
                   variant="outline"
                   size="sm"
                   onClick={handleRecalculateMetrics}
@@ -1406,8 +1536,9 @@ export function App() {
             {/* Step 1: Dataset & Columns */}
             {wizardStep === 1 && (
               <div className="space-y-4">
-                <DatasetViewer
-                  datasets={datasets}
+                <div data-tour="tour-step1-dataset">
+                  <DatasetViewer
+                    datasets={datasets}
                   selectedDataset={selectedDataset}
                   onSelectDataset={(ds) => {
                     setSelectedDataset(ds);
@@ -1441,7 +1572,8 @@ export function App() {
                   groundTruthName={groundTruthName}
                   setGroundTruthName={setGroundTruthName}
                   onGroundTruthSchemaDetected={setGroundTruthSchema}
-                />
+                  />
+                </div>
 
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
                   <Button
@@ -1482,6 +1614,7 @@ export function App() {
                     )}
                     <Button
                       id="btn-continue-prompt"
+                      data-tour="tour-step1-continue"
                       disabled={!isStep1Valid}
                       onClick={() => setWizardStep(2)}
                       className={`gap-2 h-10 px-5 text-xs font-bold rounded-sm transition-colors ${
@@ -1501,29 +1634,38 @@ export function App() {
             {/* Step 2: Prompt Editor & Evaluation Spec */}
             {wizardStep === 2 && (
               <div className="space-y-4">
-                {selectedDataset && (
-                  <PromptEditor
-                    key={`prompt-${wizardLoadKey}`}
-                    dataset={selectedDataset}
-                    inputColumns={inputColumns}
-                    contextColumns={contextColumns}
-                    specColumns={specColumns}
-                    template={template}
-                    setTemplate={setTemplate}
-                    systemPrompt={systemPrompt}
-                    setSystemPrompt={setSystemPrompt}
-                    taskType={taskType}
-                    setTaskType={setTaskType}
-                    groundTruthDatasetId={groundTruthDatasetId}
-                    groundTruthDatasetIds={groundTruthDatasetIds}
-                    groundTruthSchema={groundTruthSchema}
-                    idColumn={idColumn}
-                    initialEvalSpec={initialLaunchConfig?.evalSpec}
-                    onEvalSpecChange={setPromptEvalSpecPatch}
-                    onValidationStateChange={(isValid, isValidating) =>
-                      setIsPromptLinterValid(isValid && !isValidating)
-                    }
-                  />
+                {selectedDataset ? (
+                  <div data-tour="tour-step2-editor">
+                    <PromptEditor
+                      key={`prompt-${wizardLoadKey}`}
+                      dataset={selectedDataset}
+                      inputColumns={inputColumns}
+                      contextColumns={contextColumns}
+                      specColumns={specColumns}
+                      template={template}
+                      setTemplate={setTemplate}
+                      systemPrompt={systemPrompt}
+                      setSystemPrompt={setSystemPrompt}
+                      taskType={taskType}
+                      setTaskType={setTaskType}
+                      groundTruthDatasetId={groundTruthDatasetId}
+                      groundTruthDatasetIds={groundTruthDatasetIds}
+                      groundTruthSchema={groundTruthSchema}
+                      idColumn={idColumn}
+                      initialEvalSpec={initialLaunchConfig?.evalSpec}
+                      onEvalSpecChange={setPromptEvalSpecPatch}
+                      onValidationStateChange={(isValid, isValidating) =>
+                        setIsPromptLinterValid(isValid && !isValidating)
+                      }
+                    />
+                  </div>
+                ) : (
+                  <Card
+                    data-tour="tour-step2-editor"
+                    className="p-6 border-dashed border-border bg-card text-center text-sm text-muted-foreground"
+                  >
+                    Selecciona un dataset en el Paso 1 para configurar aquí el prompt, el formato JSON y las especificaciones de evaluación.
+                  </Card>
                 )}
 
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
@@ -1586,30 +1728,39 @@ export function App() {
             {/* Step 3: Models & Sample Size & Hardware sizing */}
             {wizardStep === 3 && (
               <div className="space-y-4">
-                {selectedDataset && (
-                  <ModelSelector
-                    availableModels={availableModels}
-                    setAvailableModels={setAvailableModels}
-                    selectedModelIds={selectedModelIds}
-                    setSelectedModelIds={setSelectedModelIds}
-                    modelTemperatures={modelTemperatures}
-                    setModelTemperatures={setModelTemperatures}
-                    sampleSize={sampleSize}
-                    setSampleSize={setSampleSize}
-                    maxSamples={selectedDataset.total_rows}
-                    batchSize={batchSize}
-                    setBatchSize={setBatchSize}
-                    apiKeys={apiKeys}
-                    setApiKeys={setApiKeys}
-                    onStartBenchmark={handleStartBenchmark}
-                    isRunning={isRunning}
-                    selectedDataset={selectedDataset}
-                    inputTextColumns={inputColumns}
-                    contextColumns={contextColumns}
-                    template={template}
-                    systemPrompt={systemPrompt}
-                    taskType={taskType}
-                  />
+                {selectedDataset ? (
+                  <div data-tour="tour-step3-models">
+                    <ModelSelector
+                      availableModels={availableModels}
+                      setAvailableModels={setAvailableModels}
+                      selectedModelIds={selectedModelIds}
+                      setSelectedModelIds={setSelectedModelIds}
+                      modelTemperatures={modelTemperatures}
+                      setModelTemperatures={setModelTemperatures}
+                      sampleSize={sampleSize}
+                      setSampleSize={setSampleSize}
+                      maxSamples={selectedDataset.total_rows}
+                      batchSize={batchSize}
+                      setBatchSize={setBatchSize}
+                      apiKeys={apiKeys}
+                      setApiKeys={setApiKeys}
+                      onStartBenchmark={handleStartBenchmark}
+                      isRunning={isRunning}
+                      selectedDataset={selectedDataset}
+                      inputTextColumns={inputColumns}
+                      contextColumns={contextColumns}
+                      template={template}
+                      systemPrompt={systemPrompt}
+                      taskType={taskType}
+                    />
+                  </div>
+                ) : (
+                  <Card
+                    data-tour="tour-step3-models"
+                    className="p-6 border-dashed border-border bg-card text-center text-sm text-muted-foreground"
+                  >
+                    Selecciona un dataset en el Paso 1 para elegir los modelos LLM y ajustar la temperatura y el tamaño de muestra.
+                  </Card>
                 )}
 
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
@@ -1669,30 +1820,32 @@ export function App() {
 
             {/* Step 4: Launch Experiment & Execution Strategy */}
             {wizardStep === 4 && (
-              <LaunchExperimentView
-                key={`launch-${wizardLoadKey}`}
-                dataset={selectedDataset}
-                inputColumns={inputColumns}
-                contextColumns={contextColumns}
-                specColumns={specColumns}
-                idColumn={idColumn}
-                selectedModelIds={selectedModelIds}
-                modelTemperatures={modelTemperatures}
-                availableModels={availableModels}
-                template={template}
-                systemPrompt={systemPrompt}
-                taskType={taskType}
-                sampleSize={sampleSize}
-                setSampleSize={setSampleSize}
-                availableDatasets={datasets}
-                groundTruthDatasetId={groundTruthDatasetId}
-                groundTruthDatasetIds={groundTruthDatasetIds}
-                groundTruthName={groundTruthName}
-                initialConfig={initialLaunchConfig}
-                onLaunchSuccess={() => setCurrentMode("dashboard")}
-                onBackToModels={() => setWizardStep(3)}
-                onBackToPrompt={() => setWizardStep(3)}
-              />
+              <div data-tour="tour-step4-launch">
+                <LaunchExperimentView
+                  key={`launch-${wizardLoadKey}`}
+                  dataset={selectedDataset}
+                  inputColumns={inputColumns}
+                  contextColumns={contextColumns}
+                  specColumns={specColumns}
+                  idColumn={idColumn}
+                  selectedModelIds={selectedModelIds}
+                  modelTemperatures={modelTemperatures}
+                  availableModels={availableModels}
+                  template={template}
+                  systemPrompt={systemPrompt}
+                  taskType={taskType}
+                  sampleSize={sampleSize}
+                  setSampleSize={setSampleSize}
+                  availableDatasets={datasets}
+                  groundTruthDatasetId={groundTruthDatasetId}
+                  groundTruthDatasetIds={groundTruthDatasetIds}
+                  groundTruthName={groundTruthName}
+                  initialConfig={initialLaunchConfig}
+                  onLaunchSuccess={() => setCurrentMode("dashboard")}
+                  onBackToModels={() => setWizardStep(3)}
+                  onBackToPrompt={() => setWizardStep(3)}
+                />
+              </div>
             )}
           </>
         )}
@@ -2234,6 +2387,13 @@ export function App() {
           })()}
         </DialogContent>
       </Dialog>
+
+      <AppTutorial
+        activeTour={activeTour}
+        currentRoute={currentTourRoute}
+        onNavigateRoute={handleNavigateTourRoute}
+        onCloseTour={handleCloseTour}
+      />
 
     </div>
   );

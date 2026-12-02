@@ -405,6 +405,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
             >
               <Button
                 type="button"
+                data-tour="tour-new-experiment"
                 onClick={() => setShowCreateMenu((prev) => !prev)}
                 aria-expanded={showCreateMenu}
                 className="h-9 w-full justify-start px-3.5 text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 gap-1.5 rounded-sm cursor-pointer transition-colors"
@@ -452,6 +453,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
               <Button
                 type="button"
                 variant="outline"
+                data-tour="tour-new-template"
                 onClick={onNewTemplate}
                 className="h-9 w-full justify-start px-3.5 text-xs font-semibold border-border bg-card hover:bg-muted text-foreground gap-1.5 rounded-sm cursor-pointer transition-colors"
               >
@@ -463,6 +465,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
             <Button
               type="button"
               variant="outline"
+              data-tour="tour-datasets"
               onClick={() => setShowDatasetsModal(true)}
               className="h-9 w-full justify-start px-3.5 text-xs font-semibold border-border bg-card hover:bg-muted text-foreground gap-1.5 rounded-sm cursor-pointer transition-colors"
             >
@@ -473,6 +476,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
             <Button
               type="button"
               variant="outline"
+              data-tour="tour-connections"
               onClick={() => setShowConnectionsModal(true)}
               className="h-9 w-full justify-start px-3.5 text-xs font-semibold border-border bg-card hover:bg-muted text-foreground gap-1.5 rounded-sm cursor-pointer transition-colors"
             >
@@ -483,7 +487,10 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
         </div>
 
         {/* 4 Booktabs Top-Ruled Monograph Figures */}
-        <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-5 items-start">
+        <div
+          data-tour="tour-kpis"
+          className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-5 items-start"
+        >
           <div className="border-t-2 border-foreground pt-3 space-y-1">
             <span className="font-serif text-xs font-semibold text-muted-foreground block">
               I. {t("dashboard.kpiTotal")}
@@ -548,7 +555,10 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
         </div>
       )}
 
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+      <div
+        data-tour="tour-catalog"
+        className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
+      >
         {(() => {
           const nonDraftCount = experiments.filter((e) => e.status !== "draft").length;
           const isExpFilterActive = ["experiments_all", "completed", "running", "queued", "paused"].includes(statusFilter);

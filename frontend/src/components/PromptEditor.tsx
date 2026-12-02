@@ -702,6 +702,7 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
 
   // Spec Builder Form State
   const [isAddingSpec, setIsAddingSpec] = useState<boolean>(false);
+  const [isTourSpecModal, setIsTourSpecModal] = useState<boolean>(false);
   const [specValidationAlert, setSpecValidationAlert] = useState<{ title: string; message: string } | null>(null);
   const [editingSpecIndex, setEditingSpecIndex] = useState<number | null>(null);
   const [newSpecName, setNewSpecName] = useState<string>("");
@@ -1425,8 +1426,38 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
     setSwitchExprTree({ kind: "empty", label: "hueco" });
     setSwitchCases([{ id: mkSpecId(), matchValue: "", resultValue: "" }]);
     setActiveRuleTarget(null);
+    setIsTourSpecModal(false);
     setIsAddingSpec(false);
   };
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ open: boolean }>).detail;
+      if (detail?.open) {
+        resetNewSpecForm();
+        setIsTourSpecModal(true);
+        setNewSpecName("media_final");
+        setFormulaTree({
+          kind: "call",
+          fn: "promedio",
+          args: [
+            { kind: "var", path: "nota_a" },
+            { kind: "var", path: "nota_b" },
+          ],
+        });
+        setIsAddingSpec(true);
+      } else {
+        setIsTourSpecModal((wasTour) => {
+          if (wasTour) {
+            resetNewSpecForm();
+          }
+          return false;
+        });
+      }
+    };
+    window.addEventListener("calibrai:tour-spec-modal", handler);
+    return () => window.removeEventListener("calibrai:tour-spec-modal", handler);
+  }, []);
 
   useEffect(() => {
     if (!isAddingSpec) return;
@@ -4441,7 +4472,10 @@ const calibraiJsonEditorTheme = EditorView.theme({
                 </CardHeader>
                 <CardContent className="p-3 space-y-3 relative">
                   {/* (i) Prompt del Sistema */}
-                  <div className="rounded-sm border border-border/80 bg-background/50 overflow-hidden">
+                  <div
+                    data-tour="tour-prompt-system"
+                    className="rounded-sm border border-border/80 bg-background/50 overflow-hidden"
+                  >
                     <button
                       type="button"
                       onClick={() => setOpenSystemSection((prev) => !prev)}
@@ -4479,6 +4513,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
 
                   {/* (ii) Prompt de Instrucciones */}
                   <div
+                    data-tour="tour-prompt-instructions"
                     className={`rounded-sm border bg-background/50 overflow-hidden ${
                       instructionsHasError ? "border-destructive ring-1 ring-destructive/30" : "border-border/80"
                     }`}
@@ -4546,6 +4581,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
 
                   {/* (iii) Prompt de Ejemplos (Opcional) */}
                   <div
+                    data-tour="tour-prompt-examples"
                     className={`rounded-sm border bg-background/50 overflow-hidden ${
                       examplesHasError ? "border-destructive ring-1 ring-destructive/30" : "border-border/80"
                     }`}
@@ -4615,7 +4651,10 @@ const calibraiJsonEditorTheme = EditorView.theme({
                   </div>
 
                   {/* Switch: Direct JSON Output Mode (placed right before (iv) Prompt de Salida) */}
-                  <div className="px-3 py-2 rounded-sm border border-border/80 bg-muted/20 flex items-center justify-between gap-3 flex-wrap">
+                  <div
+                    data-tour="tour-prompt-json-switch"
+                    className="px-3 py-2 rounded-sm border border-border/80 bg-muted/20 flex items-center justify-between gap-3 flex-wrap"
+                  >
                     <div className="space-y-0.5">
                       <Label
                         htmlFor="switch-json-output"
@@ -4639,6 +4678,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                   {/* (iv) Prompt de Salida (hidden when direct JSON output Switch is ON) */}
                   {!useJsonOutput && (
                   <div
+                    data-tour="tour-prompt-output"
                     className={`rounded-sm border bg-background/50 overflow-hidden ${
                       outputPromptHasError ? "border-destructive ring-1 ring-destructive/30" : "border-border/80"
                     }`}
@@ -4928,7 +4968,10 @@ const calibraiJsonEditorTheme = EditorView.theme({
               {/* ----------------------------------------------------------------- */}
               {/* PARTE 2: ESTRUCTURA DE SALIDA (Output JSON Schema Backend) */}
               {/* ----------------------------------------------------------------- */}
-              <Card className="border border-border/80 bg-card/60 shadow-none overflow-hidden">
+              <Card
+                data-tour="tour-prompt-schema"
+                className="border border-border/80 bg-card/60 shadow-none overflow-hidden"
+              >
                 <CardHeader className="py-2.5 px-3.5 border-b border-border/60 bg-muted/20 flex flex-row items-center justify-between">
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2">
@@ -5156,6 +5199,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                   <Button
                     type="button"
                     variant="outline"
+                    data-tour="tour-prompt-add-spec"
                     onClick={() => {
                       resetNewSpecForm();
                       setIsAddingSpec(true);
@@ -5167,7 +5211,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                   </Button>
 
                   {/* List of Configured Evaluation Specs */}
-                  <div className="space-y-2 pt-1">
+                  <div data-tour="tour-prompt-specs-list" className="space-y-2 pt-1">
                     <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
                       {t("prompt.configuredSpecsTitle", { count: computedSpecs.length })}
                     </Label>
@@ -6700,8 +6744,13 @@ const calibraiJsonEditorTheme = EditorView.theme({
       </Dialog>
 
       {/* Visual No-Code Evaluation Spec Builder Modal */}
-      <Dialog open={isAddingSpec} onOpenChange={(open) => !open && resetNewSpecForm()}>
+      <Dialog
+        open={isAddingSpec}
+        modal={!isTourSpecModal}
+        onOpenChange={(open) => !open && resetNewSpecForm()}
+      >
         <DialogContent
+          data-tour="tour-spec-modal-content"
           onOpenAutoFocus={(e) => e.preventDefault()}
           className="sm:max-w-3xl max-h-[85vh] flex flex-col bg-card border-border rounded-sm shadow-none"
         >
