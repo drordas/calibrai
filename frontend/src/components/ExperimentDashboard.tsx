@@ -859,29 +859,37 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                             const isCurrentRunning = isProcessing && (exp.current_model_index ?? 0) === mIdx;
                             const isCurrentPaused = isPaused && (exp.current_model_index ?? 0) === mIdx;
                             const isFailedModel = exp.status === "failed" && (exp.current_model_index ?? 0) === mIdx;
+                            const modelSummary = exp.summaries?.[m];
+                            const expectedTotal = exp.total_samples || exp.sample_size || 0;
+                            const summarySamples = modelSummary?.total_samples ?? 0;
+                            const hasSummaryData = Boolean(modelSummary && summarySamples > 0);
                             const isModelDone =
                               exp.status === "completed" ||
                               ((isProcessing || isPaused || exp.status === "failed") && (exp.current_model_index ?? 0) > mIdx) ||
-                              isFailedModel;
-                            const modelSummary = exp.summaries?.[m];
+                              isFailedModel ||
+                              (hasSummaryData && summarySamples >= expectedTotal);
+                            const okRate = modelSummary
+                              ? Math.min(modelSummary.success_rate ?? 100, modelSummary.json_validity_rate ?? 100)
+                              : 0;
                             const hasModelErrors =
                               isFailedModel ||
-                              Boolean(
-                                isModelDone &&
-                                  modelSummary &&
-                                  ((modelSummary.success_rate ?? 100) < 100 || (modelSummary.json_validity_rate ?? 100) < 100)
-                              );
+                              Boolean(isModelDone && modelSummary && okRate < 100);
+                            const isTotalFailure =
+                              (isFailedModel && !hasSummaryData) ||
+                              (isModelDone && hasModelErrors && (!hasSummaryData || okRate <= 0));
+                            const isPartialFailure =
+                              isModelDone && hasModelErrors && hasSummaryData && okRate > 0 && okRate < 100;
 
                             let badgeClass = "bg-muted border border-border text-muted-foreground";
                             if (isCurrentRunning) {
                               badgeClass =
                                 "bg-blue-500/15 border-blue-500/50 text-blue-700 dark:text-blue-400 font-bold ring-1 ring-blue-500/30 animate-pulse";
-                            } else if (isCurrentPaused) {
-                              badgeClass =
-                                "bg-amber-500/15 border-amber-500/50 text-amber-700 dark:text-amber-300 font-bold";
-                            } else if (isModelDone && hasModelErrors) {
+                            } else if (isTotalFailure) {
                               badgeClass =
                                 "bg-destructive/15 border-destructive/50 text-destructive font-semibold";
+                            } else if (isPartialFailure || isCurrentPaused) {
+                              badgeClass =
+                                "bg-amber-500/15 border-amber-500/50 text-amber-700 dark:text-amber-300 font-semibold";
                             } else if (isModelDone && !hasModelErrors) {
                               badgeClass =
                                 "bg-emerald-500/15 border-emerald-600/40 text-emerald-700 dark:text-emerald-300 font-semibold";
