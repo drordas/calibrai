@@ -74,6 +74,9 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
   contextColumns = [],
 }) => {
   const { t, language } = useTranslation();
+  const [mirrorSpecKey, setMirrorSpecKey] = React.useState<string | null>(null);
+  const [mirrorLeftModelId, setMirrorLeftModelId] = React.useState<string>("");
+  const [mirrorRightModelId, setMirrorRightModelId] = React.useState<string>("");
   const rawModelList = Object.values(summaries);
   const isHumanSummary = (m: ModelBenchmarkSummary) =>
     Boolean(m.is_human_baseline || m.model_id === "human_expert" || m.model_id.startsWith("human_expert"));
@@ -230,10 +233,6 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
         return "Métrica agregada sobre las N muestras evaluadas del experimento";
     }
   };
-
-  const [mirrorSpecKey, setMirrorSpecKey] = React.useState<string | null>(null);
-  const [mirrorLeftModelId, setMirrorLeftModelId] = React.useState<string>("");
-  const [mirrorRightModelId, setMirrorRightModelId] = React.useState<string>("");
 
   return (
     <div className="space-y-6">

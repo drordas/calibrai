@@ -79,7 +79,6 @@ import {
   ArrowLeft,
   Activity,
   User as UserIcon,
-  Bookmark,
   LogOut,
   Save,
   Orbit,
