@@ -555,17 +555,161 @@ async def resume_experiment(
     db.refresh(exp)
     return exp
 
+class RetryFailedRequest(BaseModel):
+    model_ids: Optional[List[str]] = None
+
+class OmitModelRequest(BaseModel):
+    model_id: str
+    omit: bool = True
+
+def _recompute_exp_aggregates(exp: Experiment, db: Session):
+    """Deduplicates raw_results by sample_index and recomputes summaries, pairwise_matrix, and best_performers excluding omitted models."""
+    from backend.app.metrics.engine import metrics_engine
+    from backend.app.schemas.prompt import EvaluationSpec
+    from sqlalchemy.orm.attributes import flag_modified
+
+    raw_results = dict(exp.raw_results or {})
+    total_cap = exp.total_samples or exp.sample_size or 0
+    for r_id, res_list in list(raw_results.items()):
+        dedup: dict = {}
+        for idx, r in enumerate(res_list or []):
+            s_i = int(r.get("sample_index", idx))
+            if total_cap <= 0 or 0 <= s_i < total_cap:
+                dedup[s_i] = r
+        raw_results[r_id] = [dedup[k] for k in sorted(dedup.keys())]
+
+    eval_spec_dict = exp.eval_spec or {}
+    omitted_set = set(eval_spec_dict.get("omitted_models") or [])
+    eval_spec = EvaluationSpec(**eval_spec_dict) if eval_spec_dict else EvaluationSpec()
+
+    new_summaries = {}
+    for rater_id, res_list in raw_results.items():
+        summary = metrics_engine.compute_model_metrics(
+            model_id=rater_id,
+            results=res_list,
+            eval_spec=eval_spec
+        )
+        s_dict = summary.model_dump()
+        if rater_id.startswith("human_expert") or rater_id == "human_expert":
+            s_dict["is_human_baseline"] = True
+            if exp.summaries and rater_id in exp.summaries and "model_name" in exp.summaries[rater_id]:
+                s_dict["model_name"] = exp.summaries[rater_id]["model_name"]
+        new_summaries[rater_id] = s_dict
+
+    active_raters = [r for r in raw_results.keys() if r not in omitted_set]
+    human_rater_ids = [r for r in active_raters if r.startswith("human_expert") or r == "human_expert"]
+    pairwise_list = []
+
+    for i in range(len(active_raters)):
+        for j in range(i + 1, len(active_raters)):
+            ma = active_raters[i]
+            mb = active_raters[j]
+            pair_comp = metrics_engine.compute_pairwise_comparison(
+                model_a=ma,
+                results_a=raw_results.get(ma, []),
+                model_b=mb,
+                results_b=raw_results.get(mb, []),
+                eval_spec=eval_spec
+            )
+            if (ma in human_rater_ids) or (mb in human_rater_ids):
+                pair_comp.is_vs_human = True
+            pairwise_list.append(pair_comp)
+
+    human_human_pairs = [
+        p for p in pairwise_list
+        if p.model_a in human_rater_ids and p.model_b in human_rater_ids
+    ]
+    if human_human_pairs and human_human_pairs[0].cohens_kappa > 0:
+        h_kappa = human_human_pairs[0].cohens_kappa
+        for p in pairwise_list:
+            if p.is_vs_human:
+                p.human_baseline_ratio = round(p.cohens_kappa / h_kappa, 4)
+
+    active_summaries = {k: v for k, v in new_summaries.items() if k not in omitted_set}
+    best = experiment_queue._calculate_best_performers(active_summaries)
+
+    exp.raw_results = raw_results
+    exp.summaries = new_summaries
+    exp.pairwise_matrix = [p.model_dump() for p in pairwise_list]
+    exp.best_performers = best
+    if pairwise_list:
+        exp.task_type = pairwise_list[0].task_type
+    flag_modified(exp, "raw_results")
+    flag_modified(exp, "summaries")
+    db.commit()
+    db.refresh(exp)
+    return exp
+
 @router.post("/{experiment_id}/retry-failed", response_model=ExperimentResponse)
 async def retry_failed_experiment_samples(
     experiment_id: str,
+    req_body: Optional[RetryFailedRequest] = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     exp, _ = _get_accessible_experiment(experiment_id, current_user, db, require_edit=True)
 
-    await experiment_queue.retry_failed_samples(experiment_id)
+    await experiment_queue.retry_failed_samples(
+        experiment_id,
+        target_model_ids=req_body.model_ids if req_body else None,
+    )
     db.refresh(exp)
     return exp
+
+@router.post("/{experiment_id}/models/omit", response_model=ExperimentResponse)
+async def toggle_omit_experiment_model(
+    experiment_id: str,
+    req_body: OmitModelRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    exp, _ = _get_accessible_experiment(experiment_id, current_user, db, require_edit=True)
+    if exp.status == "running":
+        raise HTTPException(status_code=400, detail="Pausa el experimento antes de omitir o incluir modelos.")
+
+    from sqlalchemy.orm.attributes import flag_modified
+    eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+    omitted = list(eval_spec_dict.get("omitted_models") or [])
+    if req_body.omit:
+        if req_body.model_id not in omitted:
+            omitted.append(req_body.model_id)
+    else:
+        omitted = [m for m in omitted if m != req_body.model_id]
+    eval_spec_dict["omitted_models"] = omitted
+    exp.eval_spec = eval_spec_dict
+    flag_modified(exp, "eval_spec")
+    return _recompute_exp_aggregates(exp, db)
+
+@router.delete("/{experiment_id}/models/{model_id:path}", response_model=ExperimentResponse)
+async def remove_experiment_model(
+    experiment_id: str,
+    model_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    exp, _ = _get_accessible_experiment(experiment_id, current_user, db, require_edit=True)
+    if exp.status == "running":
+        raise HTTPException(status_code=400, detail="Pausa el experimento antes de eliminar un modelo.")
+
+    from sqlalchemy.orm.attributes import flag_modified
+    exp.model_ids = [m for m in (exp.model_ids or []) if m != model_id]
+    raw_results = dict(exp.raw_results or {})
+    raw_results.pop(model_id, None)
+    exp.raw_results = raw_results
+    summaries = dict(exp.summaries or {})
+    summaries.pop(model_id, None)
+    exp.summaries = summaries
+
+    eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+    omitted = [m for m in (eval_spec_dict.get("omitted_models") or []) if m != model_id]
+    eval_spec_dict["omitted_models"] = omitted
+    exp.eval_spec = eval_spec_dict
+
+    flag_modified(exp, "model_ids")
+    flag_modified(exp, "raw_results")
+    flag_modified(exp, "summaries")
+    flag_modified(exp, "eval_spec")
+    return _recompute_exp_aggregates(exp, db)
 
 @router.post("/{experiment_id}/cancel", response_model=ExperimentResponse)
 async def cancel_experiment(
@@ -642,8 +786,6 @@ async def recalculate_experiment_metrics(
 ):
     exp, _ = _get_accessible_experiment(experiment_id, current_user, db, require_edit=True)
 
-    from backend.app.metrics.engine import metrics_engine
-    from backend.app.schemas.prompt import EvaluationSpec
     from sqlalchemy.orm.attributes import flag_modified
 
     raw_results = exp.raw_results or {}
@@ -655,62 +797,7 @@ async def recalculate_experiment_metrics(
         exp.eval_spec = merged
         flag_modified(exp, "eval_spec")
 
-    eval_spec_dict = exp.eval_spec or {}
-    eval_spec = EvaluationSpec(**eval_spec_dict) if eval_spec_dict else EvaluationSpec()
-
-    new_summaries = {}
-    for rater_id, res_list in raw_results.items():
-        summary = metrics_engine.compute_model_metrics(
-            model_id=rater_id,
-            results=res_list,
-            eval_spec=eval_spec
-        )
-        s_dict = summary.model_dump()
-        if rater_id.startswith("human_expert") or rater_id == "human_expert":
-            s_dict["is_human_baseline"] = True
-            if exp.summaries and rater_id in exp.summaries and "model_name" in exp.summaries[rater_id]:
-                s_dict["model_name"] = exp.summaries[rater_id]["model_name"]
-        new_summaries[rater_id] = s_dict
-
-    all_raters = list(raw_results.keys())
-    pairwise_list = []
-    human_rater_ids = [r for r in all_raters if r.startswith("human_expert") or r == "human_expert"]
-
-    for i in range(len(all_raters)):
-        for j in range(i + 1, len(all_raters)):
-            ma = all_raters[i]
-            mb = all_raters[j]
-            pair_comp = metrics_engine.compute_pairwise_comparison(
-                model_a=ma,
-                results_a=raw_results.get(ma, []),
-                model_b=mb,
-                results_b=raw_results.get(mb, []),
-                eval_spec=eval_spec
-            )
-            if (ma in human_rater_ids) or (mb in human_rater_ids):
-                pair_comp.is_vs_human = True
-            pairwise_list.append(pair_comp)
-
-    human_human_pairs = [
-        p for p in pairwise_list
-        if p.model_a in human_rater_ids and p.model_b in human_rater_ids
-    ]
-    if human_human_pairs and human_human_pairs[0].cohens_kappa > 0:
-        h_kappa = human_human_pairs[0].cohens_kappa
-        for p in pairwise_list:
-            if p.is_vs_human:
-                p.human_baseline_ratio = round(p.cohens_kappa / h_kappa, 4)
-
-    best = experiment_queue._calculate_best_performers(new_summaries)
-
-    exp.summaries = new_summaries
-    exp.pairwise_matrix = [p.model_dump() for p in pairwise_list]
-    exp.best_performers = best
-    if pairwise_list:
-        exp.task_type = pairwise_list[0].task_type
-    db.commit()
-    db.refresh(exp)
-    return exp
+    return _recompute_exp_aggregates(exp, db)
 
 @router.get("/{experiment_id}/stream")
 async def stream_experiment_progress(

@@ -13,6 +13,8 @@ import {
   pauseExperiment,
   resumeExperiment,
   retryFailedExperiment,
+  toggleOmitExperimentModel,
+  deleteExperimentModel,
   deleteExperiment,
   subscribeToExperimentStream,
   fetchDatasetShares,
@@ -38,6 +40,7 @@ import {
   AlertCircle,
   Sparkles,
   Eye,
+  EyeOff,
   Activity,
   ChevronRight,
   Filter,
@@ -129,6 +132,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
   const [showDatasetsModal, setShowDatasetsModal] = useState<boolean>(false);
   const [showConnectionsModal, setShowConnectionsModal] = useState<boolean>(false);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
+  const [selectedRetryModels, setSelectedRetryModels] = useState<Record<string, string[]>>({});
   const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [dashboardFeedback, setDashboardFeedback] = useState<string | null>(null);
 
@@ -197,13 +201,58 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
     }
   };
 
-  // Handle Retry Failed Samples
-  const handleRetryFailed = async (id: string, e: React.MouseEvent) => {
+  // Handle Retry Failed Samples (supports selective modelIds)
+  const handleRetryFailed = async (id: string, modelIds: string[] | undefined, e: React.MouseEvent) => {
     e.stopPropagation();
     setActionLoadingId(id);
     setDashboardError(null);
     try {
-      await retryFailedExperiment(id);
+      await retryFailedExperiment(id, modelIds);
+      await loadExperimentsList();
+    } catch (err: any) {
+      setDashboardError(err?.message || t("common.error"));
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleToggleOmitModel = async (
+    expId: string,
+    modelId: string,
+    omit: boolean,
+    e: React.MouseEvent
+  ) => {
+    e.stopPropagation();
+    setActionLoadingId(expId);
+    setDashboardError(null);
+    try {
+      await toggleOmitExperimentModel(expId, modelId, omit);
+      await loadExperimentsList();
+    } catch (err: any) {
+      setDashboardError(err?.message || t("common.error"));
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleDeleteModel = async (
+    expId: string,
+    modelId: string,
+    e: React.MouseEvent
+  ) => {
+    e.stopPropagation();
+    const shortName = modelId.split("/")[1] || modelId;
+    if (
+      !window.confirm(
+        `¿Eliminar el modelo "${shortName}" de este experimento? Sus resultados en este experimento se borrarán.`
+      )
+    ) {
+      return;
+    }
+    setActionLoadingId(expId);
+    setDashboardError(null);
+    try {
+      await deleteExperimentModel(expId, modelId);
       await loadExperimentsList();
     } catch (err: any) {
       setDashboardError(err?.message || t("common.error"));
@@ -855,12 +904,26 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                                   })()
                                 : undefined;
 
+                            const omittedModels: string[] = exp.eval_spec?.omitted_models || [];
+                            const isOmitted = omittedModels.includes(m);
+                            const canManageModels =
+                              (!exp.is_shared || exp.share_mode === "edit") &&
+                              !isProcessing &&
+                              !isQueued &&
+                              !demoExperiments;
+
                             return (
                               <Badge
                                 key={m}
                                 variant="secondary"
-                                title={badgeTitle}
-                                className={`text-[9px] px-1.5 py-0 border transition-all flex items-center gap-1 ${badgeClass}`}
+                                title={
+                                  isOmitted
+                                    ? `${badgeTitle ? badgeTitle + " · " : ""}Omitido de los resultados`
+                                    : badgeTitle
+                                }
+                                className={`text-[9px] px-1.5 py-0 border transition-all flex items-center gap-1 ${badgeClass} ${
+                                  isOmitted ? "opacity-45 line-through" : ""
+                                }`}
                               >
                                 {isCurrentRunning && (
                                   <span className="w-1.5 h-1.5 rounded-full bg-blue-500 inline-block mr-0.5" />
@@ -874,6 +937,28 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                                 )}
                                 {isModelDone && hasModelErrors && (
                                   <span className="text-[8px] text-destructive font-sans font-bold">✕</span>
+                                )}
+                                {canManageModels && (
+                                  <span className="inline-flex items-center gap-0.5 ml-1 pl-1 border-l border-current/20">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => handleToggleOmitModel(exp.id, m, !isOmitted, e)}
+                                      title={isOmitted ? "Incluir modelo en resultados" : "Omitir modelo de los resultados"}
+                                      className="hover:text-foreground cursor-pointer p-0.5"
+                                    >
+                                      {isOmitted ? <Eye className="w-2.5 h-2.5" /> : <EyeOff className="w-2.5 h-2.5" />}
+                                    </button>
+                                    {exp.model_ids.length > 1 && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => handleDeleteModel(exp.id, m, e)}
+                                        title="Eliminar modelo del experimento"
+                                        className="hover:text-destructive cursor-pointer p-0.5"
+                                      >
+                                        <X className="w-2.5 h-2.5" />
+                                      </button>
+                                    )}
+                                  </span>
                                 )}
                               </Badge>
                             );
@@ -915,26 +1000,58 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
 
                       if (erroredModels.length === 0) return null;
 
+                      const erroredIds = erroredModels.map((em) => em.modelId);
+                      const chosenRetryIds =
+                        selectedRetryModels[exp.id] !== undefined
+                          ? selectedRetryModels[exp.id].filter((id) => erroredIds.includes(id))
+                          : erroredIds;
+
+                      const toggleRetryChoice = (mId: string) => {
+                        setSelectedRetryModels((prev) => {
+                          const current =
+                            prev[exp.id] !== undefined
+                              ? prev[exp.id].filter((id) => erroredIds.includes(id))
+                              : erroredIds;
+                          const next = current.includes(mId)
+                            ? current.filter((id) => id !== mId)
+                            : [...current, mId];
+                          return { ...prev, [exp.id]: next };
+                        });
+                      };
+
                       return (
                         <div className="mt-2 p-2.5 rounded-md bg-destructive/10 border border-destructive/30 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                          <div className="space-y-1 min-w-0">
+                          <div className="space-y-1.5 min-w-0">
                             <div className="flex items-center gap-1.5 font-semibold text-destructive">
                               <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                               <span>{t("dashboard.modelErrorsNotice")}</span>
                             </div>
-                            <ul className="space-y-0.5 text-[11px] text-foreground/90 pl-5 list-disc">
-                              {erroredModels.map((em) => (
-                                <li key={em.modelId} className="break-words">
-                                  <span className="font-mono font-semibold">{em.modelId.split("/")[1] || em.modelId}</span>
-                                  {": "}
-                                  <span>
-                                    {em.failedCount}/{em.total} fallidas ({em.okRate.toFixed(0)}% válidas)
-                                  </span>
-                                  {em.firstErr && (
-                                    <span className="text-muted-foreground"> — {em.firstErr}</span>
-                                  )}
-                                </li>
-                              ))}
+                            <ul className="space-y-1 text-[11px] text-foreground/90 pl-1">
+                              {erroredModels.map((em) => {
+                                const checked = chosenRetryIds.includes(em.modelId);
+                                return (
+                                  <li key={em.modelId} className="break-words flex items-start gap-2">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => toggleRetryChoice(em.modelId)}
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="mt-0.5 h-3.5 w-3.5 accent-primary cursor-pointer shrink-0"
+                                      title="Seleccionar modelo para reintentar"
+                                    />
+                                    <div>
+                                      <span className="font-mono font-semibold">{em.modelId.split("/")[1] || em.modelId}</span>
+                                      {": "}
+                                      <span>
+                                        {em.failedCount}/{em.total} fallidas ({em.okRate.toFixed(0)}% válidas)
+                                      </span>
+                                      {em.firstErr && (
+                                        <span className="text-muted-foreground"> — {em.firstErr}</span>
+                                      )}
+                                    </div>
+                                  </li>
+                                );
+                              })}
                             </ul>
                           </div>
                           {(!exp.is_shared || exp.share_mode === "edit") && (
@@ -942,13 +1059,15 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                               type="button"
                               variant="outline"
                               size="sm"
-                              disabled={isActionLoading}
-                              onClick={(e) => handleRetryFailed(exp.id, e)}
+                              disabled={isActionLoading || chosenRetryIds.length === 0}
+                              onClick={(e) => handleRetryFailed(exp.id, chosenRetryIds, e)}
                               title={t("dashboard.retryFailedTitle")}
                               className="h-7 px-2.5 text-xs font-medium border-destructive/40 text-destructive hover:bg-destructive/10 gap-1.5 rounded-md shrink-0 self-start sm:self-center"
                             >
                               <RotateCcw className="w-3 h-3" />
-                              <span>{t("dashboard.retryFailed")}</span>
+                              <span>
+                                {t("dashboard.retryFailed")} ({chosenRetryIds.length})
+                              </span>
                             </Button>
                           )}
                         </div>

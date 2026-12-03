@@ -812,12 +812,51 @@ export async function resumeExperiment(id: string): Promise<ExperimentDetail> {
   return res.json();
 }
 
-export async function retryFailedExperiment(id: string): Promise<ExperimentDetail> {
+export async function retryFailedExperiment(
+  id: string,
+  modelIds?: string[]
+): Promise<ExperimentDetail> {
   const res = await fetch(`${API_BASE}/experiments/${id}/retry-failed`, {
     method: "POST",
-    headers: getAuthHeaders(),
+    headers: {
+      ...getAuthHeaders(),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(modelIds ? { model_ids: modelIds } : {}),
   });
   if (!res.ok) throw new Error("Error retrying failed samples");
+  return res.json();
+}
+
+export async function toggleOmitExperimentModel(
+  id: string,
+  modelId: string,
+  omit: boolean
+): Promise<ExperimentDetail> {
+  const res = await fetch(`${API_BASE}/experiments/${id}/models/omit`, {
+    method: "POST",
+    headers: {
+      ...getAuthHeaders(),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ model_id: modelId, omit }),
+  });
+  if (!res.ok) throw new Error("Error actualizando omisión de modelo");
+  return res.json();
+}
+
+export async function deleteExperimentModel(
+  id: string,
+  modelId: string
+): Promise<ExperimentDetail> {
+  const res = await fetch(
+    `${API_BASE}/experiments/${id}/models/${encodeURIComponent(modelId)}`,
+    {
+      method: "DELETE",
+      headers: getAuthHeaders(),
+    }
+  );
+  if (!res.ok) throw new Error("Error eliminando modelo del experimento");
   return res.json();
 }
 

@@ -851,11 +851,19 @@ export function App() {
   };
 
   const handleInspectExperimentResults = (exp: ExperimentDetail) => {
+    const omittedModels: string[] = exp.eval_spec?.omitted_models || [];
     if (exp.summaries && Object.keys(exp.summaries).length > 0) {
-      setSummaries(exp.summaries);
+      const filteredSummaries = Object.fromEntries(
+        Object.entries(exp.summaries).filter(([mId]) => !omittedModels.includes(mId))
+      );
+      setSummaries(filteredSummaries);
     }
     if (exp.pairwise_matrix && exp.pairwise_matrix.length > 0) {
-      setPairwiseList(exp.pairwise_matrix);
+      setPairwiseList(
+        exp.pairwise_matrix.filter(
+          (p) => !omittedModels.includes(p.model_a) && !omittedModels.includes(p.model_b)
+        )
+      );
     }
     if (exp.best_performers && Object.keys(exp.best_performers).length > 0) {
       setBestPerformers(exp.best_performers);

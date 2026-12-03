@@ -149,7 +149,7 @@ class ExperimentQueueManager:
         """Resumes a paused experiment from its row checkpoint."""
         await self.enqueue_or_start(exp_id)
 
-    async def retry_failed_samples(self, exp_id: str):
+    async def retry_failed_samples(self, exp_id: str, target_model_ids: Optional[List[str]] = None):
         """Re-runs only failed or missing samples for a completed/failed/stalled experiment."""
         old_task = self._active_tasks.get(exp_id)
         if old_task and not old_task.done():
@@ -169,7 +169,7 @@ class ExperimentQueueManager:
             exp.error_message = None
             db.commit()
             await self.broadcast(exp_id, "status_change", {"status": "running"})
-            task = asyncio.create_task(self._retry_failed_loop(exp_id))
+            task = asyncio.create_task(self._retry_failed_loop(exp_id, target_model_ids=target_model_ids))
             self._active_tasks[exp_id] = task
         finally:
             db.close()
@@ -456,8 +456,8 @@ class ExperimentQueueManager:
         }
         await self.broadcast(exp.id, "experiment_completed", completion_payload)
 
-    async def _retry_failed_loop(self, exp_id: str):
-        """Re-runs only failed or missing samples and re-finalizes experiment metrics."""
+    async def _retry_failed_loop(self, exp_id: str, target_model_ids: Optional[List[str]] = None):
+        """Re-runs only failed or missing samples (optionally filtered to target_model_ids) and re-finalizes metrics."""
         db: Session = SessionLocal()
         try:
             exp = db.query(Experiment).filter(Experiment.id == exp_id).first()
@@ -475,9 +475,24 @@ class ExperimentQueueManager:
             summaries = ctx["summaries"]
             human_rater_ids = ctx["human_rater_ids"]
 
-            # Collect failed or missing sample indices per model
+            # Deduplicate any historical duplicate sample_index entries before planning retries
+            for r_id in list(raw_results.keys()):
+                dedup: Dict[int, Dict[str, Any]] = {}
+                for idx, r in enumerate(raw_results.get(r_id, [])):
+                    s_i = int(r.get("sample_index", idx))
+                    if 0 <= s_i < total_rows:
+                        prev = dedup.get(s_i)
+                        if prev is None or (not prev.get("success", False) and r.get("success", False)) or True:
+                            dedup[s_i] = r
+                raw_results[r_id] = [dedup[k] for k in sorted(dedup.keys())]
+
+            target_set = set(target_model_ids) if target_model_ids else None
+
+            # Collect failed or missing sample indices per selected model
             retry_plan: List[tuple[int, str, List[int]]] = []
             for m_idx, model_id in enumerate(model_ids):
+                if target_set is not None and model_id not in target_set:
+                    continue
                 existing = {
                     int(r.get("sample_index", i)): r
                     for i, r in enumerate(raw_results.get(model_id, []))
