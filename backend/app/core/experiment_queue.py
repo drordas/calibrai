@@ -893,7 +893,12 @@ class ExperimentQueueManager:
                         "row_context": row,
                         **response.model_dump()
                     }
-                    raw_results[model_id].append(row_result)
+                    existing_map = {
+                        int(r.get("sample_index", idx)): r
+                        for idx, r in enumerate(raw_results.get(model_id, []))
+                    }
+                    existing_map[s_idx] = row_result
+                    raw_results[model_id] = [existing_map[k] for k in sorted(existing_map.keys())]
 
                     # Compute progressive metrics for this model
                     current_summary = metrics_engine.compute_model_metrics(

@@ -1048,6 +1048,20 @@ class LLMManager:
                         f"https://generativelanguage.googleapis.com/v1beta/models/{clean_model}:generateContent?key={gemini_key}",
                         json=req_body
                     )
+                    if (
+                        resp.status_code == 400
+                        and system_prompt
+                        and ("developer instruction" in resp.text.lower() or "systeminstruction" in resp.text.lower())
+                    ):
+                        fallback_body = {
+                            "contents": [{"parts": [{"text": f"{system_prompt}\n\n{prompt}"}]}],
+                            "generationConfig": req_body["generationConfig"],
+                        }
+                        resp = await self._post_with_retry(
+                            client,
+                            f"https://generativelanguage.googleapis.com/v1beta/models/{clean_model}:generateContent?key={gemini_key}",
+                            json=fallback_body
+                        )
                     if resp.status_code == 200:
                         data = resp.json()
                         candidates = data.get("candidates", [])
