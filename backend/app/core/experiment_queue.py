@@ -167,6 +167,21 @@ class ExperimentQueueManager:
             self._cancel_flags[exp_id] = False
             exp.status = "running"
             exp.error_message = None
+            exp.progress_pct = 0.0
+            exp.current_sample_index = 0
+            if target_model_ids and exp.model_ids:
+                first_idx = next(
+                    (i for i, m in enumerate(exp.model_ids) if m in target_model_ids),
+                    0,
+                )
+                exp.current_model_index = first_idx
+            else:
+                exp.current_model_index = 0
+            eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+            eval_spec_dict["_runtime_phase"] = "processing_rows"
+            eval_spec_dict["_current_row"] = 0
+            exp.eval_spec = eval_spec_dict
+            flag_modified(exp, "eval_spec")
             db.commit()
             await self.broadcast(exp_id, "status_change", {"status": "running"})
             task = asyncio.create_task(self._retry_failed_loop(exp_id, target_model_ids=target_model_ids))
@@ -482,7 +497,7 @@ class ExperimentQueueManager:
                     s_i = int(r.get("sample_index", idx))
                     if 0 <= s_i < total_rows:
                         prev = dedup.get(s_i)
-                        if prev is None or (not prev.get("success", False) and r.get("success", False)) or True:
+                        if prev is None or (not prev.get("success", False) and r.get("success", False)):
                             dedup[s_i] = r
                 raw_results[r_id] = [dedup[k] for k in sorted(dedup.keys())]
 
@@ -516,6 +531,13 @@ class ExperimentQueueManager:
             done_retry = 0
             for m_idx, model_id, failed_indices in retry_plan:
                 exp.current_model_index = m_idx
+                exp.current_sample_index = failed_indices[0] if failed_indices else 0
+                eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+                eval_spec_dict["_runtime_phase"] = "processing_rows"
+                eval_spec_dict["_current_row"] = (failed_indices[0] + 1) if failed_indices else 0
+                exp.eval_spec = eval_spec_dict
+                flag_modified(exp, "eval_spec")
+                db.commit()
                 model_temps = getattr(exp, "model_temperatures", {}) or (exp.eval_spec.get("model_temperatures") if isinstance(exp.eval_spec, dict) else {}) or {}
                 assigned_temp = model_temps.get(model_id)
                 if assigned_temp is None and "/" in model_id:
