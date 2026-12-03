@@ -874,6 +874,19 @@ class LLMManager:
         )
 
     @staticmethod
+    def _format_http_exception(exc: Exception, timeout_seconds: int = 90) -> str:
+        msg = str(exc).strip()
+        if msg:
+            return f"{type(exc).__name__}: {msg}"
+        if isinstance(exc, httpx.ReadTimeout):
+            return f"ReadTimeout: El servidor del modelo tardó más de {timeout_seconds}s en responder."
+        if isinstance(exc, httpx.ConnectTimeout):
+            return f"ConnectTimeout: No se pudo establecer conexión en {timeout_seconds}s."
+        if isinstance(exc, httpx.TimeoutException):
+            return f"{type(exc).__name__}: Tiempo de espera agotado ({timeout_seconds}s)."
+        return f"{type(exc).__name__}: Error de red o transporte sin detalle adicional."
+
+    @staticmethod
     async def _post_with_retry(
         client: httpx.AsyncClient,
         url: str,
@@ -1035,7 +1048,7 @@ class LLMManager:
         gemini_key = keys.get("gemini") or os.getenv("GEMINI_API_KEY")
         if provider == "gemini" and gemini_key:
             try:
-                async with httpx.AsyncClient(timeout=45.0) as client:
+                async with httpx.AsyncClient(timeout=90.0) as client:
                     req_body: Dict[str, Any] = {
                         "contents": [{"parts": [{"text": prompt}]}],
                         "generationConfig": {"temperature": 0.1}
@@ -1090,7 +1103,7 @@ class LLMManager:
                         )
                     return self._api_error_response(model_id, "gemini", t0, self._extract_http_error(resp))
             except Exception as exc:
-                return self._api_error_response(model_id, "gemini", t0, f"{type(exc).__name__}: {exc}")
+                return self._api_error_response(model_id, "gemini", t0, self._format_http_exception(exc, 90))
 
         # 4. Real Anthropic Claude invocation
         anthropic_key = keys.get("anthropic") or os.getenv("ANTHROPIC_API_KEY")
