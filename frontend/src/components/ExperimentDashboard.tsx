@@ -104,6 +104,7 @@ interface ExperimentDashboardProps {
   availableModels: ModelCatalogItem[];
   openDatasetsSignal?: number;
   onDatasetsChanged?: () => void;
+  demoExperiments?: ExperimentSummary[];
 }
 
 export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
@@ -115,9 +116,11 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
   availableModels,
   openDatasetsSignal = 0,
   onDatasetsChanged,
+  demoExperiments,
 }) => {
   const { t } = useTranslation();
-  const [experiments, setExperiments] = useState<ExperimentSummary[]>([]);
+  const [realExperiments, setExperiments] = useState<ExperimentSummary[]>([]);
+  const experiments = demoExperiments ?? realExperiments;
   const [loading, setLoading] = useState<boolean>(true);
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [activeExpDetail, setActiveExpDetail] = useState<ExperimentDetail | null>(null);

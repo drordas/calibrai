@@ -48,10 +48,22 @@ import { ValidationMethodologyView } from "./components/ValidationMethodologyVie
 import {
   AppTutorial,
   TourLauncherMenuContent,
-  CALIBRAI_TOURS,
+  VideoTutorialModal,
   InteractiveTour,
   APP_TOUR_STORAGE_KEY,
 } from "./components/AppTutorial";
+import {
+  TOUR_DEMO_COMPAT_GT,
+  TOUR_DEMO_DATASET,
+  TOUR_DEMO_EXPERIMENTS,
+  TOUR_DEMO_GT_DATASET,
+  TOUR_DEMO_GT_ID,
+  TOUR_DEMO_MODELS,
+  TOUR_DEMO_PAIRWISE,
+  TOUR_DEMO_SUMMARIES,
+  TOUR_DEMO_SYSTEM_PROMPT,
+  TOUR_DEMO_TEMPLATE,
+} from "./data/tourDemoData";
 import { useTranslation } from "./i18n";
 import { ExperimentDetail } from "./types";
 import {
@@ -172,8 +184,9 @@ export function App() {
   const [openDatasetsSignal, setOpenDatasetsSignal] = useState<number>(0);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
 
-  // Interactive App Tutorial state
+  // Interactive App Tutorial state (manual trigger only — never auto-launches)
   const [activeTour, setActiveTour] = useState<InteractiveTour | null>(null);
+  const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
   const [completedTourIds, setCompletedTourIds] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem(APP_TOUR_STORAGE_KEY);
@@ -184,23 +197,83 @@ export function App() {
       return [];
     }
   });
-  const hasAutoLaunchedTour = useRef(false);
+  const tourSnapshotRef = useRef<{
+    currentMode: "dashboard" | "wizard" | "results";
+    wizardStep: 1 | 2 | 3 | 4;
+    resultsTab: "leaderboard" | "matrix" | "methodology";
+    selectedDataset: DatasetSummary | null;
+    inputColumns: string[];
+    contextColumns: string[];
+    specColumns: string[];
+    idColumn: string;
+    groundTruthDatasetId: string | null;
+    groundTruthDatasetIds: string[];
+    groundTruthName: string;
+    groundTruthSchema: any;
+    template: string;
+    systemPrompt: string;
+    selectedModelIds: string[];
+    sampleSize: number;
+    summaries: Record<string, ModelBenchmarkSummary>;
+    pairwiseList: PairwiseComparison[];
+    currentExperimentId: string | null;
+    isTemplateMode: boolean;
+  } | null>(null);
 
-  useEffect(() => {
-    if (hasAutoLaunchedTour.current) return;
-    if (!currentUser || checkingAuth || currentMode !== "dashboard") return;
-    try {
-      if (!localStorage.getItem(APP_TOUR_STORAGE_KEY)) {
-        hasAutoLaunchedTour.current = true;
-        const timer = setTimeout(() => {
-          setActiveTour(CALIBRAI_TOURS[0]);
-        }, 450);
-        return () => clearTimeout(timer);
-      }
-    } catch {
-      // ignore storage errors
+  const startTourWithDemoData = (tour: InteractiveTour) => {
+    if (!tourSnapshotRef.current) {
+      tourSnapshotRef.current = {
+        currentMode,
+        wizardStep,
+        resultsTab,
+        selectedDataset,
+        inputColumns,
+        contextColumns,
+        specColumns,
+        idColumn,
+        groundTruthDatasetId,
+        groundTruthDatasetIds,
+        groundTruthName,
+        groundTruthSchema,
+        template,
+        systemPrompt,
+        selectedModelIds,
+        sampleSize,
+        summaries,
+        pairwiseList,
+        currentExperimentId,
+        isTemplateMode,
+      };
     }
-  }, [currentUser, checkingAuth, currentMode]);
+
+    // Populate isolated synthetic demo data for the duration of the tour
+    setIsTemplateMode(false);
+    setSelectedDataset(TOUR_DEMO_DATASET);
+    setSampleSize(TOUR_DEMO_DATASET.total_rows);
+    setIdColumn("caso_id");
+    setInputColumns(["informe_clinico"]);
+    setContextColumns(["contexto_paciente"]);
+    setSpecColumns(["umbral_riesgo"]);
+    setGroundTruthDatasetId(TOUR_DEMO_GT_ID);
+    setGroundTruthDatasetIds([TOUR_DEMO_GT_ID]);
+    setGroundTruthName("Experto Clínico (Demo)");
+    setGroundTruthSchema(TOUR_DEMO_COMPAT_GT[0].schema);
+    setSystemPrompt(TOUR_DEMO_SYSTEM_PROMPT);
+    setTemplate(TOUR_DEMO_TEMPLATE);
+    setSelectedModelIds(["demo/gpt-4o-mini", "demo/llama-3.3-70b"]);
+    setSummaries(TOUR_DEMO_SUMMARIES);
+    setPairwiseList(TOUR_DEMO_PAIRWISE);
+    setCurrentExperimentId("__tour_demo_exp_1__");
+    setWizardLoadKey((k) => k + 1);
+
+    if (tour.id === "dashboard-overview" || tour.id === "create-experiment") {
+      setCurrentMode("dashboard");
+    } else if (tour.id === "results-audit") {
+      setCurrentMode("results");
+      setResultsTab("leaderboard");
+    }
+    setActiveTour(tour);
+  };
 
   const currentTourRoute =
     currentMode === "dashboard"
@@ -215,28 +288,7 @@ export function App() {
     } else if (route.startsWith("#wizard/step-")) {
       const stepNum = Number(route.replace("#wizard/step-", "")) as 1 | 2 | 3 | 4;
       if (stepNum >= 1 && stepNum <= 4) {
-        if (currentMode !== "wizard") {
-          startNewExperiment();
-        }
-        if (stepNum >= 2 && !selectedDataset && datasets.length > 0) {
-          const demoDs = datasets[0];
-          setSelectedDataset(demoDs);
-          setSampleSize(demoDs.total_rows);
-          const detectedId =
-            demoDs.detected_id_column ||
-            demoDs.columns.find((c) => c.is_id_candidate)?.name ||
-            demoDs.columns.find((c) => c.is_unique)?.name ||
-            "";
-          setIdColumn(detectedId);
-          if (inputColumns.length === 0) {
-            const firstInput =
-              demoDs.columns.find((c) => c.name !== detectedId)?.name ||
-              demoDs.columns[0]?.name;
-            if (firstInput) {
-              setInputColumns([firstInput]);
-            }
-          }
-        }
+        setCurrentMode("wizard");
         setWizardStep(stepNum);
       }
     } else if (route.startsWith("#results/")) {
@@ -250,6 +302,31 @@ export function App() {
 
   const handleCloseTour = (tourId: string, _reason: "completed" | "dismissed") => {
     setActiveTour(null);
+    const snap = tourSnapshotRef.current;
+    if (snap) {
+      setCurrentMode(snap.currentMode);
+      setWizardStep(snap.wizardStep);
+      setResultsTab(snap.resultsTab);
+      setSelectedDataset(snap.selectedDataset);
+      setInputColumns(snap.inputColumns);
+      setContextColumns(snap.contextColumns);
+      setSpecColumns(snap.specColumns);
+      setIdColumn(snap.idColumn);
+      setGroundTruthDatasetId(snap.groundTruthDatasetId);
+      setGroundTruthDatasetIds(snap.groundTruthDatasetIds);
+      setGroundTruthName(snap.groundTruthName);
+      setGroundTruthSchema(snap.groundTruthSchema);
+      setTemplate(snap.template);
+      setSystemPrompt(snap.systemPrompt);
+      setSelectedModelIds(snap.selectedModelIds);
+      setSampleSize(snap.sampleSize);
+      setSummaries(snap.summaries);
+      setPairwiseList(snap.pairwiseList);
+      setCurrentExperimentId(snap.currentExperimentId);
+      setIsTemplateMode(snap.isTemplateMode);
+      setWizardLoadKey((k) => k + 1);
+      tourSnapshotRef.current = null;
+    }
     setCompletedTourIds((prev) => {
       const next = prev.includes(tourId) ? prev : [...prev, tourId];
       try {
@@ -991,18 +1068,6 @@ export function App() {
               </Badge>
             )}
 
-            {/* Saved Benchmarks Button */}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setShowSavedModal(true)}
-              className="text-xs font-medium gap-1.5 h-8 bg-card hover:bg-muted border-border rounded-sm transition-colors"
-              title={t("saved.viewHistoryTooltip")}
-            >
-              <Bookmark className="w-3.5 h-3.5 text-primary" />
-              <span className="hidden xl:inline">{t("saved.history")}</span>
-            </Button>
-
             {/* Save Current Benchmark Button */}
             {hasBenchmarkResults && (
               <Button
@@ -1229,15 +1294,9 @@ export function App() {
               <DropdownMenuContent align="end" className="w-80 p-1 bg-card border-border">
                 <TourLauncherMenuContent
                   completedTourIds={completedTourIds}
-                  hasActiveExperimentResults={Boolean(currentExperimentId) || Object.keys(summaries).length > 0}
-                  onSelectTour={(tour) => {
-                    if (tour.id === "dashboard-overview") {
-                      setCurrentMode("dashboard");
-                    } else if (tour.id === "results-audit") {
-                      setCurrentMode("results");
-                    }
-                    setActiveTour(tour);
-                  }}
+                  hasActiveExperimentResults={true}
+                  onSelectTour={startTourWithDemoData}
+                  onSelectVideo={(videoId) => setActiveVideoId(videoId)}
                 />
               </DropdownMenuContent>
             </DropdownMenu>
@@ -1524,9 +1583,10 @@ export function App() {
             onNewTemplate={startNewTemplate}
             onUseAsTemplate={(exp) => loadExperimentAsTemplate(exp.id)}
             onInspectExperimentResults={handleInspectExperimentResults}
-            availableModels={availableModels}
+            availableModels={activeTour ? TOUR_DEMO_MODELS : availableModels}
             openDatasetsSignal={openDatasetsSignal}
             onDatasetsChanged={refreshDatasets}
+            demoExperiments={activeTour ? TOUR_DEMO_EXPERIMENTS : undefined}
           />
         )}
 
@@ -1538,7 +1598,7 @@ export function App() {
               <div className="space-y-4">
                 <div data-tour="tour-step1-dataset">
                   <DatasetViewer
-                    datasets={datasets}
+                    datasets={activeTour ? [TOUR_DEMO_DATASET, TOUR_DEMO_GT_DATASET] : datasets}
                   selectedDataset={selectedDataset}
                   onSelectDataset={(ds) => {
                     setSelectedDataset(ds);
@@ -1731,7 +1791,7 @@ export function App() {
                 {selectedDataset ? (
                   <div data-tour="tour-step3-models">
                     <ModelSelector
-                      availableModels={availableModels}
+                      availableModels={activeTour ? TOUR_DEMO_MODELS : availableModels}
                       setAvailableModels={setAvailableModels}
                       selectedModelIds={selectedModelIds}
                       setSelectedModelIds={setSelectedModelIds}
@@ -1830,13 +1890,13 @@ export function App() {
                   idColumn={idColumn}
                   selectedModelIds={selectedModelIds}
                   modelTemperatures={modelTemperatures}
-                  availableModels={availableModels}
+                  availableModels={activeTour ? TOUR_DEMO_MODELS : availableModels}
                   template={template}
                   systemPrompt={systemPrompt}
                   taskType={taskType}
                   sampleSize={sampleSize}
                   setSampleSize={setSampleSize}
-                  availableDatasets={datasets}
+                  availableDatasets={activeTour ? [TOUR_DEMO_DATASET, TOUR_DEMO_GT_DATASET] : datasets}
                   groundTruthDatasetId={groundTruthDatasetId}
                   groundTruthDatasetIds={groundTruthDatasetIds}
                   groundTruthName={groundTruthName}
@@ -2393,6 +2453,13 @@ export function App() {
         currentRoute={currentTourRoute}
         onNavigateRoute={handleNavigateTourRoute}
         onCloseTour={handleCloseTour}
+        onOpenVideo={(videoId) => setActiveVideoId(videoId)}
+      />
+
+      <VideoTutorialModal
+        activeVideoId={activeVideoId}
+        onSelectVideo={setActiveVideoId}
+        onClose={() => setActiveVideoId(null)}
       />
 
     </div>

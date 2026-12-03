@@ -10,11 +10,13 @@ from backend.app.api.benchmark import router as benchmark_router
 from backend.app.api.auth import router as auth_router
 from backend.app.api.saved_benchmarks import router as saved_benchmarks_router
 from backend.app.api.experiments import router as experiments_router
+from backend.app.core.experiment_queue import experiment_queue
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Initialize PostgreSQL tables and schema migrations
     init_db()
+    await experiment_queue.recover_orphaned_experiments()
     yield
 
 app = FastAPI(

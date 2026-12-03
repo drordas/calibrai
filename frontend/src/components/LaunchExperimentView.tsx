@@ -132,6 +132,7 @@ export const LaunchExperimentView: React.FC<LaunchExperimentViewProps> = ({
       return;
     }
     let cancelled = false;
+    if (!dataset?.id || dataset.id === "__tour_demo_dataset__") return;
     fetchCompatibleGroundTruths(dataset.id)
       .then((res) => {
         if (!cancelled) {

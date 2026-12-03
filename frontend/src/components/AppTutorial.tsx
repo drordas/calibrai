@@ -3,6 +3,13 @@ import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   ChevronLeft,
   ChevronRight,
   X,
@@ -12,9 +19,55 @@ import {
   Compass,
   Clock,
   CheckCircle2,
+  PlayCircle,
+  Film,
+  Download,
 } from "lucide-react";
 
 export const APP_TOUR_STORAGE_KEY = "calibrai_app_tour_v1_completed";
+
+export interface TutorialVideoItem {
+  id: string;
+  title: string;
+  shortTitle: string;
+  description: string;
+  src: string;
+}
+
+export const CALIBRAI_TUTORIAL_VIDEOS: TutorialVideoItem[] = [
+  {
+    id: "video-paso0-panel",
+    title: "1. Panel Principal: Experimentos, Plantillas y Conexiones",
+    shortTitle: "1. Panel Principal",
+    description:
+      "Recorrido por el panel principal: crear experimentos o plantillas, gestionar datasets/prompts, conexiones LLM, KPIs y catálogo.",
+    src: "/tutorials/video0_panel_principal.mp4",
+  },
+  {
+    id: "video-paso1-dataset",
+    title: "2. Crear Experimento, Dataset, Ground Truth y Roles",
+    shortTitle: "2. Dataset y Roles",
+    description:
+      "Crea un experimento, sube sample_dataset.csv y sample_ground.csv, y asigna los roles ID, MUESTRA, CONTEXTO y SPEC.",
+    src: "/tutorials/video1_dataset_gt_roles.mp4",
+  },
+  {
+    id: "video-paso2-prompt",
+    title: "3. Prompt, Modo JSON, Prompt de Salida y JSON Schema",
+    shortTitle: "3. Prompt y JSON",
+    description:
+      "Configura Sistema, Instrucciones con variables, Ejemplos (opcional), interruptor JSON directo, Prompt de Salida y JSON Schema.",
+    src: "/tutorials/video2_prompt_y_json.mp4",
+  },
+  {
+    id: "video-paso2-spec",
+    title: "4. Cómo crear una Evaluation SPEC desde 0",
+    shortTitle: "4. SPEC desde 0",
+    description:
+      "Abre el Constructor de SPEC, nombra la métrica (media_final), elige Promedio, asigna variables y guárdala.",
+    src: "/tutorials/video3_spec_desde_cero.mp4",
+  },
+];
 
 export type AdvanceTrigger =
   | { type: "next" }
@@ -28,6 +81,7 @@ export interface TourStep {
   target: string;
   title: string;
   content: string;
+  videoId?: string;
   placement?: "top" | "bottom" | "left" | "right" | "auto";
   preAction?: {
     clickTarget?: string;
@@ -123,13 +177,47 @@ export const CALIBRAI_TOURS: InteractiveTour[] = [
         advanceOn: { type: "next" },
       },
       {
-        id: "exp-step1-dataset",
+        id: "exp-step1-upload",
         route: "#wizard/step-1",
-        target: "tour-step1-dataset",
-        title: "Paso 1: Dataset y Roles de Columna",
+        target: "tour-ds-upload",
+        title: "Paso 1 · Subir un Dataset (Corpus)",
         content:
-          "Selecciona el dataset y asigna los roles MUESTRA, ID, CONTEXTO o SPEC a cada columna (y Ground Truth si aplica).",
+          "Al subir un archivo (CSV, Excel, JSON o JSONL), CalibrAI lo procesa automáticamente, detecta sus columnas, tipos y posibles claves ID, y lo deja listo para previsualizar.",
+        videoId: "video-paso1-dataset",
         placement: "bottom",
+        advanceOn: { type: "next" },
+      },
+      {
+        id: "exp-step1-corpus",
+        route: "#wizard/step-1",
+        target: "tour-ds-corpus",
+        title: "Paso 1 · Selección y Vista Previa del Corpus",
+        content:
+          "Aquí eliges el dataset de trabajo (en este tutorial usamos el dataset ficticio 'demo_evaluacion_clinica.csv'). Al seleccionarlo se cargan sus métricas de filas/columnas y puedes inspeccionar o buscar registros.",
+        videoId: "video-paso1-dataset",
+        placement: "bottom",
+        advanceOn: { type: "next" },
+      },
+      {
+        id: "exp-step1-gt",
+        route: "#wizard/step-1",
+        target: "tour-ds-gt",
+        title: "Paso 1 · Carga de Dataset Ground Truth",
+        content:
+          "Pulsa 'Subir Ground Truth' para cargar la referencia humana (opcional). CalibrAI cruza automáticamente los ID con el corpus y muestra los Ground Truth compatibles junto con sus dimensiones evaluables.",
+        videoId: "video-paso1-dataset",
+        placement: "bottom",
+        advanceOn: { type: "next" },
+      },
+      {
+        id: "exp-step1-columns",
+        route: "#wizard/step-1",
+        target: "tour-ds-columns",
+        title: "Paso 1 · Elección de Columnas y Roles",
+        content:
+          "Asigna un rol a cada columna: ID (empareja con Ground Truth), MUESTRA (dato principal evaluado por el modelo, obligatorio), CONTEXTO (variables auxiliares para el prompt) y SPEC (variables de entrada para fórmulas o reglas).",
+        videoId: "video-paso1-dataset",
+        placement: "top",
         advanceOn: { type: "next" },
       },
       {
@@ -138,7 +226,7 @@ export const CALIBRAI_TOURS: InteractiveTour[] = [
         target: "tour-step1-continue",
         title: "Avanzar al Editor de Prompt",
         content:
-          "Cuando hayas asignado al menos la columna MUESTRA, este botón habilita el paso al editor de prompts y SPEC.",
+          "Cuando hayas asignado al menos la columna MUESTRA (e ID si usas Ground Truth), este botón habilita el paso al editor de prompts y SPEC.",
         placement: "top",
         advanceOn: { type: "next" },
       },
@@ -149,6 +237,7 @@ export const CALIBRAI_TOURS: InteractiveTour[] = [
         title: "Paso 2 · 1. Prompt (i) Sistema",
         content:
           "Define el rol, tono y reglas globales del modelo (System Prompt) que se enviarán al inicio de cada evaluación.",
+        videoId: "video-paso2-prompt",
         placement: "bottom",
         advanceOn: { type: "next" },
       },
@@ -159,6 +248,7 @@ export const CALIBRAI_TOURS: InteractiveTour[] = [
         title: "Paso 2 · 1. Prompt (ii) Instrucciones",
         content:
           "Redacta las instrucciones principales de la tarea. Escribe '{' para insertar dinámicamente columnas MUESTRA o CONTEXTO del dataset.",
+        videoId: "video-paso2-prompt",
         placement: "bottom",
         advanceOn: { type: "next" },
       },
@@ -169,6 +259,7 @@ export const CALIBRAI_TOURS: InteractiveTour[] = [
         title: "Paso 2 · 1. Prompt (iii) Ejemplos",
         content:
           "Sección opcional para incluir ejemplos few-shot (también admite variables '{...}') que orienten el criterio y estilo del modelo.",
+        videoId: "video-paso2-prompt",
         placement: "bottom",
         advanceOn: { type: "next" },
       },
@@ -179,6 +270,7 @@ export const CALIBRAI_TOURS: InteractiveTour[] = [
         title: "Paso 2 · Salida en JSON directamente",
         content:
           "Activa este interruptor si quieres que el modelo responda directamente en JSON siguiendo '2. Estructura de Salida'. Si lo activas, se ocultará '(iv) Prompt de Salida'.",
+        videoId: "video-paso2-prompt",
         placement: "bottom",
         advanceOn: { type: "next" },
       },
@@ -189,6 +281,7 @@ export const CALIBRAI_TOURS: InteractiveTour[] = [
         title: "Paso 2 · 1. Prompt (iv) Prompt de Salida",
         content:
           "Con el modo JSON directo desactivado, define aquí la plantilla de bloques o claves ('CLAVE: <valor>') que estructurará la respuesta del modelo.",
+        videoId: "video-paso2-prompt",
         placement: "bottom",
         advanceOn: { type: "next" },
       },
@@ -199,6 +292,7 @@ export const CALIBRAI_TOURS: InteractiveTour[] = [
         title: "Paso 2 · 2. Estructura de Salida (JSON Schema)",
         content:
           "Muestra el JSON Schema asignado para extraer y validar campos. Pulsa 'Generar JSON' (Desde Ground Truth, Constructor Visual, Detectar desde Prompt de Salida o Manualmente) y usa 'Auto-reparar' si hay desajustes.",
+        videoId: "video-paso2-prompt",
         placement: "top",
         advanceOn: { type: "next" },
       },
@@ -209,6 +303,7 @@ export const CALIBRAI_TOURS: InteractiveTour[] = [
         title: "Paso 2 · 3. Evaluation SPECS (Añadir SPEC)",
         content:
           "Pulsa este botón para abrir el Constructor de SPEC visual: podrás crear fórmulas matemáticas o reglas condicionales IF/ELSE sin escribir código.",
+        videoId: "video-paso2-spec",
         placement: "top",
         preAction: {
           run: () => {
@@ -227,6 +322,7 @@ export const CALIBRAI_TOURS: InteractiveTour[] = [
         title: "Paso 2 · Ejemplo real: Crear una SPEC",
         content:
           "Así se crea una SPEC en el Constructor visual: 1) Escribe un nombre (ej. 'media_final'), 2) Elige una función (aquí 'Promedio') o regla IF/ELSE y selecciona las variables de salida (ej. 'nota_a', 'nota_b'), y 3) Pulsa 'Añadir SPEC' para que CalibrAI la calcule automáticamente.",
+        videoId: "video-paso2-spec",
         placement: "bottom",
         preAction: {
           run: () => {
@@ -304,6 +400,7 @@ interface AppTutorialProps {
   currentRoute: string;
   onNavigateRoute: (route: string) => void;
   onCloseTour: (tourId: string, reason: "completed" | "dismissed") => void;
+  onOpenVideo?: (videoId: string) => void;
 }
 
 interface TargetRect {
@@ -326,6 +423,7 @@ export const AppTutorial: React.FC<AppTutorialProps> = ({
   currentRoute,
   onNavigateRoute,
   onCloseTour,
+  onOpenVideo,
 }) => {
   const [stepIdx, setStepIdx] = useState(0);
   const [rect, setRect] = useState<TargetRect | null>(null);
@@ -676,9 +774,23 @@ export const AppTutorial: React.FC<AppTutorialProps> = ({
             </div>
           </div>
         ) : (
-          <p className="text-xs leading-relaxed" style={{ color: "var(--tour-muted)" }}>
-            {currentStep.content}
-          </p>
+          <div className="space-y-2.5">
+            <p className="text-xs leading-relaxed" style={{ color: "var(--tour-muted)" }}>
+              {currentStep.content}
+            </p>
+            {currentStep.videoId && onOpenVideo && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onOpenVideo(currentStep.videoId!)}
+                className="w-full h-8 text-xs gap-1.5 justify-center border-primary/40 text-primary hover:bg-primary/10 rounded-sm"
+              >
+                <PlayCircle className="w-3.5 h-3.5" />
+                <span>Ver vídeo paso a paso de esta sección</span>
+              </Button>
+            )}
+          </div>
         )}
 
         <div className="flex items-center justify-between gap-2 pt-2 border-t border-border">
@@ -725,51 +837,130 @@ interface TourLauncherMenuProps {
   completedTourIds: string[];
   hasActiveExperimentResults: boolean;
   onSelectTour: (tour: InteractiveTour) => void;
+  onSelectVideo?: (videoId: string) => void;
 }
 
 export const TourLauncherMenuContent: React.FC<TourLauncherMenuProps> = ({
-  completedTourIds,
-  hasActiveExperimentResults,
-  onSelectTour,
+  onSelectVideo,
 }) => {
   return (
     <div className="space-y-1 p-1">
       <div className="px-2 py-1.5 flex items-center gap-1.5 border-b border-border/60 mb-1">
-        <Compass className="w-3.5 h-3.5 text-primary shrink-0" />
-        <span className="text-[11px] font-semibold text-foreground">Guías Interactivas</span>
+        <Film className="w-3.5 h-3.5 text-primary shrink-0" />
+        <span className="text-[11px] font-semibold text-foreground">
+          Videotutoriales Paso a Paso
+        </span>
       </div>
-      {CALIBRAI_TOURS.map((tour) => {
-        const isDone = completedTourIds.includes(tour.id);
-        const disabled = tour.id === "results-audit" && !hasActiveExperimentResults;
-        return (
-          <button
-            key={tour.id}
-            type="button"
-            disabled={disabled}
-            onClick={() => onSelectTour(tour)}
-            className={`w-full text-left px-2.5 py-2 rounded-sm transition-colors space-y-0.5 ${
-              disabled
-                ? "opacity-45 cursor-not-allowed"
-                : "hover:bg-muted cursor-pointer"
-            }`}
-            title={
-              disabled
-                ? "Abre primero los resultados de un experimento para iniciar esta guía"
-                : tour.description
-            }
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-foreground">{tour.title}</span>
-              <span className="inline-flex items-center gap-1 text-[10px] font-mono text-muted-foreground shrink-0">
-                {isDone && <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />}
-                <Clock className="w-2.5 h-2.5" />
-                <span>{tour.estimatedMinutes}m</span>
-              </span>
-            </div>
-            <p className="text-[11px] text-muted-foreground leading-snug">{tour.description}</p>
-          </button>
-        );
-      })}
+      {CALIBRAI_TUTORIAL_VIDEOS.map((vid) => (
+        <button
+          key={vid.id}
+          type="button"
+          onClick={() => onSelectVideo?.(vid.id)}
+          className="w-full text-left px-2.5 py-2 rounded-sm transition-colors space-y-0.5 hover:bg-muted cursor-pointer"
+          title={vid.description}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+              <PlayCircle className="w-3.5 h-3.5 text-primary shrink-0" />
+              <span>{vid.title}</span>
+            </span>
+          </div>
+          <p className="text-[11px] text-muted-foreground leading-snug">{vid.description}</p>
+        </button>
+      ))}
     </div>
+  );
+};
+
+interface VideoTutorialModalProps {
+  activeVideoId: string | null;
+  onSelectVideo: (videoId: string) => void;
+  onClose: () => void;
+}
+
+export const VideoTutorialModal: React.FC<VideoTutorialModalProps> = ({
+  activeVideoId,
+  onSelectVideo,
+  onClose,
+}) => {
+  const activeVideo =
+    CALIBRAI_TUTORIAL_VIDEOS.find((v) => v.id === activeVideoId) ||
+    CALIBRAI_TUTORIAL_VIDEOS[0];
+
+  return (
+    <Dialog open={Boolean(activeVideoId)} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-4xl max-h-[90vh] flex flex-col bg-card border-border rounded-sm shadow-2xl">
+        <DialogHeader className="border-b border-border pb-3">
+          <DialogTitle className="font-serif text-base font-bold text-foreground flex items-center gap-2">
+            <Film className="w-4 h-4 text-primary" />
+            <span>Videotutoriales Paso a Paso · CalibrAI</span>
+          </DialogTitle>
+          <DialogDescription className="text-xs text-muted-foreground">
+            {activeVideo.description}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          {CALIBRAI_TUTORIAL_VIDEOS.map((vid) => {
+            const isActive = vid.id === activeVideo.id;
+            return (
+              <Button
+                key={vid.id}
+                type="button"
+                variant={isActive ? "default" : "outline"}
+                size="sm"
+                onClick={() => onSelectVideo(vid.id)}
+                className="h-7 px-2.5 text-xs gap-1.5 rounded-sm"
+              >
+                <PlayCircle className="w-3.5 h-3.5" />
+                <span>{vid.shortTitle}</span>
+              </Button>
+            );
+          })}
+        </div>
+
+        <div className="flex-1 overflow-hidden rounded-sm border border-border bg-black">
+          <video
+            key={activeVideo.src}
+            src={activeVideo.src}
+            controls
+            autoPlay
+            playsInline
+            className="w-full h-full max-h-[60vh] object-contain"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-muted-foreground">
+          <div className="flex items-center gap-3 flex-wrap">
+            <span>Archivos de ejemplo usados en el vídeo:</span>
+            <a
+              href="/tutorials/sample_dataset.csv"
+              download="sample_dataset.csv"
+              className="inline-flex items-center gap-1 text-primary hover:underline font-mono"
+            >
+              <Download className="w-3 h-3" />
+              sample_dataset.csv
+            </a>
+            <a
+              href="/tutorials/sample_ground.csv"
+              download="sample_ground.csv"
+              className="inline-flex items-center gap-1 text-primary hover:underline font-mono"
+            >
+              <Download className="w-3 h-3" />
+              sample_ground.csv
+            </a>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onClose}
+            className="h-7 px-3 text-xs rounded-sm"
+          >
+            Cerrar
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 };

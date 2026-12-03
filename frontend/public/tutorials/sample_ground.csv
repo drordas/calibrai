@@ -1,0 +1,6 @@
+caso_id,ground_truth.nota_clinica,ground_truth.nota_riesgo,ground_truth.categoria
+CASO-001,6.5,5.0,MEDIO
+CASO-002,9.0,8.5,ALTO
+CASO-003,2.0,1.5,BAJO
+CASO-004,3.0,2.0,BAJO
+CASO-005,8.5,8.0,ALTO

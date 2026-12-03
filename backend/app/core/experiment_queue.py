@@ -3,13 +3,14 @@ import datetime
 import json
 from typing import Dict, Any, List, Optional
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 from backend.app.db.session import SessionLocal
 from backend.app.db.models import Experiment, UserConfiguration
 from backend.app.core.dataset_engine import dataset_engine
 from backend.app.core.prompt_engine import prompt_engine
 from backend.app.core.output_format_config import get_effective_output_format_config
 from backend.app.schemas.prompt import EvaluationSpec
-from backend.app.llm.manager import llm_manager
+from backend.app.llm.manager import llm_manager, LLMResponse
 from backend.app.metrics.engine import metrics_engine, PairwiseComparison
 
 class ExperimentQueueManager:
@@ -91,13 +92,52 @@ class ExperimentQueueManager:
             finally:
                 db.close()
 
+    async def recover_orphaned_experiments(self):
+        """Marks any experiments left in 'running' state after a server restart as 'paused' and checks queued items."""
+        db: Session = SessionLocal()
+        try:
+            orphans = db.query(Experiment).filter(Experiment.status == "running").all()
+            changed = False
+            for exp in orphans:
+                if not self.is_running(exp.id):
+                    exp.status = "paused"
+                    exp.paused_at = datetime.datetime.utcnow()
+                    eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+                    eval_spec_dict["_runtime_phase"] = "paused_on_restart"
+                    exp.eval_spec = eval_spec_dict
+                    flag_modified(exp, "eval_spec")
+                    changed = True
+            if changed:
+                db.commit()
+        except Exception as e:
+            db.rollback()
+            print(f"[ExperimentQueue] Error recovering orphaned experiments: {e}")
+        finally:
+            db.close()
+        await self._check_next_in_queue()
+
     async def pause_experiment(self, exp_id: str):
-        """Signals runner to pause after the current row completes."""
+        """Signals runner to pause, and force-pauses orphaned or hung tasks within 2s."""
         self._pause_flags[exp_id] = True
+        task = self._active_tasks.get(exp_id)
+
+        if task and not task.done():
+            # Give the in-flight row up to 2s to finish cleanly before cancelling
+            for _ in range(20):
+                await asyncio.sleep(0.1)
+                if task.done():
+                    break
+            if not task.done():
+                task.cancel()
+                try:
+                    await asyncio.wait_for(task, timeout=1.0)
+                except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
+                    pass
+
         db: Session = SessionLocal()
         try:
             exp = db.query(Experiment).filter(Experiment.id == exp_id).first()
-            if exp and exp.status == "queued":
+            if exp and exp.status in ("queued", "running"):
                 exp.status = "paused"
                 exp.paused_at = datetime.datetime.utcnow()
                 db.commit()
@@ -110,9 +150,14 @@ class ExperimentQueueManager:
         await self.enqueue_or_start(exp_id)
 
     async def retry_failed_samples(self, exp_id: str):
-        """Re-runs only failed or missing samples for a completed/failed experiment."""
-        if exp_id in self._active_tasks and not self._active_tasks[exp_id].done():
-            return
+        """Re-runs only failed or missing samples for a completed/failed/stalled experiment."""
+        old_task = self._active_tasks.get(exp_id)
+        if old_task and not old_task.done():
+            old_task.cancel()
+            try:
+                await asyncio.wait_for(old_task, timeout=2.0)
+            except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
+                pass
         db: Session = SessionLocal()
         try:
             exp = db.query(Experiment).filter(Experiment.id == exp_id).first()
@@ -462,7 +507,13 @@ class ExperimentQueueManager:
                     assigned_temp = model_temps.get(model_id.split("/")[-1])
 
                 custom_ollama = api_keys.get("ollama_url") or api_keys.get("ollama")
-                await llm_manager.load_model(model_id, temperature=assigned_temp, custom_url=custom_ollama)
+                try:
+                    await asyncio.wait_for(
+                        llm_manager.load_model(model_id, temperature=assigned_temp, custom_url=custom_ollama),
+                        timeout=60.0,
+                    )
+                except asyncio.TimeoutError:
+                    pass
 
                 existing_map = {
                     int(r.get("sample_index", i)): r
@@ -484,19 +535,38 @@ class ExperimentQueueManager:
 
                     row = rows[s_idx]
                     prompt = prompt_engine.render_prompt_variables(clean_template, row)
-                    response = await llm_manager.invoke_model(
-                        model_id=model_id,
-                        prompt=prompt,
-                        system_prompt=exp.system_prompt,
-                        api_keys=api_keys,
-                        row_context=row,
-                        eval_spec=eval_spec,
-                        output_schema=eval_spec.output_schema if eval_spec else None,
-                        parsing_spec={
-                            **(eval_spec.parsing_spec if eval_spec and eval_spec.parsing_spec else {}),
-                            "output_format_config": get_effective_output_format_config(db, exp.user_id),
-                        },
-                    )
+                    try:
+                        response = await asyncio.wait_for(
+                            llm_manager.invoke_model(
+                                model_id=model_id,
+                                prompt=prompt,
+                                system_prompt=exp.system_prompt,
+                                api_keys=api_keys,
+                                row_context=row,
+                                eval_spec=eval_spec,
+                                output_schema=eval_spec.output_schema if eval_spec else None,
+                                parsing_spec={
+                                    **(eval_spec.parsing_spec if eval_spec and eval_spec.parsing_spec else {}),
+                                    "output_format_config": get_effective_output_format_config(db, exp.user_id),
+                                },
+                            ),
+                            timeout=160.0,
+                        )
+                    except asyncio.TimeoutError:
+                        provider = model_id.split("/")[0] if "/" in model_id else "unknown"
+                        response = LLMResponse(
+                            model_id=model_id,
+                            provider=provider,
+                            raw_response="",
+                            parsed_json={},
+                            is_valid_json=False,
+                            latency_ms=160000.0,
+                            prompt_tokens=0,
+                            completion_tokens=0,
+                            estimated_cost_usd=0.0,
+                            success=False,
+                            error_message="TimeoutError: El modelo superó el límite de 160s por fila.",
+                        )
                     existing_map[s_idx] = {
                         "sample_index": s_idx,
                         "row_context": row,
@@ -521,6 +591,9 @@ class ExperimentQueueManager:
                     eval_spec_dict["_runtime_phase"] = "processing_rows"
                     eval_spec_dict["_current_row"] = s_idx + 1
                     exp.eval_spec = eval_spec_dict
+                    flag_modified(exp, "raw_results")
+                    flag_modified(exp, "summaries")
+                    flag_modified(exp, "eval_spec")
                     db.commit()
 
                     await self.broadcast(exp_id, "sample_update", {
@@ -543,8 +616,11 @@ class ExperimentQueueManager:
             await self._finalize_experiment(
                 db, exp, raw_results, summaries, model_ids, human_rater_ids, eval_spec
             )
+        except asyncio.CancelledError:
+            raise
         except Exception as e:
             print(f"[ExperimentQueue] Error retrying failed samples for {exp_id}: {e}")
+            db.rollback()
             exp = db.query(Experiment).filter(Experiment.id == exp_id).first()
             if exp:
                 exp.status = "failed"
@@ -777,20 +853,39 @@ class ExperimentQueueManager:
                     # Render prompt using single-pass regex variable injection from dataset row
                     prompt = prompt_engine.render_prompt_variables(clean_template, row)
 
-                    # Invoke Model (with fallback simulation for resilience)
-                    response = await llm_manager.invoke_model(
-                        model_id=model_id,
-                        prompt=prompt,
-                        system_prompt=exp.system_prompt,
-                        api_keys=api_keys,
-                        row_context=row,
-                        eval_spec=eval_spec,
-                        output_schema=eval_spec.output_schema if eval_spec else None,
-                        parsing_spec={
-                            **(eval_spec.parsing_spec if eval_spec and eval_spec.parsing_spec else {}),
-                            "output_format_config": get_effective_output_format_config(db, exp.user_id),
-                        }
-                    )
+                    # Invoke Model (bounded with 160s timeout so hung sockets cannot freeze the queue)
+                    try:
+                        response = await asyncio.wait_for(
+                            llm_manager.invoke_model(
+                                model_id=model_id,
+                                prompt=prompt,
+                                system_prompt=exp.system_prompt,
+                                api_keys=api_keys,
+                                row_context=row,
+                                eval_spec=eval_spec,
+                                output_schema=eval_spec.output_schema if eval_spec else None,
+                                parsing_spec={
+                                    **(eval_spec.parsing_spec if eval_spec and eval_spec.parsing_spec else {}),
+                                    "output_format_config": get_effective_output_format_config(db, exp.user_id),
+                                }
+                            ),
+                            timeout=160.0,
+                        )
+                    except asyncio.TimeoutError:
+                        provider = model_id.split("/")[0] if "/" in model_id else "unknown"
+                        response = LLMResponse(
+                            model_id=model_id,
+                            provider=provider,
+                            raw_response="",
+                            parsed_json={},
+                            is_valid_json=False,
+                            latency_ms=160000.0,
+                            prompt_tokens=0,
+                            completion_tokens=0,
+                            estimated_cost_usd=0.0,
+                            success=False,
+                            error_message="TimeoutError: El modelo superó el límite de 160s por fila.",
+                        )
 
 
                     row_result = {
@@ -821,6 +916,9 @@ class ExperimentQueueManager:
                     eval_spec_dict["_runtime_phase"] = "processing_rows"
                     eval_spec_dict["_current_row"] = min(s_idx + 2, total_rows)
                     exp.eval_spec = eval_spec_dict
+                    flag_modified(exp, "raw_results")
+                    flag_modified(exp, "summaries")
+                    flag_modified(exp, "eval_spec")
                     db.commit()
 
                     # Emit progressive sample update
@@ -917,8 +1015,11 @@ class ExperimentQueueManager:
             }
             await self.broadcast(exp_id, "experiment_completed", completion_payload)
 
+        except asyncio.CancelledError:
+            raise
         except Exception as e:
             print(f"[ExperimentQueue] Error running experiment {exp_id}: {e}")
+            db.rollback()
             exp = db.query(Experiment).filter(Experiment.id == exp_id).first()
             if exp:
                 exp.status = "failed"

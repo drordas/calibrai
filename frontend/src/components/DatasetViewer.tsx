@@ -3,6 +3,11 @@ import { DatasetSummary, PaginatedRowsResponse } from "../types";
 import { fetchPaginatedRows, uploadDataset, deleteDataset, fetchCompatibleGroundTruths, CompatibleGroundTruth, DuplicateDatasetError, DuplicateDatasetMatch } from "../services/api";
 import { useTranslation } from "../i18n";
 import {
+  TOUR_DEMO_COMPAT_GT,
+  TOUR_DEMO_DATASET_ID,
+  TOUR_DEMO_ROWS,
+} from "../data/tourDemoData";
+import {
   Database,
   Upload,
   Search,
@@ -202,6 +207,11 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
       updateSelectedGtIds([]);
       return;
     }
+    if (selectedDataset.id === TOUR_DEMO_DATASET_ID) {
+      setCompatibleGroundTruths(TOUR_DEMO_COMPAT_GT);
+      setLoadingCompat(false);
+      return;
+    }
     setLoadingCompat(true);
     fetchCompatibleGroundTruths(selectedDataset.id)
       .then((res) => {
@@ -278,6 +288,11 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
   };
 
   const loadRows = async (dsId: string, newOffset: number, newLimit: number, q: string) => {
+    if (dsId === TOUR_DEMO_DATASET_ID) {
+      setPaginatedData(TOUR_DEMO_ROWS);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const data = await fetchPaginatedRows(dsId, newOffset, newLimit, undefined, q);
@@ -395,7 +410,10 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
     <div className="space-y-6">
       {/* Top Bar: Dataset Selection & Upload */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card className={`${selectedDataset ? "md:col-span-2" : "md:col-span-3"} neo-panel border-border shadow-spatial`}>
+        <Card
+          data-tour="tour-ds-corpus"
+          className={`${selectedDataset ? "md:col-span-2" : "md:col-span-3"} neo-panel border-border shadow-spatial`}
+        >
           <CardHeader className="flex flex-row items-center justify-between pb-3">
             <div>
               <CardTitle className="text-sm font-semibold flex items-center gap-2 text-foreground">
@@ -419,6 +437,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
               <Button
                 variant="outline"
                 size="sm"
+                data-tour="tour-ds-upload"
                 asChild
                 disabled={uploading}
                 className="bg-primary/10 hover:bg-primary/20 text-primary border-primary/30 text-xs font-semibold shadow-sm cursor-pointer"
@@ -582,7 +601,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
       </div>
 
       {/* Ground Truth Datasets Section (Always in 2nd position directly below Corpus) */}
-      <Card className="neo-panel border-border shadow-spatial">
+      <Card data-tour="tour-ds-gt" className="neo-panel border-border shadow-spatial">
         <CardHeader className="flex flex-row items-center justify-between pb-3">
           <div>
             <CardTitle className="text-sm font-semibold flex items-center gap-2 text-foreground">
@@ -873,7 +892,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
 
       {/* Column Role Assignment Bar (shown below Ground Truth when a dataset is selected) */}
       {selectedDataset && (
-        <Card className="neo-panel border-border shadow-spatial">
+        <Card data-tour="tour-ds-columns" className="neo-panel border-border shadow-spatial">
           <CardHeader className="pb-3">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div>
