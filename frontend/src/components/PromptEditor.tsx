@@ -5868,7 +5868,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                     <>
                       {otherIssues.length === 0 && !hasMissingVars && unusedPromptVars.length === 0 && (
                         <Alert className="bg-emerald-500/10 border-emerald-500/25 text-emerald-600 dark:text-emerald-400 text-xs py-2.5">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                          <CheckCircle2 className="w-4 h-4" />
                           <AlertTitle className="text-xs font-bold">{t("prompt.checksSuccessTitle")}</AlertTitle>
                           <AlertDescription className="text-[11px] opacity-80 mt-0.5">
                             {t("prompt.checksSuccessDesc")}
@@ -5878,7 +5878,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
 
                       {unusedPromptVars.length > 0 && (
                         <Alert className="py-2 text-xs bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400">
-                          <AlertTriangle className="w-4 h-4 text-amber-500" />
+                          <AlertTriangle className="w-4 h-4" />
                           <AlertTitle className="text-xs font-semibold ml-2">
                             {t("linterExtra.unusedPromptTitle")}
                           </AlertTitle>
@@ -5921,9 +5921,9 @@ const calibraiJsonEditorTheme = EditorView.theme({
                             {isError ? (
                               <AlertCircle className="w-4 h-4" />
                             ) : isWarning ? (
-                              <AlertTriangle className="w-4 h-4 text-amber-500" />
+                              <AlertTriangle className="w-4 h-4" />
                             ) : (
-                              <Info className="w-4 h-4 text-primary" />
+                              <Info className="w-4 h-4" />
                             )}
                             <AlertTitle className="text-xs font-medium ml-2">{issue.message}</AlertTitle>
                             {issue.suggestion && (

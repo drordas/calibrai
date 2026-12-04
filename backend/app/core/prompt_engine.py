@@ -764,7 +764,20 @@ REGLAS DE EVALUACIÓN:
                 ))
 
         # Issue 3: Validate computed evaluation-specs
-        output_keys = set(eval_spec.output_schema.keys()) if eval_spec.output_schema else set()
+        def _collect_schema_paths(schema_obj: Any, prefix: str = "") -> tuple[set, set]:
+            paths = set()
+            leaves = set()
+            if isinstance(schema_obj, dict):
+                for k, v in schema_obj.items():
+                    p = f"{prefix}.{k}" if prefix else k
+                    paths.add(p)
+                    leaves.add(k)
+                    sub_paths, sub_leaves = _collect_schema_paths(v, p)
+                    paths |= sub_paths
+                    leaves |= sub_leaves
+            return paths, leaves
+
+        output_keys, output_leaves = _collect_schema_paths(eval_spec.output_schema)
         defined_spec_names = set()
         for cs in eval_spec.computed_specs:
             if cs.name in defined_spec_names:
@@ -774,7 +787,14 @@ REGLAS DE EVALUACIÓN:
                 ))
             defined_spec_names.add(cs.name)
             for arg in cs.arguments:
-                if arg not in output_keys and arg not in dataset_cols and arg not in defined_spec_names and arg != cs.name:
+                in_nested_leaves = bool(getattr(cs, "apply_to_nested", False) and arg in output_leaves)
+                if (
+                    arg not in output_keys
+                    and not in_nested_leaves
+                    and arg not in dataset_cols
+                    and arg not in defined_spec_names
+                    and arg != cs.name
+                ):
                     issues.append(PromptValidationIssue(
                         severity="warning",
                         message=f"La spec '{cs.name}' usa la variable '{arg}', que no está en el esquema de output ni en specs previas."

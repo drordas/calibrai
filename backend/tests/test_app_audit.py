@@ -383,6 +383,47 @@ class TestRetryHelpersAndAccessControl(unittest.TestCase):
             _assert_dataset_access("ds_1", other_user, db_forbidden)
         self.assertEqual(ctx.exception.status_code, 403)
 
+    def test_validate_prompt_nested_spec_argument_no_false_warning(self):
+        pe = PromptEngine()
+        tpl = """Analyze {review_comment}.
+=================
+OUTPUT FORMAT
+=================
+brand_awareness
+sentiment:
+markers_positive:
+```json
+{
+  "brand_awareness": {
+    "sentiment": "string",
+    "markers_positive": ["string"]
+  }
+}
+```
+```evaluation-spec
+task_type: aspect_polarity
+computed_specs:
+  - name: sentiment
+    function: conditional_rule
+    arguments:
+      - brand_awareness.sentiment
+      - markers_positive
+    apply_to_nested: true
+    rules:
+      - condition: len(markers_positive) > 0
+        value: Positive
+```
+"""
+        req = PromptValidationRequest(
+            dataset_id="ds_dummy",
+            template=tpl,
+            system_prompt="",
+            allowed_columns=["review_id", "review_comment"],
+        )
+        res = pe.validate_prompt(req)
+        msgs = [i.message for i in res.issues]
+        self.assertFalse(any("no está en el esquema de output" in m for m in msgs))
+
 
 if __name__ == "__main__":
     unittest.main()
