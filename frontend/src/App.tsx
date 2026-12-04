@@ -33,6 +33,7 @@ import {
   exportExperimentModelsJson,
 } from "./services/api";
 import { LoginPage } from "./components/LoginPage";
+import { LandingPage } from "./components/LandingPage";
 import { DatasetViewer } from "./components/DatasetViewer";
 
 const SavedBenchmarksModal = React.lazy(() => import("./components/SavedBenchmarksModal"));
@@ -123,6 +124,7 @@ import {
 export function App() {
   const { t, syncWithUserConfig } = useTranslation();
   const [isDark, setIsDark] = useState<boolean>(false);
+  const [authView, setAuthView] = useState<"landing" | "login" | "register">("landing");
   const [showExportJsonModal, setShowExportJsonModal] = useState(false);
   const [exportSelectedModelIds, setExportSelectedModelIds] = useState<string[]>([]);
   const [isExportingJson, setIsExportingJson] = useState(false);
@@ -952,7 +954,24 @@ export function App() {
   }
 
   if (!currentUser) {
-    return <LoginPage onLoginSuccess={handleLoginSuccess} />;
+    if (authView === "landing") {
+      return (
+        <LandingPage
+          onLoginClick={() => setAuthView("login")}
+          onRegisterClick={() => setAuthView("register")}
+          isDark={isDark}
+          onToggleTheme={() => setIsDark(!isDark)}
+        />
+      );
+    }
+    return (
+      <LoginPage
+        key={authView}
+        initialMode={authView === "register" ? "register" : "login"}
+        onBackToLanding={() => setAuthView("landing")}
+        onLoginSuccess={handleLoginSuccess}
+      />
+    );
   }
 
   const hasBenchmarkResults = Object.keys(summaries).length > 0;

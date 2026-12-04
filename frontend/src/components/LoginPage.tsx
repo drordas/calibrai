@@ -6,6 +6,7 @@ import { LanguageSelector } from "./LanguageSelector";
 import {
   Lock,
   User as UserIcon,
+  ArrowLeft,
   ArrowRight,
   Eye,
   EyeOff,
@@ -26,11 +27,17 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 
 interface LoginPageProps {
   onLoginSuccess: (user: User, config: UserConfig) => void;
+  initialMode?: "login" | "register";
+  onBackToLanding?: () => void;
 }
 
-export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
+export const LoginPage: React.FC<LoginPageProps> = ({
+  onLoginSuccess,
+  initialMode = "login",
+  onBackToLanding,
+}) => {
   const { t, language, syncWithUserConfig } = useTranslation();
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<"login" | "register">(initialMode);
   const [username, setUsername] = useState<string>("");
   const [fullName, setFullName] = useState<string>("");
   const [password, setPassword] = useState<string>("");
@@ -73,6 +80,21 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
   return (
     <div className="min-h-screen w-full flex flex-col items-center justify-center p-4 bg-background select-none relative">
+      {/* Top Back to Landing */}
+      {onBackToLanding && (
+        <div className="absolute top-4 left-4 sm:top-6 sm:left-6">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onBackToLanding}
+            className="h-8 px-2.5 text-xs gap-1.5 rounded-sm border-border cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>{t("landing.back")}</span>
+          </Button>
+        </div>
+      )}
       {/* Top Language Selector */}
       <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
         <LanguageSelector variant="outline" showLabel={true} />
