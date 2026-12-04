@@ -4,6 +4,7 @@ import {
   DatasetSummary,
   ContextCalculationResponse,
   DetectVramResponse,
+  RetryConfig,
 } from "../types";
 import { useTranslation } from "../i18n";
 import {
@@ -88,6 +89,12 @@ import { Badge } from "@/components/ui/badge";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -126,6 +133,8 @@ interface ModelSelectorProps {
   template?: string;
   systemPrompt?: string;
   taskType?: string;
+  retryConfig?: RetryConfig;
+  setRetryConfig?: (cfg: RetryConfig) => void;
 }
 
 export const ModelSelector: React.FC<ModelSelectorProps> = ({
@@ -148,6 +157,14 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
   template = "",
   systemPrompt = "",
   taskType = "numeric_math",
+  retryConfig = {
+    mode: "manual",
+    duration_hours: 1,
+    duration_days: 0,
+    interval_mode: "app",
+    interval_seconds: 60,
+  },
+  setRetryConfig,
 }) => {
   const { t } = useTranslation();
   // Ollama Temperature state (bulk vs individual)
@@ -959,403 +976,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 w-full sm:w-auto">
-            <Label className="text-xs font-semibold text-muted-foreground whitespace-nowrap">
-              {t("models.sampleSizeLabel")}
-            </Label>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <Button
-                size="sm"
-                type="button"
-                variant={sampleSize === maxSamples ? "default" : "secondary"}
-                onClick={() => setSampleSize(maxSamples)}
-                className={`h-8 px-3 text-xs font-semibold transition-all ${
-                  sampleSize === maxSamples ? "shadow-md shadow-primary/20 font-bold" : ""
-                }`}
-              >
-                {t("models.totalDatasetRows", { count: maxSamples })}
-              </Button>
-
-              <span className="text-[10px] text-muted-foreground font-mono">{t("models.quickTest")}</span>
-
-              {[10, 25, 50, 100].map((num) => (
-                <Button
-                  key={num}
-                  size="sm"
-                  type="button"
-                  variant={sampleSize === num ? "default" : "outline"}
-                  onClick={() => setSampleSize(Math.min(num, maxSamples))}
-                  className={`h-8 px-2 text-xs font-mono font-semibold transition-all ${
-                    sampleSize === num ? "shadow-md shadow-primary/20 bg-primary text-primary-foreground" : ""
-                  }`}
-                >
-                  {num}
-                </Button>
-              ))}
-
-              <div className="flex items-center gap-1 ml-1">
-                <Input
-                  type="number"
-                  min={1}
-                  max={maxSamples}
-                  value={sampleSize}
-                  onChange={(e) => {
-                    const val = parseInt(e.target.value, 10);
-                    if (!isNaN(val)) {
-                      setSampleSize(Math.max(1, Math.min(val, maxSamples)));
-                    }
-                  }}
-                  className="w-20 h-8 text-xs font-mono font-bold bg-background/80"
-                />
-                <span className="text-[11px] text-muted-foreground font-mono">{t("common.rows")}</span>
-              </div>
-            </div>
-          </div>
         </div>
-
-        {/* BATCH CONCURRENCY & PARALLEL SLIDER */}
-        <div className="pt-3 border-t border-border/50 space-y-2.5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Zap className="w-4 h-4 text-amber-400 shrink-0" />
-              <span className="text-xs font-bold text-foreground">
-                {t("models.concurrencyBatchTitle")}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {batchSize === 1 ? (
-                <Badge variant="outline" className="text-xs font-mono bg-muted/30 text-foreground border-border/80">
-                  {t("models.modeSequential")}
-                </Badge>
-              ) : (
-                <Badge variant="outline" className="text-xs font-mono bg-amber-500/15 text-amber-300 border-amber-500/30 font-bold gap-1">
-                  <Zap className="w-3 h-3 text-amber-400" />
-                  <span>{t("models.batchConcurrent", { size: batchSize })}</span>
-                </Badge>
-              )}
-            </div>
-          </div>
-
-          <div className="space-y-1.5 px-0.5">
-            <Slider
-              min={1}
-              max={maxBatchSize}
-              step={1}
-              value={[batchSize]}
-              onValueChange={(val) => setBatchSize && setBatchSize(val[0])}
-              disabled={maxBatchSize <= 1}
-              className="py-1 cursor-pointer"
-            />
-            <div className="flex items-center justify-between text-[10px] font-mono text-muted-foreground">
-              <span>1 ({t("models.strictSequential")})</span>
-              {estimatedVramWithBatch && (
-                <span className="text-emerald-400/90 font-semibold">
-                  {t("models.vramWithBatch", { est: estimatedVramWithBatch, total: systemVramGb ?? "?" })}
-                </span>
-              )}
-              <span>{t("models.maxSafeFlows", { count: maxBatchSize })}</span>
-            </div>
-          </div>
-
-          {maxBatchSize > 1 ? (
-            <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span>
-                {t("models.speedupBatch", { speedup: batchSize, rows: batchSize, vram: systemVramGb ?? "?" })}
-              </span>
-            </p>
-          ) : (
-            <p className="text-[11px] text-amber-400/90 flex items-center gap-1.5">
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {bottleneckModelName
-                  ? t("models.vramTightWarning", { model: bottleneckModelName })
-                  : t("models.selectModelForBatch")}
-              </span>
-            </p>
-          )}
-        </div>
-      </Card>
-
-      {/* SECTION 1: Active Models in this Experiment */}
-      <Card className="neo-panel border-border shadow-spatial p-5 space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-border">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-            <h4 className="text-sm font-bold text-foreground font-display">
-              {t("models.activeModelsTitle")}
-            </h4>
-          </div>
-          <Badge
-            variant={selectedModelIds.length > 0 ? "default" : "outline"}
-            className={`text-xs font-mono px-2.5 py-0.5 ${
-              selectedModelIds.length > 0
-                ? "bg-primary text-primary-foreground font-bold shadow-sm"
-                : "text-muted-foreground border-border/80"
-            }`}
-          >
-            {selectedModelIds.length === 1
-              ? t("models.activeModelsCountSingular")
-              : t("models.activeModelsCountPlural", { count: selectedModelIds.length })}
-          </Badge>
-        </div>
-
-        {/* Global Ollama Temperature Controls */}
-        {(() => {
-          const selectedOllamaModelCount = selectedModelIds.filter((id) => getModelDetails(id).provider === "ollama").length;
-          if (selectedOllamaModelCount === 0) return null;
-
-          return (
-            <div className="p-4 rounded-xl border border-primary/20 bg-primary/5 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <Thermometer className="w-4 h-4 text-amber-500" />
-                    <span className="text-xs font-bold text-foreground">
-                      {t("models.ollamaTempConfigTitle")}
-                    </span>
-                    <Badge variant="outline" className="text-[10px] font-mono border-primary/30 text-primary">
-                      {selectedOllamaModelCount} {selectedOllamaModelCount === 1 ? "modelo Ollama" : "modelos Ollama"}
-                    </Badge>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    {t("models.ollamaTempConfigDesc")}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2 bg-background/80 px-3 py-1.5 rounded-lg border border-border/60 shrink-0">
-                  <Switch
-                    id="toggle-same-temp"
-                    checked={isSameOllamaTemp}
-                    onCheckedChange={handleToggleSameTemp}
-                  />
-                  <Label htmlFor="toggle-same-temp" className="text-xs font-medium cursor-pointer">
-                    {t("models.applySameTempToAll")}
-                  </Label>
-                </div>
-              </div>
-
-              {isSameOllamaTemp && (
-                <div className="pt-2 border-t border-border/40 flex flex-col sm:flex-row sm:items-center gap-4">
-                  <div className="flex items-center gap-2 min-w-[220px]">
-                    <span className="text-xs font-semibold text-foreground">
-                      {t("models.globalTempLabel")}:
-                    </span>
-                    <span className="font-mono text-sm font-bold text-primary">
-                      {commonOllamaTemp.toFixed(2)}
-                    </span>
-                    <Badge
-                      variant="outline"
-                      className={`text-[9px] px-1.5 py-0 ${
-                        commonOllamaTemp === 0.8
-                          ? "bg-muted text-muted-foreground"
-                          : "bg-amber-500/10 text-amber-500 border-amber-500/30 font-bold"
-                      }`}
-                    >
-                      {commonOllamaTemp === 0.8
-                        ? t("models.defaultTempBadge")
-                        : t("models.customTempBadge")}
-                    </Badge>
-                  </div>
-
-                  <div className="flex-1 flex items-center gap-3">
-                    <Slider
-                      min={0}
-                      max={1.5}
-                      step={0.05}
-                      value={[commonOllamaTemp]}
-                      onValueChange={([val]) => handleCommonTempChange(val)}
-                      className="flex-1"
-                    />
-                    <Input
-                      type="number"
-                      min={0}
-                      max={2.0}
-                      step={0.05}
-                      value={commonOllamaTemp}
-                      onChange={(e) => handleCommonTempChange(parseFloat(e.target.value) || 0.0)}
-                      className="w-16 h-7 text-xs font-mono p-1 text-center bg-background border-border/80"
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleCommonTempChange(0.8)}
-                      className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1 border border-border/40"
-                      title={t("models.resetDefault")}
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>{t("models.resetDefault")}</span>
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })()}
-
-        {selectedModelIds.length === 0 ? (
-          <div className="py-8 px-4 text-center border border-dashed border-border/70 rounded-2xl bg-muted/10 space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto">
-              <Cpu className="w-6 h-6 animate-pulse" />
-            </div>
-            <div className="space-y-1">
-              <h5 className="text-sm font-bold text-foreground">
-                {t("models.noModelsTitle")}
-              </h5>
-              <p className="text-xs text-muted-foreground max-w-md mx-auto leading-relaxed">
-                {t("models.noModelsDesc")}
-              </p>
-            </div>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {selectedModelIds.map((id, index) => {
-              const details = getModelDetails(id);
-              const isLocal = details.is_local || details.provider === "ollama";
-              const vramReq = isLocal ? computeModelVramRequirement(details, requiredContextTokens) : null;
-              const exceedsVram = Boolean(vramReq && !vramReq.fitsInVram);
-
-              return (
-                <div
-                  key={id}
-                  className={`p-3.5 rounded-xl border shadow-sm transition-all flex flex-col justify-between gap-3 group relative ${
-                    exceedsVram
-                      ? "border-destructive/50 bg-destructive/10"
-                      : "border-primary/30 bg-primary/5 hover:bg-primary/10"
-                  }`}
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="w-5 h-5 rounded-full bg-primary/20 text-primary flex items-center justify-center text-[10px] font-bold font-mono">
-                        {index + 1}
-                      </span>
-                      {getProviderBadge(details.provider, details.is_local)}
-                      {vramReq && (
-                        <Badge
-                          variant="outline"
-                          className={`text-[10px] font-mono ${
-                            vramReq.fitsInVram
-                              ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
-                              : "bg-destructive/20 text-destructive border-destructive/40 font-bold"
-                          }`}
-                        >
-                          ~{vramReq.totalVramGb} GB VRAM
-                        </Badge>
-                      )}
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => removeModelFromExperiment(id)}
-                        className="w-7 h-7 ml-auto text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg"
-                        title={t("models.removeModelTooltip")}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
-                    </div>
-
-                    <div className="font-bold text-sm text-foreground tracking-tight break-all">
-                      {details.name}
-                    </div>
-
-                    {exceedsVram && vramReq && (
-                      <div className="flex items-start gap-1.5 p-2 rounded-lg bg-destructive/20 border border-destructive/30 text-[11px] text-destructive font-semibold">
-                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                        <span>
-                          {t("models.exceedsVramWarning", { req: vramReq.totalVramGb, avail: systemVramGb ?? 0 })}
-                        </span>
-                      </div>
-                    )}
-
-                    <p className="text-[11px] text-muted-foreground leading-relaxed line-clamp-2">
-                      {details.description}
-                    </p>
-                  </div>
-
-                  {details.provider === "ollama" && (
-                    <div className="pt-2 pb-1 border-t border-border/40 space-y-1.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-foreground flex items-center gap-1.5 text-[11px]">
-                          <Thermometer className="w-3.5 h-3.5 text-amber-500" />
-                          <span>{t("models.modelTempLabel")}</span>
-                        </span>
-                        {isSameOllamaTemp ? (
-                          <Badge variant="outline" className="text-[10px] bg-muted/40 font-mono text-muted-foreground">
-                            {t("models.syncedTemp", { temp: ((modelTemperatures && modelTemperatures[id]) ?? commonOllamaTemp).toFixed(2) })}
-                          </Badge>
-                        ) : (
-                          <div className="flex items-center gap-1.5">
-                            <Badge
-                              variant="outline"
-                              className={`text-[10px] font-mono ${
-                                ((modelTemperatures && modelTemperatures[id]) ?? 0.8) === 0.8
-                                  ? "bg-muted/40 text-muted-foreground"
-                                  : "bg-amber-500/10 text-amber-500 border-amber-500/30"
-                              }`}
-                            >
-                              {((modelTemperatures && modelTemperatures[id]) ?? 0.8) === 0.8
-                                ? t("models.defaultTempBadge")
-                                : t("models.customTempBadge")}
-                            </Badge>
-                            <span className="font-mono font-bold text-xs text-foreground">
-                              {((modelTemperatures && modelTemperatures[id]) ?? 0.8).toFixed(2)}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-
-                      {!isSameOllamaTemp && (
-                        <div className="flex items-center gap-2 pt-1">
-                          <Slider
-                            min={0}
-                            max={1.5}
-                            step={0.05}
-                            value={[((modelTemperatures && modelTemperatures[id]) ?? 0.8)]}
-                            onValueChange={([val]) => handleModelTempChange(id, val)}
-                            className="flex-1"
-                          />
-                          <Input
-                            type="number"
-                            min={0}
-                            max={2.0}
-                            step={0.05}
-                            value={((modelTemperatures && modelTemperatures[id]) ?? 0.8)}
-                            onChange={(e) => handleModelTempChange(id, parseFloat(e.target.value) || 0.0)}
-                            className="w-14 h-6 text-[11px] font-mono p-1 text-center bg-background border-border/80"
-                          />
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => handleModelTempChange(id, 0.8)}
-                            className="w-6 h-6 text-muted-foreground hover:text-foreground border border-border/40 rounded shrink-0"
-                            title={t("models.resetDefault")}
-                          >
-                            <RotateCcw className="w-3 h-3" />
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between pt-2 border-t border-border/40 text-[10px] font-mono text-muted-foreground">
-                    <span>
-                      {isLocal && vramReq
-                        ? t("models.kvTokens", { kv: vramReq.kvCacheGb, tokens: requiredContextTokens })
-                        : t("models.windowTokens", { tokens: Math.round(details.context_window / 1024) })}
-                    </span>
-                    <span>
-                      {details.is_local
-                        ? t("models.costLocal")
-                        : t("models.costPerMillionIn", { cost: details.cost_per_million_input.toFixed(2) })}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
       </Card>
 
       {/* SECTION 2: Add Models On Demand */}
@@ -2254,6 +1875,598 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
       </Card>
 
       {/* Save Connection Profile Dialog */}
+      {/* SECTION 1: Active Models in this Experiment */}
+      <Card className="neo-panel border-border shadow-spatial p-5 space-y-4">
+        <div className="flex items-center justify-between pb-3 border-b border-border">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            <h4 className="text-sm font-bold text-foreground font-display">
+              {t("models.activeModelsTitle")}
+            </h4>
+          </div>
+          <Badge
+            variant={selectedModelIds.length > 0 ? "default" : "outline"}
+            className={`text-xs font-mono px-2.5 py-0.5 ${
+              selectedModelIds.length > 0
+                ? "bg-primary text-primary-foreground font-bold shadow-sm"
+                : "text-muted-foreground border-border/80"
+            }`}
+          >
+            {selectedModelIds.length === 1
+              ? t("models.activeModelsCountSingular")
+              : t("models.activeModelsCountPlural", { count: selectedModelIds.length })}
+          </Badge>
+        </div>
+
+        {/* Global Ollama Temperature Controls */}
+        {(() => {
+          const selectedOllamaModelCount = selectedModelIds.filter((id) => getModelDetails(id).provider === "ollama").length;
+          if (selectedOllamaModelCount === 0) return null;
+
+          return (
+            <div className="p-4 rounded-xl border border-primary/20 bg-primary/5 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <Thermometer className="w-4 h-4 text-amber-500" />
+                    <span className="text-xs font-bold text-foreground">
+                      {t("models.ollamaTempConfigTitle")}
+                    </span>
+                    <TooltipProvider delayDuration={120}>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            className="inline-flex items-center justify-center text-muted-foreground hover:text-primary transition-colors cursor-help focus:outline-none"
+                            aria-label="Significado del valor de temperatura"
+                          >
+                            <Info className="w-3.5 h-3.5" />
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent
+                          side="top"
+                          align="start"
+                          collisionPadding={12}
+                          className="w-72 sm:w-80 max-w-[calc(100vw-24px)] p-3 bg-card text-foreground border border-border shadow-lg rounded-sm space-y-1.5 text-left font-sans normal-case whitespace-normal z-50"
+                        >
+                          <div className="text-xs font-serif font-bold text-foreground border-b border-border pb-1">
+                            ¿Qué es la temperatura?
+                          </div>
+                          <p className="text-[11px] text-muted-foreground leading-relaxed">
+                            Controla el grado de aleatoriedad en la generación de respuestas del modelo:
+                          </p>
+                          <ul className="space-y-1 text-[10px] font-mono text-foreground/90">
+                            <li>&bull; <strong>0.0 – 0.2:</strong> Respuestas deterministas, reproducibles y precisas (recomendado para evaluación y formato JSON estricto).</li>
+                            <li>&bull; <strong>0.4 – 0.8:</strong> Equilibrio entre consistencia y variedad (0.8 es el valor por defecto en Ollama).</li>
+                            <li>&bull; <strong>&gt; 1.0:</strong> Mayor creatividad y aleatoriedad, con más riesgo de variaciones o errores de formato.</li>
+                          </ul>
+                        </TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                    <Badge variant="outline" className="text-[10px] font-mono border-primary/30 text-primary">
+                      {selectedOllamaModelCount} {selectedOllamaModelCount === 1 ? "modelo Ollama" : "modelos Ollama"}
+                    </Badge>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    {t("models.ollamaTempConfigDesc")}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 bg-background/80 px-3 py-1.5 rounded-lg border border-border/60 shrink-0">
+                  <Switch
+                    id="toggle-same-temp"
+                    checked={isSameOllamaTemp}
+                    onCheckedChange={handleToggleSameTemp}
+                  />
+                  <Label htmlFor="toggle-same-temp" className="text-xs font-medium cursor-pointer">
+                    {t("models.applySameTempToAll")}
+                  </Label>
+                </div>
+              </div>
+
+              {isSameOllamaTemp && (
+                <div className="pt-2 border-t border-border/40 flex flex-col sm:flex-row sm:items-center gap-4">
+                  <div className="flex items-center gap-2 min-w-[220px]">
+                    <span className="text-xs font-semibold text-foreground">
+                      {t("models.globalTempLabel")}:
+                    </span>
+                    <span className="font-mono text-sm font-bold text-primary">
+                      {commonOllamaTemp.toFixed(2)}
+                    </span>
+                    <Badge
+                      variant="outline"
+                      className={`text-[9px] px-1.5 py-0 ${
+                        commonOllamaTemp === 0.8
+                          ? "bg-muted text-muted-foreground"
+                          : "bg-amber-500/10 text-amber-500 border-amber-500/30 font-bold"
+                      }`}
+                    >
+                      {commonOllamaTemp === 0.8
+                        ? t("models.defaultTempBadge")
+                        : t("models.customTempBadge")}
+                    </Badge>
+                  </div>
+
+                  <div className="flex-1 flex items-center gap-3">
+                    <Slider
+                      min={0}
+                      max={1.5}
+                      step={0.05}
+                      value={[commonOllamaTemp]}
+                      onValueChange={([val]) => handleCommonTempChange(val)}
+                      className="flex-1"
+                    />
+                    <Input
+                      type="number"
+                      min={0}
+                      max={2.0}
+                      step={0.05}
+                      value={commonOllamaTemp}
+                      onChange={(e) => handleCommonTempChange(parseFloat(e.target.value) || 0.0)}
+                      className="w-16 h-7 text-xs font-mono p-1 text-center bg-background border-border/80"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleCommonTempChange(0.8)}
+                      className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1 border border-border/40"
+                      title={t("models.resetDefault")}
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>{t("models.resetDefault")}</span>
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {selectedModelIds.length === 0 ? (
+          <div className="py-8 px-4 text-center border border-dashed border-border/70 rounded-2xl bg-muted/10 space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto">
+              <Cpu className="w-6 h-6 animate-pulse" />
+            </div>
+            <div className="space-y-1">
+              <h5 className="text-sm font-bold text-foreground">
+                {t("models.noModelsTitle")}
+              </h5>
+              <p className="text-xs text-muted-foreground max-w-md mx-auto leading-relaxed">
+                {t("models.noModelsDesc")}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {selectedModelIds.map((id, index) => {
+              const details = getModelDetails(id);
+              const isLocal = details.is_local || details.provider === "ollama";
+              const vramReq = isLocal ? computeModelVramRequirement(details, requiredContextTokens) : null;
+              const exceedsVram = Boolean(vramReq && !vramReq.fitsInVram);
+
+              return (
+                <div
+                  key={id}
+                  className={`p-3.5 rounded-xl border shadow-sm transition-all flex flex-col justify-between gap-3 group relative ${
+                    exceedsVram
+                      ? "border-destructive/50 bg-destructive/10"
+                      : "border-primary/30 bg-primary/5 hover:bg-primary/10"
+                  }`}
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="w-5 h-5 rounded-full bg-primary/20 text-primary flex items-center justify-center text-[10px] font-bold font-mono">
+                        {index + 1}
+                      </span>
+                      {getProviderBadge(details.provider, details.is_local)}
+                      {vramReq && (
+                        <Badge
+                          variant="outline"
+                          className={`text-[10px] font-mono ${
+                            vramReq.fitsInVram
+                              ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                              : "bg-destructive/20 text-destructive border-destructive/40 font-bold"
+                          }`}
+                        >
+                          ~{vramReq.totalVramGb} GB VRAM
+                        </Badge>
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => removeModelFromExperiment(id)}
+                        className="w-7 h-7 ml-auto text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg"
+                        title={t("models.removeModelTooltip")}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
+
+                    <div className="font-bold text-sm text-foreground tracking-tight break-all">
+                      {details.name}
+                    </div>
+
+                    {exceedsVram && vramReq && (
+                      <div className="flex items-start gap-1.5 p-2 rounded-lg bg-destructive/20 border border-destructive/30 text-[11px] text-destructive font-semibold">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>
+                          {t("models.exceedsVramWarning", { req: vramReq.totalVramGb, avail: systemVramGb ?? 0 })}
+                        </span>
+                      </div>
+                    )}
+
+                    <p className="text-[11px] text-muted-foreground leading-relaxed line-clamp-2">
+                      {details.description}
+                    </p>
+                  </div>
+
+                  {details.provider === "ollama" && (
+                    <div className="pt-2 pb-1 border-t border-border/40 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-foreground flex items-center gap-1.5 text-[11px]">
+                          <Thermometer className="w-3.5 h-3.5 text-amber-500" />
+                          <span>{t("models.modelTempLabel")}</span>
+                        </span>
+                        {isSameOllamaTemp ? (
+                          <Badge variant="outline" className="text-[10px] bg-muted/40 font-mono text-muted-foreground">
+                            {t("models.syncedTemp", { temp: ((modelTemperatures && modelTemperatures[id]) ?? commonOllamaTemp).toFixed(2) })}
+                          </Badge>
+                        ) : (
+                          <div className="flex items-center gap-1.5">
+                            <Badge
+                              variant="outline"
+                              className={`text-[10px] font-mono ${
+                                ((modelTemperatures && modelTemperatures[id]) ?? 0.8) === 0.8
+                                  ? "bg-muted/40 text-muted-foreground"
+                                  : "bg-amber-500/10 text-amber-500 border-amber-500/30"
+                              }`}
+                            >
+                              {((modelTemperatures && modelTemperatures[id]) ?? 0.8) === 0.8
+                                ? t("models.defaultTempBadge")
+                                : t("models.customTempBadge")}
+                            </Badge>
+                            <span className="font-mono font-bold text-xs text-foreground">
+                              {((modelTemperatures && modelTemperatures[id]) ?? 0.8).toFixed(2)}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {!isSameOllamaTemp && (
+                        <div className="flex items-center gap-2 pt-1">
+                          <Slider
+                            min={0}
+                            max={1.5}
+                            step={0.05}
+                            value={[((modelTemperatures && modelTemperatures[id]) ?? 0.8)]}
+                            onValueChange={([val]) => handleModelTempChange(id, val)}
+                            className="flex-1"
+                          />
+                          <Input
+                            type="number"
+                            min={0}
+                            max={2.0}
+                            step={0.05}
+                            value={((modelTemperatures && modelTemperatures[id]) ?? 0.8)}
+                            onChange={(e) => handleModelTempChange(id, parseFloat(e.target.value) || 0.0)}
+                            className="w-14 h-6 text-[11px] font-mono p-1 text-center bg-background border-border/80"
+                          />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => handleModelTempChange(id, 0.8)}
+                            className="w-6 h-6 text-muted-foreground hover:text-foreground border border-border/40 rounded shrink-0"
+                            title={t("models.resetDefault")}
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between pt-2 border-t border-border/40 text-[10px] font-mono text-muted-foreground">
+                    <span>
+                      {isLocal && vramReq
+                        ? t("models.kvTokens", { kv: vramReq.kvCacheGb, tokens: requiredContextTokens })
+                        : t("models.windowTokens", { tokens: Math.round(details.context_window / 1024) })}
+                    </span>
+                    <span>
+                      {details.is_local
+                        ? t("models.costLocal")
+                        : t("models.costPerMillionIn", { cost: details.cost_per_million_input.toFixed(2) })}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      {/* SECTION 3: Experiment Configuration */}
+      <Card className="neo-panel border-border shadow-spatial p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <h4 className="text-sm font-bold text-foreground font-display flex items-center gap-2">
+              <Cpu className="w-4 h-4 text-primary" />
+              <span>Configuración del Experimento</span>
+            </h4>
+            <p className="text-xs text-muted-foreground">
+              Define cuántas filas evaluar, el nivel de concurrencia y la política de reintentos ante fallos de conexión con los LLM.
+            </p>
+          </div>
+        </div>
+
+        <div className="pt-3 border-t border-border/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 w-full sm:w-auto">
+            <Label className="text-xs font-semibold text-muted-foreground whitespace-nowrap">
+              {t("models.sampleSizeLabel")}
+            </Label>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <Button
+                size="sm"
+                type="button"
+                variant={sampleSize === maxSamples ? "default" : "secondary"}
+                onClick={() => setSampleSize(maxSamples)}
+                className={`h-8 px-3 text-xs font-semibold transition-all ${
+                  sampleSize === maxSamples ? "shadow-md shadow-primary/20 font-bold" : ""
+                }`}
+              >
+                {t("models.totalDatasetRows", { count: maxSamples })}
+              </Button>
+
+              <span className="text-[10px] text-muted-foreground font-mono">{t("models.quickTest")}</span>
+
+              {[10, 25, 50, 100].map((num) => (
+                <Button
+                  key={num}
+                  size="sm"
+                  type="button"
+                  variant={sampleSize === num ? "default" : "outline"}
+                  onClick={() => setSampleSize(Math.min(num, maxSamples))}
+                  className={`h-8 px-2 text-xs font-mono font-semibold transition-all ${
+                    sampleSize === num ? "shadow-md shadow-primary/20 bg-primary text-primary-foreground" : ""
+                  }`}
+                >
+                  {num}
+                </Button>
+              ))}
+
+              <div className="flex items-center gap-1 ml-1">
+                <Input
+                  type="number"
+                  min={1}
+                  max={maxSamples}
+                  value={sampleSize}
+                  onChange={(e) => {
+                    const val = parseInt(e.target.value, 10);
+                    if (!isNaN(val)) {
+                      setSampleSize(Math.max(1, Math.min(val, maxSamples)));
+                    }
+                  }}
+                  className="w-20 h-8 text-xs font-mono font-bold bg-background/80"
+                />
+                <span className="text-[11px] text-muted-foreground font-mono">{t("common.rows")}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* BATCH CONCURRENCY & PARALLEL SLIDER */}
+        <div className="pt-3 border-t border-border/50 space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Zap className="w-4 h-4 text-amber-400 shrink-0" />
+              <span className="text-xs font-bold text-foreground">
+                {t("models.concurrencyBatchTitle")}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {batchSize === 1 ? (
+                <Badge variant="outline" className="text-xs font-mono bg-muted/30 text-foreground border-border/80">
+                  {t("models.modeSequential")}
+                </Badge>
+              ) : (
+                <Badge variant="outline" className="text-xs font-mono bg-amber-500/15 text-amber-300 border-amber-500/30 font-bold gap-1">
+                  <Zap className="w-3 h-3 text-amber-400" />
+                  <span>{t("models.batchConcurrent", { size: batchSize })}</span>
+                </Badge>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-1.5 px-0.5">
+            <Slider
+              min={1}
+              max={maxBatchSize}
+              step={1}
+              value={[batchSize]}
+              onValueChange={(val) => setBatchSize && setBatchSize(val[0])}
+              disabled={maxBatchSize <= 1}
+              className="py-1 cursor-pointer"
+            />
+            <div className="flex items-center justify-between text-[10px] font-mono text-muted-foreground">
+              <span>1 ({t("models.strictSequential")})</span>
+              {estimatedVramWithBatch && (
+                <span className="text-emerald-400/90 font-semibold">
+                  {t("models.vramWithBatch", { est: estimatedVramWithBatch, total: systemVramGb ?? "?" })}
+                </span>
+              )}
+              <span>{t("models.maxSafeFlows", { count: maxBatchSize })}</span>
+            </div>
+          </div>
+
+          {maxBatchSize > 1 ? (
+            <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>
+                {t("models.speedupBatch", { speedup: batchSize, rows: batchSize, vram: systemVramGb ?? "?" })}
+              </span>
+            </p>
+          ) : (
+            <p className="text-[11px] text-amber-400/90 flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {bottleneckModelName
+                  ? t("models.vramTightWarning", { model: bottleneckModelName })
+                  : t("models.selectModelForBatch")}
+              </span>
+            </p>
+          )}
+        </div>
+
+
+        {/* RETRY POLICY CONFIGURATION */}
+        <div className="pt-4 border-t border-border/50 space-y-3">
+          <div className="space-y-0.5">
+            <h5 className="text-xs font-bold text-foreground">
+              Configuración de Reintentos ante Errores de Conexión
+            </h5>
+            <p className="text-[11px] text-muted-foreground">
+              Elige cómo actuar si un modelo sufre errores transitorios (503, 429, timeout) o fallos de conexión. Los errores permanentes (400/401/403/404) detienen ese modelo y lo excluyen en rojo.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {[
+              {
+                id: "auto" as const,
+                title: "Automático (Auto)",
+                desc: "Reintenta en round-robin durante una ventana configurable.",
+              },
+              {
+                id: "manual" as const,
+                title: "Manual",
+                desc: "Muestra el informe de errores y botón para reintentar en el panel.",
+              },
+              {
+                id: "omit" as const,
+                title: "Sin reintentos (Omitir)",
+                desc: "Si un modelo falla (total o parcialmente), se omite de los resultados sin borrarlo.",
+              },
+            ].map((opt) => {
+              const active = retryConfig.mode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setRetryConfig && setRetryConfig({ ...retryConfig, mode: opt.id })}
+                  className={`text-left p-2.5 rounded-sm border transition-colors cursor-pointer space-y-0.5 ${
+                    active
+                      ? "border-primary bg-primary/10 text-foreground"
+                      : "border-border bg-background/50 hover:bg-muted text-muted-foreground"
+                  }`}
+                >
+                  <div className="text-xs font-bold text-foreground">{opt.title}</div>
+                  <div className="text-[11px] leading-snug text-muted-foreground">{opt.desc}</div>
+                </button>
+              );
+            })}
+          </div>
+
+          {retryConfig.mode === "auto" && (
+            <div className="p-3 rounded-sm border border-primary/30 bg-primary/5 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-[11px] font-semibold text-foreground">
+                    Duración máxima de reintentos automáticos
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1">
+                      <Input
+                        type="number"
+                        min={0}
+                        max={30}
+                        value={retryConfig.duration_days}
+                        onChange={(e) =>
+                          setRetryConfig &&
+                          setRetryConfig({
+                            ...retryConfig,
+                            duration_days: Math.max(0, parseInt(e.target.value || "0", 10) || 0),
+                          })
+                        }
+                        className="w-16 h-8 text-xs font-mono bg-background"
+                      />
+                      <span className="text-[11px] text-muted-foreground">días</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Input
+                        type="number"
+                        min={0}
+                        max={23}
+                        value={retryConfig.duration_hours}
+                        onChange={(e) =>
+                          setRetryConfig &&
+                          setRetryConfig({
+                            ...retryConfig,
+                            duration_hours: Math.max(0, Math.min(23, parseInt(e.target.value || "0", 10) || 0)),
+                          })
+                        }
+                        className="w-16 h-8 text-xs font-mono bg-background"
+                      />
+                      <span className="text-[11px] text-muted-foreground">horas</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-[11px] font-semibold text-foreground">
+                    Intervalo entre reintentos
+                  </Label>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={retryConfig.interval_mode === "app" ? "default" : "outline"}
+                      onClick={() =>
+                        setRetryConfig && setRetryConfig({ ...retryConfig, interval_mode: "app" })
+                      }
+                      className="h-8 px-2.5 text-xs rounded-sm"
+                    >
+                      Decidido por la app
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={retryConfig.interval_mode === "custom" ? "default" : "outline"}
+                      onClick={() =>
+                        setRetryConfig && setRetryConfig({ ...retryConfig, interval_mode: "custom" })
+                      }
+                      className="h-8 px-2.5 text-xs rounded-sm"
+                    >
+                      Personalizado
+                    </Button>
+                    {retryConfig.interval_mode === "custom" && (
+                      <div className="flex items-center gap-1">
+                        <Input
+                          type="number"
+                          min={5}
+                          max={3600}
+                          value={retryConfig.interval_seconds}
+                          onChange={(e) =>
+                            setRetryConfig &&
+                            setRetryConfig({
+                              ...retryConfig,
+                              interval_seconds: Math.max(5, parseInt(e.target.value || "60", 10) || 60),
+                            })
+                          }
+                          className="w-20 h-8 text-xs font-mono bg-background"
+                        />
+                        <span className="text-[11px] text-muted-foreground">seg</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </Card>
+
       <Dialog
         open={Boolean(saveProfileModal?.open)}
         onOpenChange={(open) => {

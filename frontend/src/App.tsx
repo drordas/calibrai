@@ -9,6 +9,7 @@ import {
   SavedBenchmarkDetail,
   ExperimentSummary,
   AppNotification,
+  RetryConfig,
 } from "./types";
 import {
   fetchDatasets,
@@ -155,6 +156,13 @@ export function App() {
   const [modelTemperatures, setModelTemperatures] = useState<Record<string, number>>({});
   const [sampleSize, setSampleSize] = useState<number>(25);
   const [batchSize, setBatchSize] = useState<number>(1);
+  const [retryConfig, setRetryConfig] = useState<RetryConfig>({
+    mode: "manual",
+    duration_hours: 1,
+    duration_days: 0,
+    interval_mode: "app",
+    interval_seconds: 60,
+  });
   const [apiKeys, setApiKeys] = useState<Record<string, string>>({});
 
   // Execution & Streaming states
@@ -851,7 +859,10 @@ export function App() {
   };
 
   const handleInspectExperimentResults = (exp: ExperimentDetail) => {
-    const omittedModels: string[] = exp.eval_spec?.omitted_models || [];
+    const omittedModels: string[] = [
+      ...(exp.eval_spec?.omitted_models || []),
+      ...(exp.eval_spec?.permanent_failed_models || []),
+    ];
     if (exp.summaries && Object.keys(exp.summaries).length > 0) {
       const filteredSummaries = Object.fromEntries(
         Object.entries(exp.summaries).filter(([mId]) => !omittedModels.includes(mId))
@@ -1819,6 +1830,8 @@ export function App() {
                       template={template}
                       systemPrompt={systemPrompt}
                       taskType={taskType}
+                      retryConfig={retryConfig}
+                      setRetryConfig={setRetryConfig}
                     />
                   </div>
                 ) : (
@@ -1907,6 +1920,7 @@ export function App() {
                   groundTruthDatasetId={groundTruthDatasetId}
                   groundTruthDatasetIds={groundTruthDatasetIds}
                   groundTruthName={groundTruthName}
+                  retryConfig={retryConfig}
                   initialConfig={initialLaunchConfig}
                   onLaunchSuccess={() => setCurrentMode("dashboard")}
                   onBackToModels={() => setWizardStep(3)}

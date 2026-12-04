@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   ExperimentSummary,
   ExperimentDetail,
@@ -13,6 +13,7 @@ import {
   pauseExperiment,
   resumeExperiment,
   retryFailedExperiment,
+  updateExperimentRetryConfig,
   toggleOmitExperimentModel,
   deleteExperimentModel,
   deleteExperiment,
@@ -155,13 +156,17 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
   }, [openDatasetsSignal]);
 
   // Load all experiments on mount and on poll so tab & dropdown counts stay accurate
+  const isFetchingListRef = useRef(false);
   const loadExperimentsList = async () => {
+    if (isFetchingListRef.current) return;
+    isFetchingListRef.current = true;
     try {
       const data = await fetchExperiments();
       setExperiments(data);
     } catch (err) {
       console.error("Error loading experiments:", err);
     } finally {
+      isFetchingListRef.current = false;
       setLoading(false);
     }
   };
@@ -177,11 +182,13 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
   const handlePause = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     setActionLoadingId(id);
+    setDashboardError(null);
     try {
       await pauseExperiment(id);
       await loadExperimentsList();
-    } catch (err) {
+    } catch (err: any) {
       console.error("Error pausing experiment:", err);
+      setDashboardError(err?.message || t("common.error"));
     } finally {
       setActionLoadingId(null);
     }
@@ -191,11 +198,13 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
   const handleResume = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     setActionLoadingId(id);
+    setDashboardError(null);
     try {
       await resumeExperiment(id);
       await loadExperimentsList();
-    } catch (err) {
+    } catch (err: any) {
       console.error("Error resuming experiment:", err);
+      setDashboardError(err?.message || t("common.error"));
     } finally {
       setActionLoadingId(null);
     }
@@ -253,6 +262,24 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
     setDashboardError(null);
     try {
       await deleteExperimentModel(expId, modelId);
+      await loadExperimentsList();
+    } catch (err: any) {
+      setDashboardError(err?.message || t("common.error"));
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleChangeRetryMode = async (
+    expId: string,
+    mode: "auto" | "manual" | "omit",
+    e: React.MouseEvent
+  ) => {
+    e.stopPropagation();
+    setActionLoadingId(expId);
+    setDashboardError(null);
+    try {
+      await updateExperimentRetryConfig(expId, { mode });
       await loadExperimentsList();
     } catch (err: any) {
       setDashboardError(err?.message || t("common.error"));
@@ -376,8 +403,9 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
         setActiveExpDetail(detail);
         setShowDetailModal(true);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error("Error loading experiment detail:", err);
+      setDashboardError(err?.message || t("common.error"));
     }
   };
 
@@ -871,14 +899,23 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                             const okRate = modelSummary
                               ? Math.min(modelSummary.success_rate ?? 100, modelSummary.json_validity_rate ?? 100)
                               : 0;
+                            const permanentFailedModels: string[] = exp.eval_spec?.permanent_failed_models || [];
+                            const isPermFailed = permanentFailedModels.includes(m);
                             const hasModelErrors =
                               isFailedModel ||
+                              isPermFailed ||
                               Boolean(isModelDone && modelSummary && okRate < 100);
                             const isTotalFailure =
+                              isPermFailed ||
                               (isFailedModel && !hasSummaryData) ||
                               (isModelDone && hasModelErrors && (!hasSummaryData || okRate <= 0));
                             const isPartialFailure =
-                              isModelDone && hasModelErrors && hasSummaryData && okRate > 0 && okRate < 100;
+                              !isPermFailed &&
+                              isModelDone &&
+                              hasModelErrors &&
+                              hasSummaryData &&
+                              okRate > 0 &&
+                              okRate < 100;
 
                             let badgeClass = "bg-muted border border-border text-muted-foreground";
                             if (isCurrentRunning) {
@@ -1063,20 +1100,36 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                             </ul>
                           </div>
                           {(!exp.is_shared || exp.share_mode === "edit") && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              disabled={isActionLoading || chosenRetryIds.length === 0}
-                              onClick={(e) => handleRetryFailed(exp.id, chosenRetryIds, e)}
-                              title={t("dashboard.retryFailedTitle")}
-                              className="h-7 px-2.5 text-xs font-medium border-destructive/40 text-destructive hover:bg-destructive/10 gap-1.5 rounded-md shrink-0 self-start sm:self-center"
-                            >
-                              <RotateCcw className="w-3 h-3" />
-                              <span>
-                                {t("dashboard.retryFailed")} ({chosenRetryIds.length})
-                              </span>
-                            </Button>
+                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5 shrink-0 self-start sm:self-center">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={isActionLoading || chosenRetryIds.length === 0}
+                                onClick={(e) => handleRetryFailed(exp.id, chosenRetryIds, e)}
+                                title={t("dashboard.retryFailedTitle")}
+                                className="h-7 px-2.5 text-xs font-medium border-destructive/40 text-destructive hover:bg-destructive/10 gap-1.5 rounded-md"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                <span>
+                                  {t("dashboard.retryFailed")} ({chosenRetryIds.length})
+                                </span>
+                              </Button>
+                              {exp.eval_spec?._retry_runtime?.expired && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={isActionLoading}
+                                  onClick={(e) => handleChangeRetryMode(exp.id, "omit", e)}
+                                  title="Omitir modelos fallidos de los resultados"
+                                  className="h-7 px-2.5 text-xs font-medium border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 gap-1.5 rounded-md"
+                                >
+                                  <EyeOff className="w-3 h-3" />
+                                  <span>Omitir fallidos</span>
+                                </Button>
+                              )}
+                            </div>
                           )}
                         </div>
                       );
@@ -1172,6 +1225,42 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                               <Progress value={modelProgressPct} className="h-1.5 bg-muted" />
                             </div>
                           )}
+
+                          {/* Live Auto-Retry Telemetry Box */}
+                          {isProcessing && exp.eval_spec?._retry_runtime && (() => {
+                            const rr = exp.eval_spec._retry_runtime;
+                            const nowMs = Date.now();
+                            const remWindowSec = rr.expires_at
+                              ? Math.max(0, Math.round((new Date(rr.expires_at).getTime() - nowMs) / 1000))
+                              : 0;
+                            const nextSec = rr.next_retry_at
+                              ? Math.max(0, Math.round((new Date(rr.next_retry_at).getTime() - nowMs) / 1000))
+                              : 0;
+                            const fmtDur = (sec: number) => {
+                              const h = Math.floor(sec / 3600);
+                              const m = Math.floor((sec % 3600) / 60);
+                              const s = sec % 60;
+                              return h > 0 ? `${h}h ${m}m` : m > 0 ? `${m}m ${s}s` : `${s}s`;
+                            };
+                            return (
+                              <div className="p-2 rounded-sm border border-primary/30 bg-primary/5 text-[11px] space-y-1">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="font-semibold text-primary">
+                                    Reintento automático · Intento #{rr.attempts || 1}
+                                  </span>
+                                  <span className="font-mono text-muted-foreground">
+                                    {rr.waiting ? `Próximo en ${fmtDur(nextSec)} · ` : ""}
+                                    Restante: {fmtDur(remWindowSec)}
+                                  </span>
+                                </div>
+                                {rr.last_message && (
+                                  <p className="text-muted-foreground truncate" title={rr.last_message}>
+                                    Último mensaje LLM: {rr.last_message}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
                       );
                     })()}
@@ -1194,6 +1283,36 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                       </span>
                     )}
                     <div className="flex items-center gap-1.5 my-auto">
+                    {/* Dynamic Retry Mode Selector (only while running/queued/paused, left of action icons) */}
+                    {(isProcessing || isQueued || isPaused) && (!exp.is_shared || exp.share_mode === "edit") && !demoExperiments && (
+                      <div
+                        className="flex items-center gap-0.5 rounded-sm border border-border bg-muted/40 p-0.5 text-[10px] font-mono mr-1.5"
+                        onClick={(e) => e.stopPropagation()}
+                        title="Política de reintentos ante errores de conexión"
+                      >
+                        {(["auto", "manual", "omit"] as const).map((m) => {
+                          const currentMode: string = exp.eval_spec?.retry_config?.mode || "manual";
+                          const isActive = currentMode === m;
+                          const label = m === "auto" ? "Auto" : m === "manual" ? "Manual" : "Omitir";
+                          return (
+                            <button
+                              key={m}
+                              type="button"
+                              disabled={isActionLoading}
+                              onClick={(e) => handleChangeRetryMode(exp.id, m, e)}
+                              className={`px-1.5 py-0.5 rounded-xs transition-colors cursor-pointer ${
+                                isActive
+                                  ? "bg-primary text-primary-foreground font-semibold"
+                                  : "text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
                     {/* Pause Button (icon-only, matching Eye and Trash2) */}
                     {isProcessing && (
                       <Button

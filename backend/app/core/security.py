@@ -7,7 +7,10 @@ from datetime import datetime, timedelta
 from typing import Optional, Dict, Any
 from cryptography.fernet import Fernet, InvalidToken
 
-SECRET_KEY = os.getenv("JWT_SECRET_KEY", "calibrai-dev-jwt-secret-change-in-production")
+_DEFAULT_DEV_JWT_SECRET = "calibrai-dev-jwt-secret-change-in-production"
+SECRET_KEY = os.getenv("JWT_SECRET_KEY", _DEFAULT_DEV_JWT_SECRET)
+if SECRET_KEY == _DEFAULT_DEV_JWT_SECRET:
+    print("[security] WARNING: Using default development JWT_SECRET_KEY; set JWT_SECRET_KEY in production.")
 API_KEY_ENCRYPTION_KEY = os.getenv("API_KEY_ENCRYPTION_KEY", "")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days

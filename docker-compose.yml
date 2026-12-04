@@ -33,6 +33,8 @@ services:
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       UPLOAD_DIR: /app/uploads
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-calibrai-dev-jwt-secret-change-in-production}
+      API_KEY_ENCRYPTION_KEY: ${API_KEY_ENCRYPTION_KEY:-}
+      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-*}
       DEFAULT_ADMIN_USER: ${DEFAULT_ADMIN_USER:-}
       DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}

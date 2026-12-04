@@ -58,6 +58,24 @@ def _ensure_dataset_ownership(datasets: List[DatasetSummary], db: Session) -> Di
     return records
 
 
+def _assert_dataset_access(dataset_id: str, current_user: User, db: Session):
+    rec = db.query(DatasetRecord).filter(DatasetRecord.dataset_id == dataset_id).first()
+    if rec and rec.owner_user_id == current_user.id:
+        return rec, None
+    share = (
+        db.query(DatasetShare)
+        .filter(
+            DatasetShare.dataset_id == dataset_id,
+            DatasetShare.target_user_id == current_user.id,
+            DatasetShare.status.in_(["pending", "accepted"]),
+        )
+        .first()
+    )
+    if share:
+        return rec, share
+    raise HTTPException(status_code=403, detail="No tienes acceso a este dataset.")
+
+
 @router.get("", response_model=List[DatasetSummary])
 def list_datasets(
     current_user: Optional[User] = Depends(get_optional_current_user),
@@ -462,10 +480,15 @@ def respond_to_dataset_share(
 
 
 @router.get("/{dataset_id}", response_model=DatasetSummary)
-def get_dataset(dataset_id: str):
+def get_dataset(
+    dataset_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     ds = dataset_engine.get_dataset(dataset_id)
     if not ds:
         raise HTTPException(status_code=404, detail="Dataset not found")
+    _assert_dataset_access(dataset_id, current_user, db)
     return ds
 
 
@@ -498,6 +521,8 @@ def rename_dataset(
         return ds.model_copy(update={"name": clean_name})
 
     rec = db.query(DatasetRecord).filter(DatasetRecord.dataset_id == dataset_id).first()
+    if rec and rec.owner_user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Solo el propietario puede renombrar este dataset.")
     if rec:
         rec.display_name = clean_name
     else:
@@ -517,7 +542,7 @@ def rename_dataset(
 @router.delete("/{dataset_id}")
 def delete_dataset(
     dataset_id: str,
-    current_user: Optional[User] = Depends(get_optional_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     exp_query = db.query(Experiment).filter(
@@ -526,23 +551,26 @@ def delete_dataset(
             Experiment.ground_truth_dataset_id == dataset_id,
         )
     )
-    if current_user:
-        shared_for_user = (
-            db.query(DatasetShare)
-            .filter(
-                DatasetShare.dataset_id == dataset_id,
-                DatasetShare.target_user_id == current_user.id,
-            )
-            .first()
+    shared_for_user = (
+        db.query(DatasetShare)
+        .filter(
+            DatasetShare.dataset_id == dataset_id,
+            DatasetShare.target_user_id == current_user.id,
         )
-        if shared_for_user:
-            exp_query.filter(Experiment.user_id == current_user.id).delete(synchronize_session=False)
-            is_copy = shared_for_user.share_mode == "copy"
-            db.delete(shared_for_user)
-            db.commit()
-            if is_copy:
-                dataset_engine.delete_dataset(dataset_id)
-            return {"status": "unshared", "dataset_id": dataset_id}
+        .first()
+    )
+    if shared_for_user:
+        exp_query.filter(Experiment.user_id == current_user.id).delete(synchronize_session=False)
+        is_copy = shared_for_user.share_mode == "copy"
+        db.delete(shared_for_user)
+        db.commit()
+        if is_copy:
+            dataset_engine.delete_dataset(dataset_id)
+        return {"status": "unshared", "dataset_id": dataset_id}
+
+    rec = db.query(DatasetRecord).filter(DatasetRecord.dataset_id == dataset_id).first()
+    if not rec or rec.owner_user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Solo el propietario puede eliminar este dataset.")
 
     active_shares = (
         db.query(DatasetShare)
@@ -575,8 +603,11 @@ def get_dataset_rows(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=500),
     columns: Optional[str] = Query(None, description="Comma-separated column names"),
-    search: Optional[str] = Query(None)
+    search: Optional[str] = Query(None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
+    _assert_dataset_access(dataset_id, current_user, db)
     col_list = [c.strip() for c in columns.split(",") if c.strip()] if columns else None
     try:
         return dataset_engine.get_paginated_rows(
@@ -594,13 +625,12 @@ def get_dataset_rows(
 @router.get("/{dataset_id}/compatible-ground-truths")
 def get_compatible_ground_truths(
     dataset_id: str,
-    current_user: Optional[User] = Depends(get_optional_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _assert_dataset_access(dataset_id, current_user, db)
     try:
         compatibles = dataset_engine.get_compatible_ground_truths(dataset_id)
-        if not current_user:
-            return compatibles
 
         records = {r.dataset_id: r for r in db.query(DatasetRecord).all()}
         shares = {
@@ -633,8 +663,12 @@ def get_compatible_ground_truths(
 @router.post("/check-compatibility")
 def check_compatibility(
     input_dataset_id: str = Query(...),
-    ground_truth_dataset_id: str = Query(...)
+    ground_truth_dataset_id: str = Query(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
+    _assert_dataset_access(input_dataset_id, current_user, db)
+    _assert_dataset_access(ground_truth_dataset_id, current_user, db)
     try:
         return dataset_engine.check_ground_truth_compatibility(input_dataset_id, ground_truth_dataset_id)
     except Exception as e:
@@ -644,7 +678,10 @@ def check_compatibility(
 def export_dataset(
     dataset_id: str,
     format: str = Query("csv", pattern="^(csv|json)$"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
+    _assert_dataset_access(dataset_id, current_user, db)
     try:
         content, media_type, filename = dataset_engine.export_dataset(dataset_id, fmt=format)
         return Response(
@@ -665,7 +702,7 @@ async def upload_dataset(
     expected_input_dataset_id: Optional[str] = Form(None),
     is_ground_truth: Optional[bool] = Form(None),
     confirm_duplicate: bool = Form(False),
-    current_user: Optional[User] = Depends(get_optional_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     ext = Path(file.filename).suffix.lower()

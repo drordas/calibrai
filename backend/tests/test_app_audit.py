@@ -305,5 +305,84 @@ class TestComputedSpecsEvaluator(unittest.TestCase):
         self.assertEqual(items[0]["citas"], ["muy rápido", "buen precio"])
 
 
+class TestRetryHelpersAndAccessControl(unittest.TestCase):
+    def test_is_permanent_row_error_detection(self):
+        from backend.app.core.experiment_queue import ExperimentQueueManager
+
+        self.assertTrue(ExperimentQueueManager._is_permanent_row_error({"is_permanent_error": True}))
+        self.assertTrue(ExperimentQueueManager._is_permanent_row_error({"http_status": 400}))
+        self.assertTrue(ExperimentQueueManager._is_permanent_row_error({"http_status": 401}))
+        self.assertTrue(ExperimentQueueManager._is_permanent_row_error({"http_status": 403}))
+        self.assertTrue(ExperimentQueueManager._is_permanent_row_error({"http_status": 404}))
+        self.assertTrue(
+            ExperimentQueueManager._is_permanent_row_error(
+                {"error_message": "HTTP 400: Developer instruction is not enabled for this model"}
+            )
+        )
+        self.assertFalse(
+            ExperimentQueueManager._is_permanent_row_error(
+                {"http_status": 503, "error_message": "HTTP 503: high demand"}
+            )
+        )
+        self.assertFalse(
+            ExperimentQueueManager._is_permanent_row_error(
+                {"error_message": "ReadTimeout: timed out"}
+            )
+        )
+
+    def test_compute_auto_delay_seconds(self):
+        from backend.app.core.experiment_queue import ExperimentQueueManager
+
+        # Custom interval respected and clamped >= 5s
+        self.assertEqual(
+            ExperimentQueueManager._compute_auto_delay_seconds(
+                {"interval_mode": "custom", "interval_seconds": 45}, attempt_num=1, failed_rows=[]
+            ),
+            45,
+        )
+        self.assertEqual(
+            ExperimentQueueManager._compute_auto_delay_seconds(
+                {"interval_mode": "custom", "interval_seconds": 1}, attempt_num=1, failed_rows=[]
+            ),
+            5,
+        )
+        # Auto mode honors Retry-After hint from failed_rows
+        self.assertEqual(
+            ExperimentQueueManager._compute_auto_delay_seconds(
+                {"interval_mode": "auto"}, attempt_num=1, failed_rows=[{"retry_after_seconds": 120}]
+            ),
+            120,
+        )
+        # Auto mode schedule [30, 60, 120, 300, 600] capped at 600s
+        self.assertEqual(
+            ExperimentQueueManager._compute_auto_delay_seconds(
+                {"interval_mode": "auto"}, attempt_num=10, failed_rows=[]
+            ),
+            600,
+        )
+
+    def test_dataset_access_control_helper(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from fastapi import HTTPException
+        from backend.app.api.datasets import _assert_dataset_access
+
+        owner_user = SimpleNamespace(id=1)
+        other_user = SimpleNamespace(id=2)
+        ds_record = SimpleNamespace(dataset_id="ds_1", owner_user_id=1)
+
+        db_owner = MagicMock()
+        db_owner.query.return_value.filter.return_value.first.side_effect = [ds_record]
+        rec, share = _assert_dataset_access("ds_1", owner_user, db_owner)
+        self.assertIs(rec, ds_record)
+        self.assertIsNone(share)
+
+        db_forbidden = MagicMock()
+        db_forbidden.query.return_value.filter.return_value.first.side_effect = [ds_record, None]
+        with self.assertRaises(HTTPException) as ctx:
+            _assert_dataset_access("ds_1", other_user, db_forbidden)
+        self.assertEqual(ctx.exception.status_code, 403)
+
+
 if __name__ == "__main__":
     unittest.main()

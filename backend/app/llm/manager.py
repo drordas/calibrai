@@ -857,8 +857,24 @@ class LLMManager:
         return f"HTTP {resp.status_code}: {snippet or 'Empty error response'}"
 
     @staticmethod
-    def _api_error_response(model_id: str, provider: str, t0: float, error_message: str) -> LLMResponse:
-        """Builds a failed LLMResponse so real API errors never fall back silently to mock output."""
+    def _api_error_response(
+        model_id: str,
+        provider: str,
+        t0: float,
+        error_message: str,
+        resp: Optional[httpx.Response] = None,
+    ) -> LLMResponse:
+        """Builds a failed LLMResponse with HTTP status, Retry-After, and permanence hints."""
+        http_status: Optional[int] = resp.status_code if resp is not None else None
+        is_permanent = bool(http_status in (400, 401, 403, 404))
+        retry_after: Optional[float] = None
+        if resp is not None:
+            raw_ra = resp.headers.get("retry-after")
+            if raw_ra:
+                try:
+                    retry_after = float(raw_ra)
+                except (TypeError, ValueError):
+                    retry_after = None
         return LLMResponse(
             model_id=model_id,
             provider=provider,
@@ -871,6 +887,9 @@ class LLMManager:
             estimated_cost_usd=0.0,
             success=False,
             error_message=error_message,
+            http_status=http_status,
+            retry_after_seconds=retry_after,
+            is_permanent_error=is_permanent,
         )
 
     @staticmethod
@@ -990,7 +1009,7 @@ class LLMManager:
                                 success=True,
                                 error_message=err_msg,
                             )
-                        return self._api_error_response(model_id, "ollama", t0, self._extract_http_error(resp))
+                        return self._api_error_response(model_id, "ollama", t0, self._extract_http_error(resp), resp=resp)
                 except Exception as exc:
                     return self._api_error_response(model_id, "ollama", t0, f"{type(exc).__name__}: {exc}")
 
@@ -1040,7 +1059,7 @@ class LLMManager:
                             success=True,
                             error_message=err_msg,
                         )
-                    return self._api_error_response(model_id, "openai", t0, self._extract_http_error(resp))
+                    return self._api_error_response(model_id, "openai", t0, self._extract_http_error(resp), resp=resp)
             except Exception as exc:
                 return self._api_error_response(model_id, "openai", t0, f"{type(exc).__name__}: {exc}")
 
@@ -1101,7 +1120,7 @@ class LLMManager:
                             success=True,
                             error_message=err_msg,
                         )
-                    return self._api_error_response(model_id, "gemini", t0, self._extract_http_error(resp))
+                    return self._api_error_response(model_id, "gemini", t0, self._extract_http_error(resp), resp=resp)
             except Exception as exc:
                 return self._api_error_response(model_id, "gemini", t0, self._format_http_exception(exc, 90))
 
@@ -1152,7 +1171,7 @@ class LLMManager:
                             success=True,
                             error_message=err_msg,
                         )
-                    return self._api_error_response(model_id, "anthropic", t0, self._extract_http_error(resp))
+                    return self._api_error_response(model_id, "anthropic", t0, self._extract_http_error(resp), resp=resp)
             except Exception as exc:
                 return self._api_error_response(model_id, "anthropic", t0, f"{type(exc).__name__}: {exc}")
 
@@ -1197,7 +1216,7 @@ class LLMManager:
                             success=True,
                             error_message=err_msg,
                         )
-                    return self._api_error_response(model_id, "groq", t0, self._extract_http_error(resp))
+                    return self._api_error_response(model_id, "groq", t0, self._extract_http_error(resp), resp=resp)
             except Exception as exc:
                 return self._api_error_response(model_id, "groq", t0, f"{type(exc).__name__}: {exc}")
 

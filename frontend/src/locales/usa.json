@@ -133,7 +133,7 @@
     "step1Nav": "Dataset & Columns",
     "step2Nav": "Prompt & Metrics",
     "step3Nav": "Models & Hardware",
-    "step4Nav": "Launch Benchmark",
+    "step4Nav": "Configuration & Execution",
     "step1Tooltip": "Complete Step 1 (select dataset and primary text)",
     "step2Tooltip": "Complete Step 2 (configure prompt template)",
     "step3Tooltip": "Complete Step 3 (select at least one model)",
@@ -145,7 +145,7 @@
     "continueToStep3": "Continue to Model Selection (Step 3)",
     "backToStep2": "Back to Prompt & Metrics (Step 2)",
     "step3Warning": "Select at least one model to continue",
-    "continueToStep4": "Continue to Launch Experiment (Step 4)"
+    "continueToStep4": "Configure Experiment"
   },
   "dataset": {
     "title": "Evaluation Corpus & Column Selection",
@@ -833,7 +833,7 @@
     "saveTemplateStep": "Save Template",
     "savingTemplate": "Saving...",
     "savedTemplateOk": "Template saved",
-    "executeFromTemplate": "Run Experiment from Template",
+    "executeFromTemplate": "Configure Experiment from Template",
     "loadTemplate": "Load Template",
     "saveAsTemplate": "Save as Template",
     "tabLabel": "Templates",

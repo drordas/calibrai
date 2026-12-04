@@ -67,7 +67,7 @@ export const SavedBenchmarksModal: React.FC<SavedBenchmarksModalProps> = ({
   const { t } = useTranslation();
   const [benchmarks, setBenchmarks] = useState<SavedBenchmarkSummary[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
-  const [saveName, setSaveName] = useState<string>("Benchmark LLM - " + new Date().toLocaleDateString());
+  const [saveName, setSaveName] = useState<string>(() => "Benchmark LLM - " + new Date().toLocaleDateString());
   const [saveDesc, setSaveDesc] = useState<string>("");
   const [saving, setSaving] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<string>(canSaveCurrent ? "save" : "list");

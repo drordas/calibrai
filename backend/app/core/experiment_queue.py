@@ -406,6 +406,34 @@ class ExperimentQueueManager:
             "human_rater_ids": human_rater_ids,
         }
 
+    @staticmethod
+    def _is_permanent_row_error(r: Dict[str, Any]) -> bool:
+        if r.get("is_permanent_error"):
+            return True
+        status = r.get("http_status")
+        if status in (400, 401, 403, 404):
+            return True
+        msg = str(r.get("error_message") or "")
+        return any(code in msg for code in ("HTTP 400", "HTTP 401", "HTTP 403", "HTTP 404"))
+
+    @staticmethod
+    def _compute_auto_delay_seconds(
+        retry_cfg: Dict[str, Any],
+        attempt_num: int,
+        failed_rows: List[Dict[str, Any]],
+    ) -> int:
+        if retry_cfg.get("interval_mode") == "custom":
+            return max(5, int(retry_cfg.get("interval_seconds") or 60))
+        retry_after_vals = [
+            float(r["retry_after_seconds"])
+            for r in failed_rows
+            if r.get("retry_after_seconds") is not None and float(r["retry_after_seconds"]) > 0
+        ]
+        if retry_after_vals:
+            return max(10, min(1800, int(round(max(retry_after_vals)))))
+        schedule = [30, 60, 120, 300, 600]
+        return schedule[min(max(0, attempt_num - 1), len(schedule) - 1)]
+
     async def _finalize_experiment(
         self,
         db: Session,
@@ -417,7 +445,24 @@ class ExperimentQueueManager:
         eval_spec: Any,
     ):
         """Computes pairwise comparisons, best performers, and marks experiment completed."""
-        all_eval_raters = list(model_ids) + [h for h in human_rater_ids if h in raw_results]
+        eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+        retry_cfg = eval_spec_dict.get("retry_config") or {}
+        omitted_set = set(eval_spec_dict.get("omitted_models") or [])
+        permanent_set = set(eval_spec_dict.get("permanent_failed_models") or [])
+
+        # If mode == 'omit', any model with failed samples is automatically omitted (without deleting DB rows)
+        if retry_cfg.get("mode") == "omit":
+            for m_id in model_ids:
+                s = summaries.get(m_id)
+                if s and ((s.get("success_rate", 100) < 100) or (s.get("json_validity_rate", 100) < 100)):
+                    omitted_set.add(m_id)
+            eval_spec_dict["omitted_models"] = list(omitted_set)
+
+        excluded_set = omitted_set | permanent_set
+
+        all_eval_raters = [m for m in model_ids if m not in excluded_set] + [
+            h for h in human_rater_ids if h in raw_results
+        ]
         if "human_expert" in raw_results and "human_expert" not in all_eval_raters:
             all_eval_raters.append("human_expert")
 
@@ -448,7 +493,8 @@ class ExperimentQueueManager:
                 if p.is_vs_human:
                     p.human_baseline_ratio = round(p.cohens_kappa / h_kappa, 4)
 
-        best_performers = self._calculate_best_performers(summaries)
+        active_summaries = {k: v for k, v in summaries.items() if k not in excluded_set}
+        best_performers = self._calculate_best_performers(active_summaries)
 
         exp.status = "completed"
         exp.progress_pct = 100.0
@@ -457,9 +503,15 @@ class ExperimentQueueManager:
         exp.summaries = summaries
         exp.pairwise_matrix = [p.model_dump() for p in pairwise_list]
         exp.best_performers = best_performers
-        eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
         eval_spec_dict["_runtime_phase"] = "completed"
+        if "_retry_runtime" in eval_spec_dict and isinstance(eval_spec_dict["_retry_runtime"], dict):
+            rr = dict(eval_spec_dict["_retry_runtime"])
+            rr["waiting"] = False
+            eval_spec_dict["_retry_runtime"] = rr
         exp.eval_spec = eval_spec_dict
+        flag_modified(exp, "raw_results")
+        flag_modified(exp, "summaries")
+        flag_modified(exp, "eval_spec")
         db.commit()
 
         completion_payload = {
@@ -628,6 +680,14 @@ class ExperimentQueueManager:
                     eval_spec_dict["_runtime_phase"] = "processing_rows"
                     eval_spec_dict["_current_row"] = s_idx + 1
                     exp.eval_spec = eval_spec_dict
+                    if self._is_permanent_row_error(row_result):
+                        p_set = set(eval_spec_dict.get("permanent_failed_models") or [])
+                        o_set = set(eval_spec_dict.get("omitted_models") or [])
+                        p_set.add(model_id)
+                        o_set.add(model_id)
+                        eval_spec_dict["permanent_failed_models"] = list(p_set)
+                        eval_spec_dict["omitted_models"] = list(o_set)
+                        exp.eval_spec = eval_spec_dict
                     flag_modified(exp, "raw_results")
                     flag_modified(exp, "summaries")
                     flag_modified(exp, "eval_spec")
@@ -650,6 +710,20 @@ class ExperimentQueueManager:
                     "summary": summaries[model_id],
                 })
 
+            await self._run_auto_retry_round_robin(
+                db=db,
+                exp=exp,
+                api_keys=api_keys,
+                clean_template=clean_template,
+                eval_spec=eval_spec,
+                rows=rows,
+                total_rows=total_rows,
+                model_ids=model_ids,
+                raw_results=raw_results,
+                summaries=summaries,
+                target_model_ids=target_model_ids,
+            )
+
             await self._finalize_experiment(
                 db, exp, raw_results, summaries, model_ids, human_rater_ids, eval_spec
             )
@@ -667,6 +741,247 @@ class ExperimentQueueManager:
         finally:
             db.close()
             await self._check_next_in_queue()
+
+    async def _run_auto_retry_round_robin(
+        self,
+        db: Session,
+        exp: Experiment,
+        api_keys: Dict[str, str],
+        clean_template: str,
+        eval_spec: Any,
+        rows: List[Dict[str, Any]],
+        total_rows: int,
+        model_ids: List[str],
+        raw_results: Dict[str, List[Dict[str, Any]]],
+        summaries: Dict[str, Any],
+        target_model_ids: Optional[List[str]] = None,
+    ):
+        """Round-robin auto-retry loop across models with transient failures within the configured time window."""
+        exp_id = exp.id
+        db.refresh(exp)
+        eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+        retry_cfg = dict(eval_spec_dict.get("retry_config") or {})
+        if retry_cfg.get("mode") != "auto":
+            return
+
+        duration_hours = float(retry_cfg.get("duration_hours") or 0)
+        duration_days = float(retry_cfg.get("duration_days") or 0)
+        total_seconds = max(60.0, (duration_days * 86400.0) + (duration_hours * 3600.0))
+        expires_at = datetime.datetime.utcnow() + datetime.timedelta(seconds=total_seconds)
+
+        prev_rr = eval_spec_dict.get("_retry_runtime") or {}
+        attempts = int(prev_rr.get("attempts") or 0)
+        target_set = set(target_model_ids) if target_model_ids else None
+
+        while datetime.datetime.utcnow() < expires_at:
+            if self._pause_flags.get(exp_id) or self._cancel_flags.get(exp_id):
+                return
+
+            db.refresh(exp)
+            eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+            retry_cfg = dict(eval_spec_dict.get("retry_config") or {})
+            if retry_cfg.get("mode") != "auto":
+                return
+
+            permanent_set = set(eval_spec_dict.get("permanent_failed_models") or [])
+            omitted_set = set(eval_spec_dict.get("omitted_models") or [])
+
+            pending_plan: List[tuple[int, str, List[int], List[Dict[str, Any]]]] = []
+            for m_idx, model_id in enumerate(model_ids):
+                if target_set is not None and model_id not in target_set:
+                    continue
+                if model_id in permanent_set or model_id in omitted_set:
+                    continue
+                existing = {
+                    int(r.get("sample_index", i)): r
+                    for i, r in enumerate(raw_results.get(model_id, []))
+                }
+                failed_rows_for_m = []
+                failed_indices = []
+                has_perm = False
+                for s_idx in range(total_rows):
+                    r = existing.get(s_idx)
+                    if r is None:
+                        failed_indices.append(s_idx)
+                    elif not r.get("success", False) or bool(r.get("error_message")):
+                        if self._is_permanent_row_error(r):
+                            has_perm = True
+                            break
+                        failed_indices.append(s_idx)
+                        failed_rows_for_m.append(r)
+
+                if has_perm:
+                    permanent_set.add(model_id)
+                    omitted_set.add(model_id)
+                    eval_spec_dict["permanent_failed_models"] = list(permanent_set)
+                    eval_spec_dict["omitted_models"] = list(omitted_set)
+                    exp.eval_spec = eval_spec_dict
+                    flag_modified(exp, "eval_spec")
+                    db.commit()
+                    continue
+
+                if failed_indices:
+                    pending_plan.append((m_idx, model_id, failed_indices, failed_rows_for_m))
+
+            if not pending_plan:
+                return
+
+            attempts += 1
+            all_failed_rows = [r for _, _, _, fr in pending_plan for r in fr]
+            last_msg = next(
+                (str(r.get("error_message")) for r in reversed(all_failed_rows) if r.get("error_message")),
+                "Error de conexión con el LLM",
+            )
+            delay_s = self._compute_auto_delay_seconds(retry_cfg, attempts, all_failed_rows)
+            now_utc = datetime.datetime.utcnow()
+            remaining_window = max(0.0, (expires_at - now_utc).total_seconds())
+            if remaining_window <= 1:
+                break
+            sleep_s = min(delay_s, remaining_window)
+            next_retry_at = now_utc + datetime.timedelta(seconds=sleep_s)
+
+            eval_spec_dict["_runtime_phase"] = "auto_retry_waiting"
+            eval_spec_dict["_retry_runtime"] = {
+                "attempts": attempts,
+                "expires_at": expires_at.isoformat() + "Z",
+                "next_retry_at": next_retry_at.isoformat() + "Z",
+                "last_message": last_msg,
+                "waiting": True,
+                "expired": False,
+            }
+            exp.eval_spec = eval_spec_dict
+            flag_modified(exp, "eval_spec")
+            db.commit()
+
+            # Sleep in 1s slices so pause/cancel/mode switch responds immediately
+            slept = 0
+            while slept < sleep_s:
+                if self._pause_flags.get(exp_id) or self._cancel_flags.get(exp_id):
+                    return
+                await asyncio.sleep(min(1.0, sleep_s - slept))
+                slept += 1
+                if slept % 2 == 0:
+                    db.refresh(exp)
+                    live_cfg = (exp.eval_spec or {}).get("retry_config") or {}
+                    if live_cfg.get("mode") != "auto":
+                        return
+
+            # Round-robin across all pending models
+            for m_idx, model_id, failed_indices, _ in pending_plan:
+                if self._pause_flags.get(exp_id) or self._cancel_flags.get(exp_id):
+                    return
+
+                exp.current_model_index = m_idx
+                eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+                eval_spec_dict["_runtime_phase"] = "auto_retry_running"
+                rr = dict(eval_spec_dict.get("_retry_runtime") or {})
+                rr["waiting"] = False
+                eval_spec_dict["_retry_runtime"] = rr
+                exp.eval_spec = eval_spec_dict
+                flag_modified(exp, "eval_spec")
+                db.commit()
+
+                existing_map = {
+                    int(r.get("sample_index", i)): r
+                    for i, r in enumerate(raw_results.get(model_id, []))
+                }
+                for s_idx in failed_indices:
+                    if self._pause_flags.get(exp_id) or self._cancel_flags.get(exp_id):
+                        return
+                    row = rows[s_idx]
+                    prompt = prompt_engine.render_prompt_variables(clean_template, row)
+                    try:
+                        response = await asyncio.wait_for(
+                            llm_manager.invoke_model(
+                                model_id=model_id,
+                                prompt=prompt,
+                                system_prompt=exp.system_prompt,
+                                api_keys=api_keys,
+                                row_context=row,
+                                eval_spec=eval_spec,
+                                output_schema=eval_spec.output_schema if eval_spec else None,
+                                parsing_spec={
+                                    **(eval_spec.parsing_spec if eval_spec and eval_spec.parsing_spec else {}),
+                                    "output_format_config": get_effective_output_format_config(db, exp.user_id),
+                                },
+                            ),
+                            timeout=160.0,
+                        )
+                    except asyncio.TimeoutError:
+                        provider = model_id.split("/")[0] if "/" in model_id else "unknown"
+                        response = LLMResponse(
+                            model_id=model_id,
+                            provider=provider,
+                            raw_response="",
+                            parsed_json={},
+                            is_valid_json=False,
+                            latency_ms=160000.0,
+                            prompt_tokens=0,
+                            completion_tokens=0,
+                            estimated_cost_usd=0.0,
+                            success=False,
+                            error_message="TimeoutError: El modelo superó el límite de 160s por fila.",
+                        )
+
+                    row_dict = {
+                        "sample_index": s_idx,
+                        "row_context": row,
+                        **response.model_dump(),
+                    }
+                    existing_map[s_idx] = row_dict
+                    raw_results[model_id] = [existing_map[k] for k in sorted(existing_map.keys())]
+
+                    current_summary = metrics_engine.compute_model_metrics(
+                        model_id=model_id,
+                        results=raw_results[model_id],
+                        eval_spec=eval_spec,
+                    )
+                    summaries[model_id] = current_summary.model_dump()
+                    exp.raw_results = raw_results
+                    exp.summaries = summaries
+                    exp.current_sample_index = s_idx + 1
+                    eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+                    rr = dict(eval_spec_dict.get("_retry_runtime") or {})
+                    if response.error_message:
+                        rr["last_message"] = response.error_message
+                    eval_spec_dict["_retry_runtime"] = rr
+                    if self._is_permanent_row_error(row_dict):
+                        p_set = set(eval_spec_dict.get("permanent_failed_models") or [])
+                        o_set = set(eval_spec_dict.get("omitted_models") or [])
+                        p_set.add(model_id)
+                        o_set.add(model_id)
+                        eval_spec_dict["permanent_failed_models"] = list(p_set)
+                        eval_spec_dict["omitted_models"] = list(o_set)
+                        exp.eval_spec = eval_spec_dict
+                        flag_modified(exp, "raw_results")
+                        flag_modified(exp, "summaries")
+                        flag_modified(exp, "eval_spec")
+                        db.commit()
+                        break
+
+                    exp.eval_spec = eval_spec_dict
+                    if self._is_permanent_row_error(row_result):
+                        p_set = set(eval_spec_dict.get("permanent_failed_models") or [])
+                        o_set = set(eval_spec_dict.get("omitted_models") or [])
+                        p_set.add(model_id)
+                        o_set.add(model_id)
+                        eval_spec_dict["permanent_failed_models"] = list(p_set)
+                        eval_spec_dict["omitted_models"] = list(o_set)
+                        exp.eval_spec = eval_spec_dict
+                    flag_modified(exp, "raw_results")
+                    flag_modified(exp, "summaries")
+                    flag_modified(exp, "eval_spec")
+                    db.commit()
+
+        # Window expired with remaining failures
+        eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+        rr = dict(eval_spec_dict.get("_retry_runtime") or {})
+        rr["waiting"] = False
+        rr["expired"] = True
+        eval_spec_dict["_retry_runtime"] = rr
+        exp.eval_spec = eval_spec_dict
+        flag_modified(exp, "eval_spec")
+        db.commit()
 
     async def _run_experiment_loop(self, exp_id: str):
         """Main execution engine loop with row-by-row checkpointing."""
@@ -958,6 +1273,14 @@ class ExperimentQueueManager:
                     eval_spec_dict["_runtime_phase"] = "processing_rows"
                     eval_spec_dict["_current_row"] = min(s_idx + 2, total_rows)
                     exp.eval_spec = eval_spec_dict
+                    if self._is_permanent_row_error(row_result):
+                        p_set = set(eval_spec_dict.get("permanent_failed_models") or [])
+                        o_set = set(eval_spec_dict.get("omitted_models") or [])
+                        p_set.add(model_id)
+                        o_set.add(model_id)
+                        eval_spec_dict["permanent_failed_models"] = list(p_set)
+                        eval_spec_dict["omitted_models"] = list(o_set)
+                        exp.eval_spec = eval_spec_dict
                     flag_modified(exp, "raw_results")
                     flag_modified(exp, "summaries")
                     flag_modified(exp, "eval_spec")
@@ -1002,7 +1325,25 @@ class ExperimentQueueManager:
                     "summary": summaries[model_id]
                 })
 
+            # Auto-retry round-robin loop if retry_config.mode == "auto"
+            await self._run_auto_retry_round_robin(
+                db=db,
+                exp=exp,
+                api_keys=api_keys,
+                clean_template=clean_template,
+                eval_spec=eval_spec,
+                rows=rows,
+                total_rows=total_rows,
+                model_ids=model_ids,
+                raw_results=raw_results,
+                summaries=summaries,
+            )
+
             # All models completed: post-processing
+            await self._finalize_experiment(
+                db, exp, raw_results, summaries, model_ids, human_rater_ids, eval_spec
+            )
+            return
             all_eval_raters = list(model_ids) + [h for h in human_rater_ids if h in raw_results]
             if "human_expert" in raw_results and "human_expert" not in all_eval_raters:
                 all_eval_raters.append("human_expert")

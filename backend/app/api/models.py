@@ -127,7 +127,10 @@ async def detect_vram(
     return DetectVramResponse(**data)
 
 @router.post("/calculate-context", response_model=CalculateContextRequest if False else CalculateContextResponse)
-def calculate_context(req: CalculateContextRequest):
+def calculate_context(
+    req: CalculateContextRequest,
+    current_user: User = Depends(get_current_user),
+):
     data = llm_manager.calculate_dataset_context(
         dataset_id=req.dataset_id,
         input_columns=req.input_columns,
@@ -138,9 +141,10 @@ def calculate_context(req: CalculateContextRequest):
     return CalculateContextResponse(**data)
 
 @router.post("/check-ollama", response_model=CheckOllamaResponse)
-async def check_ollama(req: CheckOllamaRequest):
-    if req.url:
-        llm_manager.ollama_base_url = req.url
+async def check_ollama(
+    req: CheckOllamaRequest,
+    current_user: User = Depends(get_current_user),
+):
     is_online, models = await llm_manager.check_ollama_status(req.url)
     return CheckOllamaResponse(is_online=is_online, models=models)
 

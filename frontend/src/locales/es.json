@@ -133,7 +133,7 @@
     "step1Nav": "Dataset & Columnas",
     "step2Nav": "Prompt & Métricas",
     "step3Nav": "Modelos & Hardware",
-    "step4Nav": "Lanzar Benchmark",
+    "step4Nav": "Configuración & Ejecución",
     "step1Tooltip": "Completa el Paso 1 (selecciona dataset y texto principal)",
     "step2Tooltip": "Completa el Paso 2 (configura la plantilla de prompt)",
     "step3Tooltip": "Completa el Paso 3 (selecciona al menos un modelo)",
@@ -145,7 +145,7 @@
     "continueToStep3": "Continuar a Selección de Modelos (Paso 3)",
     "backToStep2": "Volver a Prompt & Métricas (Paso 2)",
     "step3Warning": "Selecciona al menos un modelo para continuar",
-    "continueToStep4": "Continuar a Lanzar Experimento (Paso 4)"
+    "continueToStep4": "Configurar Experimento"
   },
   "dataset": {
     "title": "Corpus de Evaluación & Selección de Columnas",
@@ -833,7 +833,7 @@
     "saveTemplateStep": "Guardar Plantilla",
     "savingTemplate": "Guardando...",
     "savedTemplateOk": "Plantilla guardada",
-    "executeFromTemplate": "Ejecutar Experimento desde Plantilla",
+    "executeFromTemplate": "Configurar Experimento desde Plantilla",
     "loadTemplate": "Cargar Plantilla",
     "saveAsTemplate": "Guardar como Plantilla",
     "tabLabel": "Plantillas",

@@ -17,6 +17,9 @@ class LLMResponse(BaseModel):
     estimated_cost_usd: float = 0.0
     success: bool = True
     error_message: Optional[str] = None
+    http_status: Optional[int] = None
+    retry_after_seconds: Optional[float] = None
+    is_permanent_error: bool = False
 
 class ModelCatalogItem(BaseModel):
     id: str

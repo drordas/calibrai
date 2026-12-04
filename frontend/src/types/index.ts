@@ -172,6 +172,23 @@ export interface OutputFieldSpec {
   tolerance?: number;
 }
 
+export interface RetryConfig {
+  mode: "auto" | "manual" | "omit";
+  duration_hours: number;
+  duration_days: number;
+  interval_mode: "app" | "custom";
+  interval_seconds: number;
+}
+
+export interface RetryRuntimeState {
+  attempts: number;
+  expires_at?: string;
+  next_retry_at?: string;
+  last_message?: string;
+  waiting?: boolean;
+  expired?: boolean;
+}
+
 export interface CustomBatteryConfig {
   id: string;
   name: string;

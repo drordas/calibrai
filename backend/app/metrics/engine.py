@@ -1399,7 +1399,7 @@ class MetricsEngine:
                         try:
                             star_val = float(row_ctx[sk])
                             break
-                        except:
+                        except (ValueError, TypeError):
                             pass
 
                 # Universal extraction of aspect items
@@ -1770,11 +1770,15 @@ class MetricsEngine:
                 va, vb = None, None
                 for c in [target_field, "resultado_calculo", "resultado", "total", "raw_number"]:
                     if va is None and c in pa:
-                        try: va = float(pa[c])
-                        except: pass
+                        try:
+                            va = float(pa[c])
+                        except (ValueError, TypeError):
+                            pass
                     if vb is None and c in pb:
-                        try: vb = float(pb[c])
-                        except: pass
+                        try:
+                            vb = float(pb[c])
+                        except (ValueError, TypeError):
+                            pass
 
                 if va is not None and vb is not None:
                     nums_a.append(va)

@@ -828,6 +828,28 @@ export async function retryFailedExperiment(
   return res.json();
 }
 
+export async function updateExperimentRetryConfig(
+  id: string,
+  config: {
+    mode: "auto" | "manual" | "omit";
+    duration_hours?: number;
+    duration_days?: number;
+    interval_mode?: "app" | "custom";
+    interval_seconds?: number;
+  }
+): Promise<ExperimentDetail> {
+  const res = await fetch(`${API_BASE}/experiments/${id}/retry-config`, {
+    method: "POST",
+    headers: {
+      ...getAuthHeaders(),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(config),
+  });
+  if (!res.ok) throw new Error("Error actualizando configuración de reintentos");
+  return res.json();
+}
+
 export async function toggleOmitExperimentModel(
   id: string,
   modelId: string,

@@ -3422,6 +3422,19 @@ const calibraiJsonEditorTheme = EditorView.theme({
     if (!newSpecName.trim()) return;
     const cleanName = newSpecName.trim().replace(/[^a-zA-Z0-9_]/g, "_").toLowerCase();
 
+    const isDatasetSpecCollision = (specColumns || []).some(
+      (c) =>
+        c.trim().toLowerCase() === newSpecName.trim().toLowerCase() ||
+        c.trim().replace(/[^a-zA-Z0-9_]/g, "_").toLowerCase() === cleanName
+    );
+    if (isDatasetSpecCollision) {
+      setSpecValidationAlert({
+        title: "Nombre reservado por el dataset (SPEC)",
+        message: `"${newSpecName.trim()}" es una columna SPEC del dataset (variable de entrada para cálculos) y no puede definirse como campo calculado.`,
+      });
+      return;
+    }
+
     // Check duplicate (ignore self if editing)
     const isDup = computedSpecs.some((s, idx) => s.name === cleanName && idx !== editingSpecIndex);
     if (isDup) {
@@ -3448,14 +3461,35 @@ const calibraiJsonEditorTheme = EditorView.theme({
         });
         return;
       }
+      if (switchCases.length === 0 || switchCases.some((c) => !c.matchValue.trim() || !c.resultValue.trim())) {
+        setSpecValidationAlert({
+          title: "Valor resultante incompleto",
+          message: "Completa el valor a comparar y el valor resultante de todos los casos del SWITCH antes de guardar.",
+        });
+        return;
+      }
     }
 
     if (isConditional) {
+      if (visualSpecRules.length === 0) {
+        setSpecValidationAlert({
+          title: "Sin reglas definidas",
+          message: "Añade al menos una regla IF con condición y valor resultante antes de guardar.",
+        });
+        return;
+      }
       for (const rb of visualSpecRules) {
         if (hasEmptyFormulaSlot(rb.exprTree)) {
           setSpecValidationAlert({
             title: "Condición incompleta",
             message: "Completa todos los huecos de las condiciones IF / ELSE IF antes de guardar.",
+          });
+          return;
+        }
+        if (!rb.resultValue.trim()) {
+          setSpecValidationAlert({
+            title: "Valor resultante obligatorio",
+            message: "Todas las reglas IF / ELSE IF deben tener un valor asignado en el campo 'ENTONCES →' antes de guardar.",
           });
           return;
         }
@@ -3628,10 +3662,16 @@ const calibraiJsonEditorTheme = EditorView.theme({
         return;
       }
 
-      alert(t("prompt.autodetectGtNoDimensions"));
+      setSpecValidationAlert({
+        title: "Ground Truth",
+        message: t("prompt.autodetectGtNoDimensions"),
+      });
     } catch (err) {
       console.error("Error autodetecting ground truth schema:", err);
-      alert(t("prompt.autodetectGtNoDimensions"));
+      setSpecValidationAlert({
+        title: "Ground Truth",
+        message: t("prompt.autodetectGtNoDimensions"),
+      });
     } finally {
       setIsAutodetecting(false);
     }
@@ -6782,11 +6822,11 @@ const calibraiJsonEditorTheme = EditorView.theme({
                     });
                 const isDatasetSpecName =
                   Boolean(trimmedSpecName) &&
-                  specColumns.some((c) => c.toLowerCase() === trimmedSpecName);
-                const specInputColorClass = isDerivedSpecName
+                  specColumns.some((c) => c.trim().toLowerCase() === trimmedSpecName);
+                const specInputColorClass = isDatasetSpecName
+                  ? "border-destructive bg-destructive/10 text-destructive font-semibold focus-visible:ring-destructive disabled:opacity-85"
+                  : isDerivedSpecName
                   ? "border-primary/70 bg-primary/10 text-primary font-semibold focus-visible:ring-primary disabled:opacity-85"
-                  : isDatasetSpecName
-                  ? "border-blue-500/30 bg-blue-500/10 text-blue-400 font-semibold focus-visible:ring-blue-500 disabled:opacity-85"
                   : "bg-background";
                 return (
                   <div className="space-y-1 relative">
@@ -6807,20 +6847,27 @@ const calibraiJsonEditorTheme = EditorView.theme({
                       placeholder={t("prompt.specNamePlaceholder")}
                       className={`text-xs h-8 font-mono ${specInputColorClass}`}
                     />
+                    {isDatasetSpecName && (
+                      <p className="text-[11px] text-destructive flex items-center gap-1 pt-0.5">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          Las columnas definidas como SPEC en el dataset son variables de entrada para los cálculos y no pueden usarse como nombre de un campo calculado.
+                        </span>
+                      </p>
+                    )}
                     {showSpecNameSuggest && !newSpecFunction && (() => {
+                  const reservedSpecs = new Set(specColumns.map((c) => c.trim().toLowerCase()));
                   const jsonMissing = Array.from(
                     new Set(
                       jsonPromptCoherence.missingKeys
                         .filter((k) => k !== "JSON inválido")
                         .map((k) => (k.includes(".") ? k.split(".").slice(1).join(".") : k))
                     )
-                  ).map((name) => ({ name, source: "JSON (por definir)" }));
-                  const datasetSpecs = specColumns.map((name) => ({
-                    name,
-                    source: "Dataset (SPEC)",
-                  }));
+                  )
+                    .filter((name) => !reservedSpecs.has(name.trim().toLowerCase()))
+                    .map((name) => ({ name, source: "JSON (por definir)" }));
                   const seen = new Set<string>();
-                  const allOpts = [...jsonMissing, ...datasetSpecs].filter((item) => {
+                  const allOpts = jsonMissing.filter((item) => {
                     const low = item.name.toLowerCase();
                     if (seen.has(low)) return false;
                     seen.add(low);
@@ -7901,7 +7948,9 @@ const calibraiJsonEditorTheme = EditorView.theme({
                                 )
                               }
                               placeholder="Valor resultante (ej. Mixed, Positive...)"
-                              className="h-8 text-xs font-mono bg-background"
+                              className={`h-8 text-xs font-mono bg-background ${
+                                !rule.resultValue.trim() ? "border-amber-500/60 focus-visible:ring-amber-500" : ""
+                              }`}
                             />
                           </div>
                         </div>
@@ -9173,6 +9222,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
             </Button>
             {(() => {
               const cleanSpec = newSpecName.trim().toLowerCase();
+              const isDatasetSpecCollision = Boolean(cleanSpec) && specColumns.some((c) => c.trim().toLowerCase() === cleanSpec);
               const sharedParents = cleanSpec
                 ? Array.from(
                     new Set(
@@ -9187,14 +9237,42 @@ const calibraiJsonEditorTheme = EditorView.theme({
                 : [];
               const missingTargetSelection =
                 sharedParents.length >= 2 && !newSpecApplyToNested && newSpecTargetBlocks.length === 0;
+              const resolvedFn = !newSpecFunction
+                ? "custom_expr"
+                : newSpecFunction.startsWith("saved:")
+                ? savedFormulas.find((f) => f.id === newSpecFunction.slice(6))?.baseFunction || "custom_expr"
+                : newSpecFunction;
+              const incompleteConditionalRule =
+                resolvedFn === "conditional_rule" &&
+                (visualSpecRules.length === 0 ||
+                  visualSpecRules.some((rb) => hasEmptyFormulaSlot(rb.exprTree) || !rb.resultValue.trim()));
+              const incompleteSwitchRule =
+                resolvedFn === "switch_rule" &&
+                (!switchVariable.trim() ||
+                  switchCases.length === 0 ||
+                  hasEmptyFormulaSlot(switchExprTree) ||
+                  switchCases.some((c) => !c.matchValue.trim() || !c.resultValue.trim()));
               return (
                 <Button
                   type="button"
                   size="sm"
                   onClick={handleAddComputedSpec}
-                  disabled={!newSpecName.trim() || (!newSpecFunction && (!formulaTree || formulaTree.kind === "empty")) || missingTargetSelection}
+                  disabled={
+                    !newSpecName.trim() ||
+                    isDatasetSpecCollision ||
+                    (!newSpecFunction && (!formulaTree || formulaTree.kind === "empty")) ||
+                    missingTargetSelection ||
+                    incompleteConditionalRule ||
+                    incompleteSwitchRule
+                  }
                   title={
-                    missingTargetSelection
+                    isDatasetSpecCollision
+                      ? "No puedes usar una columna SPEC del dataset como nombre de un campo calculado"
+                      : incompleteConditionalRule
+                      ? "Completa todas las condiciones IF y asigna un valor en 'ENTONCES →' para cada regla"
+                      : incompleteSwitchRule
+                      ? "Completa la variable, condiciones y valores resultantes de todos los casos del SWITCH"
+                      : missingTargetSelection
                       ? "Selecciona al menos un bloque destino o marca 'Aplicar misma fórmula a todos los bloques'"
                       : undefined
                   }

@@ -663,7 +663,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
   return (
     <>
       <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-        <DialogContent className="sm:max-w-4xl bg-card border-border rounded-sm shadow-none">
+        <DialogContent className="sm:max-w-4xl max-h-[85vh] overflow-y-auto bg-card border-border rounded-sm shadow-none">
           <DialogHeader className="border-b border-border pb-3">
             <DialogTitle className="font-serif text-lg font-bold text-foreground flex items-center gap-2">
               <Database className="w-4 h-4 text-primary" />

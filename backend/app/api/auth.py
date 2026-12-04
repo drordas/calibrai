@@ -488,51 +488,6 @@ def mark_share_notification_read(
     return {"status": "ok"}
 
 
-@router.delete("/notifications/experiments/{experiment_id}")
-def dismiss_experiment_notification(
-    experiment_id: str,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    exp = db.query(Experiment).filter(
-        Experiment.id == experiment_id,
-        Experiment.user_id == user.id,
-    ).first()
-    if exp:
-        exp.notification_dismissed = True
-        exp.notification_read = True
-        db.commit()
-    return {"status": "ok"}
-
-
-@router.delete("/notifications/shares/{share_type}/{share_id}")
-def dismiss_share_notification(
-    share_type: str,
-    share_id: int,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    if share_type == "dataset":
-        share = db.query(DatasetShare).filter(
-            DatasetShare.id == share_id,
-            DatasetShare.target_user_id == user.id,
-        ).first()
-        if share:
-            share.notification_dismissed = True
-            share.notification_read = True
-            db.commit()
-    elif share_type == "experiment":
-        share = db.query(ExperimentShare).filter(
-            ExperimentShare.id == share_id,
-            ExperimentShare.target_user_id == user.id,
-        ).first()
-        if share:
-            share.notification_dismissed = True
-            share.notification_read = True
-            db.commit()
-    return {"status": "ok"}
-
-
 @router.post("/notifications/read-all")
 def mark_all_notifications_read(
     user: User = Depends(get_current_user),
@@ -552,51 +507,6 @@ def mark_all_notifications_read(
         ExperimentShare.notification_read == False,
     ).update({"notification_read": True}, synchronize_session=False)
     db.commit()
-    return {"status": "ok"}
-
-
-@router.delete("/notifications/experiments/{experiment_id}")
-def dismiss_experiment_notification(
-    experiment_id: str,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    exp = db.query(Experiment).filter(
-        Experiment.id == experiment_id,
-        Experiment.user_id == user.id,
-    ).first()
-    if exp:
-        exp.notification_dismissed = True
-        exp.notification_read = True
-        db.commit()
-    return {"status": "ok"}
-
-
-@router.delete("/notifications/shares/{share_type}/{share_id}")
-def dismiss_share_notification(
-    share_type: str,
-    share_id: int,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    if share_type == "dataset":
-        share = db.query(DatasetShare).filter(
-            DatasetShare.id == share_id,
-            DatasetShare.target_user_id == user.id,
-        ).first()
-        if share:
-            share.notification_dismissed = True
-            share.notification_read = True
-            db.commit()
-    elif share_type == "experiment":
-        share = db.query(ExperimentShare).filter(
-            ExperimentShare.id == share_id,
-            ExperimentShare.target_user_id == user.id,
-        ).first()
-        if share:
-            share.notification_dismissed = True
-            share.notification_read = True
-            db.commit()
     return {"status": "ok"}
 
 @router.put("/config", response_model=UserConfigOut)

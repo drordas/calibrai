@@ -562,6 +562,13 @@ class OmitModelRequest(BaseModel):
     model_id: str
     omit: bool = True
 
+class RetryConfigUpdateRequest(BaseModel):
+    mode: str  # "auto" | "manual" | "omit"
+    duration_hours: Optional[int] = None
+    duration_days: Optional[int] = None
+    interval_mode: Optional[str] = None  # "app" | "custom"
+    interval_seconds: Optional[int] = None
+
 def _recompute_exp_aggregates(exp: Experiment, db: Session):
     """Deduplicates raw_results by sample_index and recomputes summaries, pairwise_matrix, and best_performers excluding omitted models."""
     from backend.app.metrics.engine import metrics_engine
@@ -580,6 +587,8 @@ def _recompute_exp_aggregates(exp: Experiment, db: Session):
 
     eval_spec_dict = exp.eval_spec or {}
     omitted_set = set(eval_spec_dict.get("omitted_models") or [])
+    permanent_set = set(eval_spec_dict.get("permanent_failed_models") or [])
+    excluded_set = omitted_set | permanent_set
     eval_spec = EvaluationSpec(**eval_spec_dict) if eval_spec_dict else EvaluationSpec()
 
     new_summaries = {}
@@ -596,7 +605,7 @@ def _recompute_exp_aggregates(exp: Experiment, db: Session):
                 s_dict["model_name"] = exp.summaries[rater_id]["model_name"]
         new_summaries[rater_id] = s_dict
 
-    active_raters = [r for r in raw_results.keys() if r not in omitted_set]
+    active_raters = [r for r in raw_results.keys() if r not in excluded_set]
     human_rater_ids = [r for r in active_raters if r.startswith("human_expert") or r == "human_expert"]
     pairwise_list = []
 
@@ -625,7 +634,7 @@ def _recompute_exp_aggregates(exp: Experiment, db: Session):
             if p.is_vs_human:
                 p.human_baseline_ratio = round(p.cohens_kappa / h_kappa, 4)
 
-    active_summaries = {k: v for k, v in new_summaries.items() if k not in omitted_set}
+    active_summaries = {k: v for k, v in new_summaries.items() if k not in excluded_set}
     best = experiment_queue._calculate_best_performers(active_summaries)
 
     exp.raw_results = raw_results
@@ -654,6 +663,63 @@ async def retry_failed_experiment_samples(
         target_model_ids=req_body.model_ids if req_body else None,
     )
     db.refresh(exp)
+    return exp
+
+@router.post("/{experiment_id}/retry-config", response_model=ExperimentResponse)
+async def update_retry_config(
+    experiment_id: str,
+    req_body: RetryConfigUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    exp, _ = _get_accessible_experiment(experiment_id, current_user, db, require_edit=True)
+    if req_body.mode not in ("auto", "manual", "omit"):
+        raise HTTPException(status_code=400, detail="Modo de reintento inválido (usa auto, manual u omit).")
+
+    from sqlalchemy.orm.attributes import flag_modified
+    eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+    retry_cfg = dict(eval_spec_dict.get("retry_config") or {})
+    retry_cfg["mode"] = req_body.mode
+    if req_body.duration_hours is not None:
+        retry_cfg["duration_hours"] = req_body.duration_hours
+    if req_body.duration_days is not None:
+        retry_cfg["duration_days"] = req_body.duration_days
+    if req_body.interval_mode is not None:
+        retry_cfg["interval_mode"] = req_body.interval_mode
+    if req_body.interval_seconds is not None:
+        retry_cfg["interval_seconds"] = req_body.interval_seconds
+    eval_spec_dict["retry_config"] = retry_cfg
+
+    if req_body.mode == "omit":
+        omitted = set(eval_spec_dict.get("omitted_models") or [])
+        for m_id in (exp.model_ids or []):
+            s = (exp.summaries or {}).get(m_id)
+            if s and ((s.get("success_rate", 100) < 100) or (s.get("json_validity_rate", 100) < 100)):
+                omitted.add(m_id)
+        eval_spec_dict["omitted_models"] = list(omitted)
+
+    exp.eval_spec = eval_spec_dict
+    flag_modified(exp, "eval_spec")
+    db.commit()
+    db.refresh(exp)
+
+    if exp.status == "completed":
+        if req_body.mode == "omit":
+            return _recompute_exp_aggregates(exp, db)
+        if req_body.mode == "auto":
+            has_errored = any(
+                (exp.summaries or {}).get(m_id)
+                and (
+                    ((exp.summaries or {})[m_id].get("success_rate", 100) < 100)
+                    or ((exp.summaries or {})[m_id].get("json_validity_rate", 100) < 100)
+                )
+                and m_id not in (eval_spec_dict.get("permanent_failed_models") or [])
+                and m_id not in (eval_spec_dict.get("omitted_models") or [])
+                for m_id in (exp.model_ids or [])
+            )
+            if has_errored:
+                await experiment_queue.retry_failed_samples(experiment_id)
+                db.refresh(exp)
     return exp
 
 @router.post("/{experiment_id}/models/omit", response_model=ExperimentResponse)

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { DatasetSummary, ModelCatalogItem, CustomBatteryConfig } from "../types";
+import { DatasetSummary, ModelCatalogItem, CustomBatteryConfig, RetryConfig } from "../types";
 import { createExperiment, fetchCompatibleGroundTruths } from "../services/api";
 import { useTranslation } from "../i18n";
 import {
@@ -70,6 +70,7 @@ interface LaunchExperimentViewProps {
   groundTruthDatasetIds?: string[];
   groundTruthName?: string;
   modelTemperatures?: Record<string, number>;
+  retryConfig?: RetryConfig;
   initialConfig?: {
     name?: string;
     description?: string;
@@ -99,6 +100,7 @@ export const LaunchExperimentView: React.FC<LaunchExperimentViewProps> = ({
   groundTruthDatasetId: initialGroundTruthDatasetId,
   groundTruthDatasetIds: initialGroundTruthDatasetIds = [],
   groundTruthName: initialGroundTruthName,
+  retryConfig,
   initialConfig,
   onLaunchSuccess,
   onBackToModels,
@@ -522,6 +524,9 @@ export const LaunchExperimentView: React.FC<LaunchExperimentViewProps> = ({
         custom_batteries: customBatteries,
       },
       custom_batteries: customBatteries,
+      ...(retryConfig || initialConfig?.evalSpec?.retry_config
+        ? { retry_config: retryConfig || initialConfig?.evalSpec?.retry_config }
+        : {}),
     };
 
     try {
