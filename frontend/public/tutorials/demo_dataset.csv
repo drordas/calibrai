@@ -1,0 +1,6 @@
+caso_id,informe_clinico,contexto_paciente,umbral_riesgo
+CASO-001,"Paciente con fiebre moderada (38.2 C) y tos seca de 48h de evolucion. Saturacion 97%.","Varon, 42 anos, sin antecedentes respiratorios.",5.0
+CASO-002,"Dolor toracico opresivo irradiado a brazo izquierdo con sudoracion fria.","Mujer, 67 anos, hipertension controlada.",7.5
+CASO-003,"Control rutinario post-operatorio sin signos de infeccion ni dolor agudo.","Varon, 29 anos, apendicectomia hace 10 dias.",3.0
+CASO-004,"Cefalea tensional leve tras jornada laboral prolongada, sin focalidad neurologica.","Mujer, 35 anos, sin alergias conocidas.",4.0
+CASO-005,"Disnea progresiva de esfuerzo en paciente con EPOC reagudizado.","Varon, 71 anos, exfumador.",8.0

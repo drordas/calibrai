@@ -1766,13 +1766,13 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                           <span className="inline-flex items-center gap-1.5">
                             {m.billing_tier === "free" ? (
                               <>
-                                <span className="line-through opacity-60">${m.cost_per_million_input.toFixed(2)} / M</span>
+                                <span className="line-through opacity-60">${(m.cost_per_million_input ?? 0).toFixed(2)} / M</span>
                                 <Badge variant="outline" className="text-[9px] py-0 px-1 bg-emerald-500/10 text-emerald-500 border-emerald-500/30">
                                   Free Tier
                                 </Badge>
                               </>
                             ) : (
-                              <span>${m.cost_per_million_input.toFixed(2)} / M tokens</span>
+                              <span>${(m.cost_per_million_input ?? 0).toFixed(2)} / M tokens</span>
                             )}
                           </span>
                           {isAdded ? (
@@ -2176,7 +2176,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                     <span>
                       {details.is_local
                         ? t("models.costLocal")
-                        : t("models.costPerMillionIn", { cost: details.cost_per_million_input.toFixed(2) })}
+                        : t("models.costPerMillionIn", { cost: (details.cost_per_million_input ?? 0).toFixed(2) })}
                     </span>
                   </div>
                 </div>

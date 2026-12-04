@@ -308,7 +308,9 @@ export async function deleteDataset(id: string): Promise<void> {
 }
 
 export async function fetchDatasetDetails(id: string): Promise<DatasetSummary> {
-  const res = await fetch(`${API_BASE}/datasets/${id}`);
+  const res = await fetch(`${API_BASE}/datasets/${id}`, {
+    headers: getAuthHeaders(),
+  });
   if (!res.ok) throw new Error("Error fetching dataset details");
   return res.json();
 }
@@ -330,7 +332,9 @@ export async function fetchPaginatedRows(
   if (search) {
     params.append("search", search);
   }
-  const res = await fetch(`${API_BASE}/datasets/${id}/rows?${params.toString()}`);
+  const res = await fetch(`${API_BASE}/datasets/${id}/rows?${params.toString()}`, {
+    headers: getAuthHeaders(),
+  });
   if (!res.ok) throw new Error("Error fetching rows");
   return res.json();
 }

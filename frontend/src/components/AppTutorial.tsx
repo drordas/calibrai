@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
+import { useTranslation } from "../i18n";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -38,15 +39,15 @@ export const CALIBRAI_TUTORIAL_VIDEOS: TutorialVideoItem[] = [
     shortTitle: "1. Panel Principal",
     description:
       "Recorrido por el panel principal: crear experimentos o plantillas, gestionar datasets/prompts, conexiones LLM, KPIs y catálogo.",
-    src: "/tutorials/video0_panel_principal.mp4",
+    src: "/tutorials/es/video0_panel_principal.mp4",
   },
   {
     id: "video-paso1-dataset",
     title: "2. Crear Experimento, Dataset, Ground Truth y Roles",
     shortTitle: "2. Dataset y Roles",
     description:
-      "Crea un experimento, sube sample_dataset.csv y sample_ground.csv, y asigna los roles ID, MUESTRA, CONTEXTO y SPEC.",
-    src: "/tutorials/video1_dataset_gt_roles.mp4",
+      "Crea un experimento, sube demo_dataset.csv y demo_ground.csv, y asigna los roles ID, MUESTRA, CONTEXTO y SPEC.",
+    src: "/tutorials/es/video1_dataset_gt_roles.mp4",
   },
   {
     id: "video-paso2-prompt",
@@ -54,17 +55,97 @@ export const CALIBRAI_TUTORIAL_VIDEOS: TutorialVideoItem[] = [
     shortTitle: "3. Prompt y JSON",
     description:
       "Configura Sistema, Instrucciones con variables, Ejemplos (opcional), interruptor JSON directo, Prompt de Salida y JSON Schema.",
-    src: "/tutorials/video2_prompt_y_json.mp4",
+    src: "/tutorials/es/video2_prompt_y_json.mp4",
   },
   {
     id: "video-paso2-spec",
-    title: "4. Cómo crear una Evaluation SPEC desde 0",
+    title: "4. Creación completa de una Evaluation SPEC desde 0",
     shortTitle: "4. SPEC desde 0",
     description:
-      "Abre el Constructor de SPEC, nombra la métrica (media_final), elige Promedio, asigna variables y guárdala.",
-    src: "/tutorials/video3_spec_desde_cero.mp4",
+      "Flujo completo en el Constructor de SPEC: nombra la variable, elige función (Promedio), asigna todas las variables en los huecos, añade descripción y guárdala.",
+    src: "/tutorials/es/video3_spec_desde_cero.mp4",
+  },
+  {
+    id: "video-paso3-modelos",
+    title: "5. Selección de Modelos LLM (Ollama y Locales)",
+    shortTitle: "5. Modelos LLM",
+    description:
+      "Añade y selecciona modelos Ollama o locales/remotos, configura temperatura, tamaño de muestra, batch y política de reintentos.",
+    src: "/tutorials/es/video4_modelos_llm.mp4",
+  },
+  {
+    id: "video-paso4-lanzar",
+    title: "6. Configuración, Batería Metodológica y Lanzamiento",
+    shortTitle: "6. Lanzar Estudio",
+    description:
+      "Configura nombre y estrategia, Ground Truth Baseline, las Baterías Metodológicas de Validación y el resumen antes de lanzar.",
+    src: "/tutorials/es/video5_lanzar_experimento.mp4",
+  },
+  {
+    id: "video-paso5-ejecucion",
+    title: "7. Experimento en Ejecución: Pausar, Reiniciar y Restaurar",
+    shortTitle: "7. Ejecución y Fallos",
+    description:
+      "Supervisa un experimento en curso en el panel principal, páusalo, reanúdalo y restaura/reintenta modelos fallidos.",
+    src: "/tutorials/es/video6_experimento_ejecucion.mp4",
   },
 ];
+
+const useTutorialVideos = (): TutorialVideoItem[] => {
+  const { language, t } = useTranslation();
+  const langDir = language === "es" ? "es" : "en";
+  return [
+    {
+      id: "video-paso0-panel",
+      title: t("tutorials.v0Title"),
+      shortTitle: t("tutorials.v0Short"),
+      description: t("tutorials.v0Desc"),
+      src: `/tutorials/${langDir}/video0_panel_principal.mp4`,
+    },
+    {
+      id: "video-paso1-dataset",
+      title: t("tutorials.v1Title"),
+      shortTitle: t("tutorials.v1Short"),
+      description: t("tutorials.v1Desc"),
+      src: `/tutorials/${langDir}/video1_dataset_gt_roles.mp4`,
+    },
+    {
+      id: "video-paso2-prompt",
+      title: t("tutorials.v2Title"),
+      shortTitle: t("tutorials.v2Short"),
+      description: t("tutorials.v2Desc"),
+      src: `/tutorials/${langDir}/video2_prompt_y_json.mp4`,
+    },
+    {
+      id: "video-paso2-spec",
+      title: t("tutorials.v3Title"),
+      shortTitle: t("tutorials.v3Short"),
+      description: t("tutorials.v3Desc"),
+      src: `/tutorials/${langDir}/video3_spec_desde_cero.mp4`,
+    },
+    {
+      id: "video-paso3-modelos",
+      title: t("tutorials.v4Title"),
+      shortTitle: t("tutorials.v4Short"),
+      description: t("tutorials.v4Desc"),
+      src: `/tutorials/${langDir}/video4_modelos_llm.mp4`,
+    },
+    {
+      id: "video-paso4-lanzar",
+      title: t("tutorials.v5Title"),
+      shortTitle: t("tutorials.v5Short"),
+      description: t("tutorials.v5Desc"),
+      src: `/tutorials/${langDir}/video5_lanzar_experimento.mp4`,
+    },
+    {
+      id: "video-paso5-ejecucion",
+      title: t("tutorials.v6Title"),
+      shortTitle: t("tutorials.v6Short"),
+      description: t("tutorials.v6Desc"),
+      src: `/tutorials/${langDir}/video6_experimento_ejecucion.mp4`,
+    },
+  ];
+};
 
 export type AdvanceTrigger =
   | { type: "next" }
@@ -840,15 +921,17 @@ interface TourLauncherMenuProps {
 export const TourLauncherMenuContent: React.FC<TourLauncherMenuProps> = ({
   onSelectVideo,
 }) => {
+  const { t } = useTranslation();
+  const videos = useTutorialVideos();
   return (
     <div className="space-y-1 p-1">
       <div className="px-2 py-1.5 flex items-center gap-1.5 border-b border-border/60 mb-1">
         <Film className="w-3.5 h-3.5 text-primary shrink-0" />
         <span className="text-[11px] font-semibold text-foreground">
-          Videotutoriales Paso a Paso
+          {t("tutorials.menuTitle")}
         </span>
       </div>
-      {CALIBRAI_TUTORIAL_VIDEOS.map((vid) => (
+      {videos.map((vid) => (
         <button
           key={vid.id}
           type="button"
@@ -880,9 +963,11 @@ export const VideoTutorialModal: React.FC<VideoTutorialModalProps> = ({
   onSelectVideo,
   onClose,
 }) => {
+  const { t } = useTranslation();
+  const videos = useTutorialVideos();
   const activeVideo =
-    CALIBRAI_TUTORIAL_VIDEOS.find((v) => v.id === activeVideoId) ||
-    CALIBRAI_TUTORIAL_VIDEOS[0];
+    videos.find((v) => v.id === activeVideoId) ||
+    videos[0];
 
   return (
     <Dialog open={Boolean(activeVideoId)} onOpenChange={(open) => !open && onClose()}>
@@ -890,7 +975,7 @@ export const VideoTutorialModal: React.FC<VideoTutorialModalProps> = ({
         <DialogHeader className="border-b border-border pb-3">
           <DialogTitle className="font-serif text-base font-bold text-foreground flex items-center gap-2">
             <Film className="w-4 h-4 text-primary" />
-            <span>Videotutoriales Paso a Paso · CalibrAI</span>
+            <span>{t("tutorials.modalTitle")}</span>
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
             {activeVideo.description}
@@ -898,7 +983,7 @@ export const VideoTutorialModal: React.FC<VideoTutorialModalProps> = ({
         </DialogHeader>
 
         <div className="flex flex-wrap gap-1.5 pt-1">
-          {CALIBRAI_TUTORIAL_VIDEOS.map((vid) => {
+          {videos.map((vid) => {
             const isActive = vid.id === activeVideo.id;
             return (
               <Button
@@ -929,22 +1014,22 @@ export const VideoTutorialModal: React.FC<VideoTutorialModalProps> = ({
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-muted-foreground">
           <div className="flex items-center gap-3 flex-wrap">
-            <span>Archivos de ejemplo usados en el vídeo:</span>
+            <span>{t("tutorials.sampleFilesLabel")}</span>
             <a
-              href="/tutorials/sample_dataset.csv"
-              download="sample_dataset.csv"
+              href="/tutorials/demo_dataset.csv"
+              download="demo_dataset.csv"
               className="inline-flex items-center gap-1 text-primary hover:underline font-mono"
             >
               <Download className="w-3 h-3" />
-              sample_dataset.csv
+              demo_dataset.csv
             </a>
             <a
-              href="/tutorials/sample_ground.csv"
-              download="sample_ground.csv"
+              href="/tutorials/demo_ground.csv"
+              download="demo_ground.csv"
               className="inline-flex items-center gap-1 text-primary hover:underline font-mono"
             >
               <Download className="w-3 h-3" />
-              sample_ground.csv
+              demo_ground.csv
             </a>
           </div>
           <Button
@@ -954,7 +1039,7 @@ export const VideoTutorialModal: React.FC<VideoTutorialModalProps> = ({
             onClick={onClose}
             className="h-7 px-3 text-xs rounded-sm"
           >
-            Cerrar
+            {t("common.close")}
           </Button>
         </div>
       </DialogContent>

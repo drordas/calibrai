@@ -976,5 +976,31 @@
     "markRead": "Marcar como leída",
     "markAllRead": "Marcar todas",
     "deleteNotification": "Eliminar notificación"
+  },
+  "tutorials": {
+    "menuTitle": "Videotutoriales Paso a Paso",
+    "modalTitle": "Videotutoriales Paso a Paso · CalibrAI",
+    "sampleFilesLabel": "Archivos de ejemplo usados en el vídeo:",
+    "v0Title": "1. Panel Principal: Experimentos, Plantillas y Conexiones",
+    "v0Short": "1. Panel Principal",
+    "v0Desc": "Recorrido por el panel principal: crear experimentos o plantillas, gestionar datasets/prompts, conexiones LLM, KPIs y catálogo.",
+    "v1Title": "2. Crear Experimento, Dataset, Ground Truth y Roles",
+    "v1Short": "2. Dataset y Roles",
+    "v1Desc": "Crea un experimento, sube demo_dataset.csv y demo_ground.csv, y asigna los roles ID, MUESTRA, CONTEXTO y SPEC.",
+    "v2Title": "3. Prompt, Modo JSON, Prompt de Salida y JSON Schema",
+    "v2Short": "3. Prompt y JSON",
+    "v2Desc": "Configura Sistema, Instrucciones con variables, Ejemplos (opcional), interruptor JSON directo, Prompt de Salida y JSON Schema.",
+    "v3Title": "4. Creación completa de una Evaluation SPEC desde 0",
+    "v3Short": "4. SPEC desde 0",
+    "v3Desc": "Flujo completo en el Constructor de SPEC: nombra la variable, elige función (Promedio), asigna todas las variables en los huecos, añade descripción y guárdala.",
+    "v4Title": "5. Selección de Modelos LLM (Ollama y Locales)",
+    "v4Short": "5. Modelos LLM",
+    "v4Desc": "Añade y selecciona modelos Ollama o locales/remotos, configura temperatura, tamaño de muestra, batch y política de reintentos.",
+    "v5Title": "6. Configuración, Batería Metodológica y Lanzamiento",
+    "v5Short": "6. Lanzar Estudio",
+    "v5Desc": "Configura nombre y estrategia, Ground Truth Baseline, las Baterías Metodológicas de Validación y el resumen antes de lanzar.",
+    "v6Title": "7. Experimento en Ejecución: Pausar, Reiniciar y Restaurar",
+    "v6Short": "7. Ejecución y Fallos",
+    "v6Desc": "Supervisa un experimento en curso en el panel principal, páusalo, reanúdalo y restaura/reintenta modelos fallidos."
   }
 }

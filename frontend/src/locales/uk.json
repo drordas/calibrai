@@ -976,5 +976,31 @@
     "markRead": "Mark as read",
     "markAllRead": "Mark all read",
     "deleteNotification": "Delete notification"
+  },
+  "tutorials": {
+    "menuTitle": "Step-by-Step Video Tutorials",
+    "modalTitle": "Step-by-Step Video Tutorials · CalibrAI",
+    "sampleFilesLabel": "Sample files used in the video:",
+    "v0Title": "1. Main Dashboard: Experiments, Templates & Connections",
+    "v0Short": "1. Dashboard",
+    "v0Desc": "Tour of the main dashboard: creating experiments or templates, managing datasets/prompts, LLM connections, KPIs, and catalogue.",
+    "v1Title": "2. Create Experiment, Dataset, Ground Truth & Roles",
+    "v1Short": "2. Dataset & Roles",
+    "v1Desc": "Create an experiment, upload demo_dataset.csv and demo_ground.csv, and assign ID, SAMPLE, CONTEXT, and SPEC roles.",
+    "v2Title": "3. Prompt, JSON Mode, Output Prompt & JSON Schema",
+    "v2Short": "3. Prompt & JSON",
+    "v2Desc": "Configure System, Instructions with variables, Examples (optional), direct JSON toggle, Output Prompt, and JSON Schema.",
+    "v3Title": "4. Full Creation of an Evaluation SPEC from Scratch",
+    "v3Short": "4. SPEC from Scratch",
+    "v3Desc": "Complete SPEC Builder workflow: name the variable, pick a function (Average), fill all variable slots, add description, and save.",
+    "v4Title": "5. Selecting LLM Models (Ollama & Local)",
+    "v4Short": "5. LLM Models",
+    "v4Desc": "Add and select Ollama or local/remote models, configure temperature, sample size, batch size, and retry policy.",
+    "v5Title": "6. Experiment Setup, Methodological Battery & Launch",
+    "v5Short": "6. Launch Study",
+    "v5Desc": "Configure experiment name and strategy, Ground Truth Baseline, Methodological Validation Batteries, and launch summary.",
+    "v6Title": "7. Running Experiment: Pause, Resume & Restore",
+    "v6Short": "7. Execution & Recovery",
+    "v6Desc": "Monitor a running experiment on the main dashboard, pause, resume/restart, and restore or retry failed models."
   }
 }
