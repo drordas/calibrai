@@ -184,6 +184,8 @@ export interface RetryRuntimeState {
   attempts: number;
   expires_at?: string;
   next_retry_at?: string;
+  next_timeout_seconds?: number | null;
+  max_timeout_seconds?: number | null;
   last_message?: string;
   waiting?: boolean;
   expired?: boolean;

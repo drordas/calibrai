@@ -1044,6 +1044,50 @@ export async function recalculateExperimentMetrics(id: string, evalSpec?: Record
   return res.json();
 }
 
+export async function addExperimentModels(
+  id: string,
+  modelIds: string[],
+  modelTemperatures?: Record<string, number>
+): Promise<ExperimentDetail> {
+  const res = await fetch(`${API_BASE}/experiments/${id}/models/add`, {
+    method: "POST",
+    headers: {
+      ...(getAuthHeaders() as Record<string, string>),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model_ids: modelIds,
+      model_temperatures: modelTemperatures || undefined,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al añadir modelos al experimento");
+  }
+  return res.json();
+}
+
+export async function addExperimentGroundTruths(
+  id: string,
+  groundTruthIds: string[]
+): Promise<ExperimentDetail> {
+  const res = await fetch(`${API_BASE}/experiments/${id}/ground-truths/add`, {
+    method: "POST",
+    headers: {
+      ...(getAuthHeaders() as Record<string, string>),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      ground_truth_ids: groundTruthIds,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al añadir corpus de validación");
+  }
+  return res.json();
+}
+
 export async function fetchModelAudit(experimentId: string, modelId: string): Promise<ModelAuditResponse> {
   const res = await fetch(`${API_BASE}/experiments/${experimentId}/audit/model/${encodeURIComponent(modelId)}`, {
     headers: getAuthHeaders(),

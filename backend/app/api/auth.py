@@ -1,12 +1,26 @@
+import ipaddress
+import os
 import re
+import time
+from collections import defaultdict, deque
+from threading import Lock
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 from backend.app.db.session import get_db
-from backend.app.db.models import DatasetRecord, DatasetShare, Experiment, ExperimentShare, User, UserConfiguration
+from backend.app.db.models import (
+    ConnectionProfileShare,
+    DatasetRecord,
+    DatasetShare,
+    Experiment,
+    ExperimentShare,
+    PromptShare,
+    User,
+    UserConfiguration,
+)
 from backend.app.core.dataset_engine import dataset_engine
 from backend.app.core.experiment_queue import experiment_queue
 from backend.app.core.security import (
@@ -109,8 +123,49 @@ def get_optional_current_user(
         return None
     return user
 
+_AUTH_RATE_LOCK = Lock()
+_AUTH_RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
+_AUTH_RATE_MAX = 20
+_AUTH_RATE_WINDOW_SEC = 60.0
+
+
+def _check_auth_rate_limit(client_key: str) -> None:
+    now = time.monotonic()
+    with _AUTH_RATE_LOCK:
+        bucket = _AUTH_RATE_BUCKETS[client_key]
+        while bucket and now - bucket[0] > _AUTH_RATE_WINDOW_SEC:
+            bucket.popleft()
+        if len(bucket) >= _AUTH_RATE_MAX:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Demasiados intentos. Espera un minuto antes de volver a intentarlo.",
+            )
+        bucket.append(now)
+
+
+def _get_client_ip(request: Request) -> str:
+    peer_ip = (request.client.host if request.client else "") or ""
+    if peer_ip:
+        try:
+            ip_obj = ipaddress.ip_address(peer_ip)
+            if ip_obj.is_private or ip_obj.is_loopback:
+                real_ip = (request.headers.get("x-real-ip") or "").strip()
+                if real_ip:
+                    return real_ip
+                xff = (request.headers.get("x-forwarded-for") or "").strip()
+                if xff:
+                    first_ip = xff.split(",")[0].strip()
+                    if first_ip:
+                        return first_ip
+        except ValueError:
+            pass
+    return peer_ip or "unknown"
+
+
 @router.post("/login", response_model=TokenResponse)
-def login(req: LoginRequest, db: Session = Depends(get_db)):
+def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    client_ip = _get_client_ip(request)
+    _check_auth_rate_limit(f"login:{client_ip}")
     user = db.query(User).filter(User.username == req.username).first()
     if not user or not verify_password(req.password, user.hashed_password):
         raise HTTPException(
@@ -134,17 +189,24 @@ def login(req: LoginRequest, db: Session = Depends(get_db)):
     )
 
 @router.post("/register", response_model=TokenResponse)
-def register(req: RegisterRequest, db: Session = Depends(get_db)):
+def register(req: RegisterRequest, request: Request, db: Session = Depends(get_db)):
+    if os.getenv("ALLOW_SELF_REGISTRATION", "true").strip().lower() not in ("1", "true", "yes", "on"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="El registro público está deshabilitado en este servidor.",
+        )
+    client_ip = _get_client_ip(request)
+    _check_auth_rate_limit(f"register:{client_ip}")
     clean_username = req.username.strip()
     if len(clean_username) < 3:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="El nombre de usuario debe tener al menos 3 caracteres"
         )
-    if len(req.password) < 4:
+    if len(req.password) < 8:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="La contraseña debe tener al menos 4 caracteres"
+            detail="La contraseña debe tener al menos 8 caracteres"
         )
     existing = db.query(User).filter(func.lower(User.username) == clean_username.lower()).first()
     if existing:
@@ -237,10 +299,10 @@ def update_user_profile(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="La contraseña actual es incorrecta"
             )
-        if len(update.new_password) < 4:
+        if len(update.new_password) < 8:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="La nueva contraseña debe tener al menos 4 caracteres"
+                detail="La nueva contraseña debe tener al menos 8 caracteres"
             )
         user.hashed_password = get_password_hash(update.new_password)
 
@@ -286,6 +348,9 @@ async def delete_user_profile(
     user_exp_ids = [exp.id for exp in user_experiments]
     if user_exp_ids:
         db.query(ExperimentShare).filter(ExperimentShare.experiment_id.in_(user_exp_ids)).delete(synchronize_session=False)
+    db.query(ExperimentShare).filter(
+        or_(ExperimentShare.owner_user_id == user.id, ExperimentShare.target_user_id == user.id)
+    ).delete(synchronize_session=False)
     db.query(Experiment).filter(Experiment.user_id == user.id).delete(synchronize_session=False)
 
     # Delete only datasets owned by this user (never datasets owned by other users and shared with this user)
@@ -296,6 +361,15 @@ async def delete_user_profile(
     if owned_dataset_ids:
         db.query(DatasetShare).filter(DatasetShare.dataset_id.in_(owned_dataset_ids)).delete(synchronize_session=False)
         db.query(DatasetRecord).filter(DatasetRecord.dataset_id.in_(owned_dataset_ids)).delete(synchronize_session=False)
+    db.query(DatasetShare).filter(
+        or_(DatasetShare.owner_user_id == user.id, DatasetShare.target_user_id == user.id)
+    ).delete(synchronize_session=False)
+    db.query(PromptShare).filter(
+        or_(PromptShare.owner_user_id == user.id, PromptShare.target_user_id == user.id)
+    ).delete(synchronize_session=False)
+    db.query(ConnectionProfileShare).filter(
+        or_(ConnectionProfileShare.owner_user_id == user.id, ConnectionProfileShare.target_user_id == user.id)
+    ).delete(synchronize_session=False)
 
     db.delete(user)
     db.commit()

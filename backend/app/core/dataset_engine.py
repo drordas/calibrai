@@ -449,29 +449,37 @@ class DatasetEngine:
 
         table_name = meta["table_name"]
         all_cols = [c.name for c in meta["summary"].columns]
-        selected_cols = columns if columns and len(columns) > 0 else all_cols
+        if columns and len(columns) > 0:
+            selected_cols = [c for c in columns if c in all_cols]
+            if not selected_cols:
+                selected_cols = all_cols
+        else:
+            selected_cols = all_cols
 
-        # Sanitize column names for query
-        cols_sql = ", ".join([f'"{col}"' for col in selected_cols])
+        # Sanitize column names strictly against dataset schema
+        cols_sql = ", ".join([f'"{col.replace(chr(34), chr(34) * 2)}"' for col in selected_cols])
 
         where_clause = ""
+        query_params: List[Any] = []
         if search and search.strip():
-            safe_search = search.strip().replace("'", "''")
+            pattern = f"%{search.strip()}%"
             search_conditions = [
-                f'CAST("{col}" AS VARCHAR) ILIKE \'%{safe_search}%\''
+                f'CAST("{col.replace(chr(34), chr(34) * 2)}" AS VARCHAR) ILIKE ?'
                 for col in selected_cols
             ]
             where_clause = f" WHERE {' OR '.join(search_conditions)}"
+            query_params = [pattern] * len(selected_cols)
 
         with self._lock:
             # Total rows matching search
             total_matching = self.conn.execute(
-                f"SELECT COUNT(*) FROM {table_name}{where_clause}"
+                f"SELECT COUNT(*) FROM {table_name}{where_clause}",
+                query_params,
             ).fetchone()[0]
 
             # Fetch records
-            query = f"SELECT {cols_sql} FROM {table_name}{where_clause} LIMIT {limit} OFFSET {offset}"
-            df = self.conn.execute(query).df()
+            query = f"SELECT {cols_sql} FROM {table_name}{where_clause} LIMIT ? OFFSET ?"
+            df = self.conn.execute(query, query_params + [limit, offset]).df()
 
         # Convert to serializable dicts (handling NaN, timestamps)
         records = df.fillna("").to_dict(orient="records")

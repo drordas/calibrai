@@ -26,7 +26,6 @@ import {
   ArrowRight,
   ArrowLeftRight,
   Info,
-  HelpCircle,
   ShieldCheck,
   CheckCircle2,
   Calculator,

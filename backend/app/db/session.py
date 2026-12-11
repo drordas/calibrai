@@ -12,8 +12,8 @@ DATABASE_URL = os.getenv(
 engine = create_engine(
     DATABASE_URL,
     pool_pre_ping=True,
-    pool_size=10,
-    max_overflow=20
+    pool_size=20,
+    max_overflow=40
 )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

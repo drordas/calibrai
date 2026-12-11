@@ -1,6 +1,11 @@
 import asyncio
 import datetime
 import json
+
+
+def _utcnow_naive() -> datetime.datetime:
+    """Returns current UTC time as a naive datetime compatible with existing DB columns."""
+    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
 from typing import Dict, Any, List, Optional
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
@@ -83,7 +88,7 @@ class ExperimentQueueManager:
                 self._cancel_flags[exp_id] = False
                 exp.status = "running"
                 if not exp.started_at:
-                    exp.started_at = datetime.datetime.utcnow()
+                    exp.started_at = _utcnow_naive()
                 db.commit()
                 
                 await self.broadcast(exp_id, "status_change", {"status": "running"})
@@ -101,7 +106,7 @@ class ExperimentQueueManager:
             for exp in orphans:
                 if not self.is_running(exp.id):
                     exp.status = "paused"
-                    exp.paused_at = datetime.datetime.utcnow()
+                    exp.paused_at = _utcnow_naive()
                     eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
                     eval_spec_dict["_runtime_phase"] = "paused_on_restart"
                     exp.eval_spec = eval_spec_dict
@@ -139,7 +144,7 @@ class ExperimentQueueManager:
             exp = db.query(Experiment).filter(Experiment.id == exp_id).first()
             if exp and exp.status in ("queued", "running"):
                 exp.status = "paused"
-                exp.paused_at = datetime.datetime.utcnow()
+                exp.paused_at = _utcnow_naive()
                 db.commit()
                 await self.broadcast(exp_id, "status_change", {"status": "paused"})
         finally:
@@ -219,7 +224,7 @@ class ExperimentQueueManager:
                     next_id = next_exp.id
                     next_exp.status = "running"
                     if not next_exp.started_at:
-                        next_exp.started_at = datetime.datetime.utcnow()
+                        next_exp.started_at = _utcnow_naive()
                     db.commit()
                     
                     self._pause_flags[next_id] = False
@@ -406,6 +411,26 @@ class ExperimentQueueManager:
             "human_rater_ids": human_rater_ids,
         }
 
+    _BASE_ROW_TIMEOUT_SEC = 160.0
+    _TIMEOUT_ESCALATION_STEPS = (240.0, 360.0, 600.0)
+    _MAX_ROW_TIMEOUT_SEC = 600.0
+
+    @staticmethod
+    def _is_timeout_row_error(r: Optional[Dict[str, Any]]) -> bool:
+        if not r:
+            return False
+        msg = str(r.get("error_message") or "").lower()
+        return any(tok in msg for tok in ("timeouterror", "readtimeout", "connecttimeout", "timeoutexception", "tiempo de espera"))
+
+    @classmethod
+    def _compute_row_timeout_seconds(cls, prev_row: Optional[Dict[str, Any]]) -> tuple[float, int]:
+        if not cls._is_timeout_row_error(prev_row):
+            return cls._BASE_ROW_TIMEOUT_SEC, 0
+        prev_count = int((prev_row or {}).get("_timeout_retries") or 0)
+        next_count = prev_count + 1
+        idx = min(max(0, next_count - 1), len(cls._TIMEOUT_ESCALATION_STEPS) - 1)
+        return min(cls._MAX_ROW_TIMEOUT_SEC, cls._TIMEOUT_ESCALATION_STEPS[idx]), next_count
+
     @staticmethod
     def _is_permanent_row_error(r: Dict[str, Any]) -> bool:
         if r.get("is_permanent_error"):
@@ -498,7 +523,7 @@ class ExperimentQueueManager:
 
         exp.status = "completed"
         exp.progress_pct = 100.0
-        exp.completed_at = datetime.datetime.utcnow()
+        exp.completed_at = _utcnow_naive()
         exp.raw_results = raw_results
         exp.summaries = summaries
         exp.pairwise_matrix = [p.model_dump() for p in pairwise_list]
@@ -612,7 +637,7 @@ class ExperimentQueueManager:
                 for s_idx in failed_indices:
                     if self._pause_flags.get(exp_id):
                         exp.status = "paused"
-                        exp.paused_at = datetime.datetime.utcnow()
+                        exp.paused_at = _utcnow_naive()
                         db.commit()
                         await self.broadcast(exp_id, "status_change", {"status": "paused"})
                         return
@@ -624,6 +649,8 @@ class ExperimentQueueManager:
 
                     row = rows[s_idx]
                     prompt = prompt_engine.render_prompt_variables(clean_template, row)
+                    prev_row = existing_map.get(s_idx)
+                    row_timeout, next_timeout_retries = self._compute_row_timeout_seconds(prev_row)
                     try:
                         response = await asyncio.wait_for(
                             llm_manager.invoke_model(
@@ -638,8 +665,9 @@ class ExperimentQueueManager:
                                     **(eval_spec.parsing_spec if eval_spec and eval_spec.parsing_spec else {}),
                                     "output_format_config": get_effective_output_format_config(db, exp.user_id),
                                 },
+                                timeout_seconds=row_timeout,
                             ),
-                            timeout=160.0,
+                            timeout=row_timeout,
                         )
                     except asyncio.TimeoutError:
                         provider = model_id.split("/")[0] if "/" in model_id else "unknown"
@@ -649,18 +677,36 @@ class ExperimentQueueManager:
                             raw_response="",
                             parsed_json={},
                             is_valid_json=False,
-                            latency_ms=160000.0,
+                            latency_ms=row_timeout * 1000.0,
                             prompt_tokens=0,
                             completion_tokens=0,
                             estimated_cost_usd=0.0,
                             success=False,
-                            error_message="TimeoutError: El modelo superó el límite de 160s por fila.",
+                            error_message=f"TimeoutError: El modelo superó el límite de {int(row_timeout)}s por fila.",
                         )
-                    existing_map[s_idx] = {
+                    except Exception as exc:
+                        provider = model_id.split("/")[0] if "/" in model_id else "unknown"
+                        response = LLMResponse(
+                            model_id=model_id,
+                            provider=provider,
+                            raw_response="",
+                            parsed_json={},
+                            is_valid_json=False,
+                            latency_ms=0.0,
+                            prompt_tokens=0,
+                            completion_tokens=0,
+                            estimated_cost_usd=0.0,
+                            success=False,
+                            error_message=f"{type(exc).__name__}: {exc}",
+                        )
+                    row_result = {
                         "sample_index": s_idx,
                         "row_context": row,
                         **response.model_dump(),
                     }
+                    if not response.success and self._is_timeout_row_error(row_result):
+                        row_result["_timeout_retries"] = next_timeout_retries
+                    existing_map[s_idx] = row_result
                     raw_results[model_id] = [existing_map[k] for k in sorted(existing_map.keys())]
 
                     current_summary = metrics_engine.compute_model_metrics(
@@ -710,7 +756,7 @@ class ExperimentQueueManager:
                     "summary": summaries[model_id],
                 })
 
-            await self._run_auto_retry_round_robin(
+            auto_finished = await self._run_auto_retry_round_robin(
                 db=db,
                 exp=exp,
                 api_keys=api_keys,
@@ -723,6 +769,13 @@ class ExperimentQueueManager:
                 summaries=summaries,
                 target_model_ids=target_model_ids,
             )
+            if not auto_finished:
+                if self._pause_flags.get(exp_id):
+                    exp.status = "paused"
+                    exp.paused_at = _utcnow_naive()
+                    db.commit()
+                    await self.broadcast(exp_id, "status_change", {"status": "paused"})
+                return
 
             await self._finalize_experiment(
                 db, exp, raw_results, summaries, model_ids, human_rater_ids, eval_spec
@@ -755,33 +808,36 @@ class ExperimentQueueManager:
         raw_results: Dict[str, List[Dict[str, Any]]],
         summaries: Dict[str, Any],
         target_model_ids: Optional[List[str]] = None,
-    ):
-        """Round-robin auto-retry loop across models with transient failures within the configured time window."""
+    ) -> bool:
+        """Round-robin auto-retry loop across models with transient failures within the configured time window.
+        Returns True if the retry loop finished normally (resolved, mode switched, or expired),
+        or False if interrupted by pause/cancel.
+        """
         exp_id = exp.id
         db.refresh(exp)
         eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
         retry_cfg = dict(eval_spec_dict.get("retry_config") or {})
         if retry_cfg.get("mode") != "auto":
-            return
+            return True
 
         duration_hours = float(retry_cfg.get("duration_hours") or 0)
         duration_days = float(retry_cfg.get("duration_days") or 0)
         total_seconds = max(60.0, (duration_days * 86400.0) + (duration_hours * 3600.0))
-        expires_at = datetime.datetime.utcnow() + datetime.timedelta(seconds=total_seconds)
+        expires_at = _utcnow_naive() + datetime.timedelta(seconds=total_seconds)
 
         prev_rr = eval_spec_dict.get("_retry_runtime") or {}
         attempts = int(prev_rr.get("attempts") or 0)
         target_set = set(target_model_ids) if target_model_ids else None
 
-        while datetime.datetime.utcnow() < expires_at:
+        while _utcnow_naive() < expires_at:
             if self._pause_flags.get(exp_id) or self._cancel_flags.get(exp_id):
-                return
+                return False
 
             db.refresh(exp)
             eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
             retry_cfg = dict(eval_spec_dict.get("retry_config") or {})
             if retry_cfg.get("mode") != "auto":
-                return
+                return True
 
             permanent_set = set(eval_spec_dict.get("permanent_failed_models") or [])
             omitted_set = set(eval_spec_dict.get("omitted_models") or [])
@@ -824,7 +880,7 @@ class ExperimentQueueManager:
                     pending_plan.append((m_idx, model_id, failed_indices, failed_rows_for_m))
 
             if not pending_plan:
-                return
+                return True
 
             attempts += 1
             all_failed_rows = [r for _, _, _, fr in pending_plan for r in fr]
@@ -833,18 +889,26 @@ class ExperimentQueueManager:
                 "Error de conexión con el LLM",
             )
             delay_s = self._compute_auto_delay_seconds(retry_cfg, attempts, all_failed_rows)
-            now_utc = datetime.datetime.utcnow()
+            now_utc = _utcnow_naive()
             remaining_window = max(0.0, (expires_at - now_utc).total_seconds())
             if remaining_window <= 1:
                 break
             sleep_s = min(delay_s, remaining_window)
             next_retry_at = now_utc + datetime.timedelta(seconds=sleep_s)
+            timeout_vals = [
+                self._compute_row_timeout_seconds(r)[0]
+                for r in all_failed_rows
+                if self._is_timeout_row_error(r)
+            ]
+            next_timeout_s = int(max(timeout_vals)) if timeout_vals else None
 
             eval_spec_dict["_runtime_phase"] = "auto_retry_waiting"
             eval_spec_dict["_retry_runtime"] = {
                 "attempts": attempts,
                 "expires_at": expires_at.isoformat() + "Z",
                 "next_retry_at": next_retry_at.isoformat() + "Z",
+                "next_timeout_seconds": next_timeout_s,
+                "max_timeout_seconds": int(self._MAX_ROW_TIMEOUT_SEC) if next_timeout_s else None,
                 "last_message": last_msg,
                 "waiting": True,
                 "expired": False,
@@ -857,19 +921,19 @@ class ExperimentQueueManager:
             slept = 0
             while slept < sleep_s:
                 if self._pause_flags.get(exp_id) or self._cancel_flags.get(exp_id):
-                    return
+                    return False
                 await asyncio.sleep(min(1.0, sleep_s - slept))
                 slept += 1
                 if slept % 2 == 0:
                     db.refresh(exp)
                     live_cfg = (exp.eval_spec or {}).get("retry_config") or {}
                     if live_cfg.get("mode") != "auto":
-                        return
+                        return True
 
             # Round-robin across all pending models
             for m_idx, model_id, failed_indices, _ in pending_plan:
                 if self._pause_flags.get(exp_id) or self._cancel_flags.get(exp_id):
-                    return
+                    return False
 
                 exp.current_model_index = m_idx
                 eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
@@ -887,9 +951,11 @@ class ExperimentQueueManager:
                 }
                 for s_idx in failed_indices:
                     if self._pause_flags.get(exp_id) or self._cancel_flags.get(exp_id):
-                        return
+                        return False
                     row = rows[s_idx]
                     prompt = prompt_engine.render_prompt_variables(clean_template, row)
+                    prev_row = existing_map.get(s_idx)
+                    row_timeout, next_timeout_retries = self._compute_row_timeout_seconds(prev_row)
                     try:
                         response = await asyncio.wait_for(
                             llm_manager.invoke_model(
@@ -904,8 +970,9 @@ class ExperimentQueueManager:
                                     **(eval_spec.parsing_spec if eval_spec and eval_spec.parsing_spec else {}),
                                     "output_format_config": get_effective_output_format_config(db, exp.user_id),
                                 },
+                                timeout_seconds=row_timeout,
                             ),
-                            timeout=160.0,
+                            timeout=row_timeout,
                         )
                     except asyncio.TimeoutError:
                         provider = model_id.split("/")[0] if "/" in model_id else "unknown"
@@ -915,12 +982,27 @@ class ExperimentQueueManager:
                             raw_response="",
                             parsed_json={},
                             is_valid_json=False,
-                            latency_ms=160000.0,
+                            latency_ms=row_timeout * 1000.0,
                             prompt_tokens=0,
                             completion_tokens=0,
                             estimated_cost_usd=0.0,
                             success=False,
-                            error_message="TimeoutError: El modelo superó el límite de 160s por fila.",
+                            error_message=f"TimeoutError: El modelo superó el límite de {int(row_timeout)}s por fila.",
+                        )
+                    except Exception as exc:
+                        provider = model_id.split("/")[0] if "/" in model_id else "unknown"
+                        response = LLMResponse(
+                            model_id=model_id,
+                            provider=provider,
+                            raw_response="",
+                            parsed_json={},
+                            is_valid_json=False,
+                            latency_ms=0.0,
+                            prompt_tokens=0,
+                            completion_tokens=0,
+                            estimated_cost_usd=0.0,
+                            success=False,
+                            error_message=f"{type(exc).__name__}: {exc}",
                         )
 
                     row_dict = {
@@ -928,6 +1010,8 @@ class ExperimentQueueManager:
                         "row_context": row,
                         **response.model_dump(),
                     }
+                    if not response.success and self._is_timeout_row_error(row_dict):
+                        row_dict["_timeout_retries"] = next_timeout_retries
                     existing_map[s_idx] = row_dict
                     raw_results[model_id] = [existing_map[k] for k in sorted(existing_map.keys())]
 
@@ -960,14 +1044,6 @@ class ExperimentQueueManager:
                         break
 
                     exp.eval_spec = eval_spec_dict
-                    if self._is_permanent_row_error(row_result):
-                        p_set = set(eval_spec_dict.get("permanent_failed_models") or [])
-                        o_set = set(eval_spec_dict.get("omitted_models") or [])
-                        p_set.add(model_id)
-                        o_set.add(model_id)
-                        eval_spec_dict["permanent_failed_models"] = list(p_set)
-                        eval_spec_dict["omitted_models"] = list(o_set)
-                        exp.eval_spec = eval_spec_dict
                     flag_modified(exp, "raw_results")
                     flag_modified(exp, "summaries")
                     flag_modified(exp, "eval_spec")
@@ -982,6 +1058,7 @@ class ExperimentQueueManager:
         exp.eval_spec = eval_spec_dict
         flag_modified(exp, "eval_spec")
         db.commit()
+        return True
 
     async def _run_experiment_loop(self, exp_id: str):
         """Main execution engine loop with row-by-row checkpointing."""
@@ -1185,7 +1262,7 @@ class ExperimentQueueManager:
                     # Check pause or cancel flags before invoking LLM
                     if self._pause_flags.get(exp_id):
                         exp.status = "paused"
-                        exp.paused_at = datetime.datetime.utcnow()
+                        exp.paused_at = _utcnow_naive()
                         db.commit()
                         await self.broadcast(exp_id, "status_change", {
                             "status": "paused",
@@ -1237,6 +1314,21 @@ class ExperimentQueueManager:
                             estimated_cost_usd=0.0,
                             success=False,
                             error_message="TimeoutError: El modelo superó el límite de 160s por fila.",
+                        )
+                    except Exception as exc:
+                        provider = model_id.split("/")[0] if "/" in model_id else "unknown"
+                        response = LLMResponse(
+                            model_id=model_id,
+                            provider=provider,
+                            raw_response="",
+                            parsed_json={},
+                            is_valid_json=False,
+                            latency_ms=0.0,
+                            prompt_tokens=0,
+                            completion_tokens=0,
+                            estimated_cost_usd=0.0,
+                            success=False,
+                            error_message=f"{type(exc).__name__}: {exc}",
                         )
 
 
@@ -1310,7 +1402,7 @@ class ExperimentQueueManager:
                     # Check if user requested pause right after row finished
                     if self._pause_flags.get(exp_id):
                         exp.status = "paused"
-                        exp.paused_at = datetime.datetime.utcnow()
+                        exp.paused_at = _utcnow_naive()
                         db.commit()
                         await self.broadcast(exp_id, "status_change", {
                             "status": "paused",
@@ -1326,7 +1418,7 @@ class ExperimentQueueManager:
                 })
 
             # Auto-retry round-robin loop if retry_config.mode == "auto"
-            await self._run_auto_retry_round_robin(
+            auto_finished = await self._run_auto_retry_round_robin(
                 db=db,
                 exp=exp,
                 api_keys=api_keys,
@@ -1338,6 +1430,13 @@ class ExperimentQueueManager:
                 raw_results=raw_results,
                 summaries=summaries,
             )
+            if not auto_finished:
+                if self._pause_flags.get(exp_id):
+                    exp.status = "paused"
+                    exp.paused_at = _utcnow_naive()
+                    db.commit()
+                    await self.broadcast(exp_id, "status_change", {"status": "paused"})
+                return
 
             # All models completed: post-processing
             await self._finalize_experiment(
@@ -1381,7 +1480,7 @@ class ExperimentQueueManager:
 
             exp.status = "completed"
             exp.progress_pct = 100.0
-            exp.completed_at = datetime.datetime.utcnow()
+            exp.completed_at = _utcnow_naive()
             exp.pairwise_matrix = [p.model_dump() for p in pairwise_list]
             exp.best_performers = best_performers
             eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}

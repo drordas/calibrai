@@ -945,6 +945,7 @@ class LLMManager:
         output_schema: Optional[Dict[str, Any]] = None,
         eval_spec: Optional[Any] = None,
         parsing_spec: Optional[Dict[str, Any]] = None,
+        timeout_seconds: Optional[float] = None,
     ) -> LLMResponse:
         t0 = time.perf_counter()
         provider = model_id.split("/")[0] if "/" in model_id else "unknown"
@@ -970,7 +971,9 @@ class LLMManager:
             ollama_ok, _ = await self.check_ollama_status(custom_ollama)
             if ollama_ok:
                 try:
-                    async with httpx.AsyncClient(timeout=60.0) as client:
+                    ollama_timeout = max(60.0, float(timeout_seconds)) if timeout_seconds else 60.0
+                    ollama_retries = 0 if (timeout_seconds and timeout_seconds > 60.0) else 2
+                    async with httpx.AsyncClient(timeout=ollama_timeout) as client:
                         messages = []
                         if system_prompt:
                             messages.append({"role": "system", "content": system_prompt})
@@ -986,6 +989,7 @@ class LLMManager:
                         resp = await self._post_with_retry(
                             client,
                             f"{self.ollama_base_url}/api/chat",
+                            max_retries=ollama_retries,
                             json=req_payload
                         )
                         if resp.status_code == 200:

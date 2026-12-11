@@ -47,6 +47,8 @@ import { LaunchExperimentView } from "./components/LaunchExperimentView";
 import { LanguageSelector } from "./components/LanguageSelector";
 import { UserProfileModal } from "./components/UserProfileModal";
 import { ValidationMethodologyView } from "./components/ValidationMethodologyView";
+import { AddModelsToExperimentModal } from "./components/AddModelsToExperimentModal";
+import { AddGroundTruthsModal } from "./components/AddGroundTruthsModal";
 import {
   AppTutorial,
   TourLauncherMenuContent,
@@ -76,22 +78,17 @@ import {
   Grid,
   Sun,
   Moon,
-  Sparkles,
   ArrowRight,
   ArrowLeft,
   Activity,
   User as UserIcon,
   LogOut,
   Save,
-  Orbit,
-  Layers,
   Rocket,
   Lock,
   CheckCircle2,
   ChevronRight,
-  Plus,
   ShieldCheck,
-  RefreshCw,
   Trash2,
   Loader2,
   Bell,
@@ -348,6 +345,8 @@ export function App() {
   };
   const [currentExperimentId, setCurrentExperimentId] = useState<string | null>(null);
   const [currentExperimentDetail, setCurrentExperimentDetail] = useState<ExperimentDetail | null>(null);
+  const [showAddModelsModal, setShowAddModelsModal] = useState<boolean>(false);
+  const [showAddGtModal, setShowAddGtModal] = useState<boolean>(false);
   const [isRecalculating, setIsRecalculating] = useState<boolean>(false);
   const [wizardLoadKey, setWizardLoadKey] = useState<number>(0);
   const [initialLaunchConfig, setInitialLaunchConfig] = useState<{
@@ -1590,21 +1589,6 @@ export function App() {
                   )}
                 </div>
               </div>
-
-              {currentExperimentId && !(currentExperimentDetail?.is_shared && currentExperimentDetail?.share_mode === "view") && (
-                <Button
-                  data-tour="tour-recalculate-btn"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleRecalculateMetrics}
-                  disabled={isRecalculating}
-                  className="text-xs h-7 gap-1.5 text-muted-foreground hover:text-foreground border-border hover:bg-muted/50 rounded-md transition-all font-mono"
-                  title="Recalcular métricas sobre las respuestas ya generadas sin reejecutar inferencias"
-                >
-                  <RefreshCw className={`w-3 h-3 ${isRecalculating ? "animate-spin text-primary" : ""}`} />
-                  <span>{isRecalculating ? "Recalculando..." : "Recalcular Métricas"}</span>
-                </Button>
-              )}
             </div>
           </div>
         )}
@@ -1976,6 +1960,21 @@ export function App() {
                   systemPrompt={systemPrompt || currentExperimentDetail?.system_prompt}
                   inputColumns={inputColumns.length > 0 ? inputColumns : currentExperimentDetail?.input_columns}
                   contextColumns={contextColumns.length > 0 ? contextColumns : currentExperimentDetail?.context_columns}
+                  onOpenAddModel={
+                    currentExperimentId &&
+                    currentExperimentDetail?.status === "completed" &&
+                    !(currentExperimentDetail?.is_shared && currentExperimentDetail?.share_mode === "view")
+                      ? () => setShowAddModelsModal(true)
+                      : undefined
+                  }
+                  onOpenAddGroundTruth={
+                    currentExperimentId &&
+                    currentExperimentDetail?.status === "completed" &&
+                    currentExperimentDetail?.dataset_id &&
+                    !(currentExperimentDetail?.is_shared && currentExperimentDetail?.share_mode === "view")
+                      ? () => setShowAddGtModal(true)
+                      : undefined
+                  }
                 />
 
                 <div className="flex flex-col sm:flex-row items-center justify-end gap-3 pt-2">
@@ -2091,11 +2090,26 @@ export function App() {
                   pairwiseList={pairwiseList}
                   selectedModelIds={selectedModelIds}
                   experimentId={currentExperimentId || undefined}
+                  datasetId={currentExperimentDetail?.dataset_id}
+                  groundTruthDatasetIds={
+                    currentExperimentDetail?.ground_truth_dataset_ids ||
+                    (currentExperimentDetail?.ground_truth_dataset_id
+                      ? [currentExperimentDetail.ground_truth_dataset_id]
+                      : [])
+                  }
                   evalSpec={currentExperimentDetail?.eval_spec}
                   onRecalculate={
                     currentExperimentDetail?.is_shared && currentExperimentDetail?.share_mode === "view"
                       ? undefined
                       : handleRecalculateMetrics
+                  }
+                  onGroundTruthsAdded={
+                    currentExperimentDetail?.is_shared && currentExperimentDetail?.share_mode === "view"
+                      ? undefined
+                      : (updated) => {
+                          handleInspectExperimentResults(updated);
+                          setResultsTab("methodology");
+                        }
                   }
                 />
               </div>
@@ -2103,6 +2117,37 @@ export function App() {
           </>
         )}
       </main>
+
+      {/* Add LLM to Completed Experiment Modal */}
+      <AddModelsToExperimentModal
+        isOpen={showAddModelsModal}
+        experimentId={currentExperimentId}
+        experimentName={currentExperimentDetail?.name || ""}
+        existingModelIds={currentExperimentDetail?.model_ids || selectedModelIds}
+        onClose={() => setShowAddModelsModal(false)}
+        onAdded={(updated) => {
+          setCurrentExperimentDetail(updated);
+          setSelectedModelIds(updated.model_ids || []);
+          setCurrentMode("dashboard");
+        }}
+      />
+
+      {/* Add Ground Truth to Completed Experiment Modal */}
+      <AddGroundTruthsModal
+        isOpen={showAddGtModal}
+        experimentId={currentExperimentId}
+        datasetId={currentExperimentDetail?.dataset_id}
+        linkedGroundTruthIds={
+          currentExperimentDetail?.ground_truth_dataset_ids ||
+          (currentExperimentDetail?.ground_truth_dataset_id
+            ? [currentExperimentDetail.ground_truth_dataset_id]
+            : [])
+        }
+        onClose={() => setShowAddGtModal(false)}
+        onAdded={(updated) => {
+          handleInspectExperimentResults(updated);
+        }}
+      />
 
       {/* Saved Benchmarks Modal */}
       {showSavedModal && (

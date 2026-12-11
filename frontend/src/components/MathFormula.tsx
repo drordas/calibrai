@@ -8,6 +8,14 @@ interface MathFormulaProps {
   className?: string;
 }
 
+const escapeHtml = (str: string): string =>
+  str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
 export const MathFormula: React.FC<MathFormulaProps> = ({
   math,
   displayMode = true,
@@ -26,7 +34,7 @@ export const MathFormula: React.FC<MathFormulaProps> = ({
         output: "htmlAndMathml",
       });
     } catch {
-      return clean;
+      return escapeHtml(clean);
     }
   }, [math, displayMode]);
 

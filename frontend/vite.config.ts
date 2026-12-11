@@ -18,6 +18,19 @@ export default defineConfig({
             return "katex";
           }
           if (
+            id.includes("node_modules/@codemirror") ||
+            id.includes("node_modules/@uiw/react-codemirror") ||
+            id.includes("node_modules/@lezer")
+          ) {
+            return "codemirror";
+          }
+          if (
+            id.includes("node_modules/@radix-ui") ||
+            id.includes("node_modules/@tanstack")
+          ) {
+            return "ui-libs";
+          }
+          if (
             id.includes("node_modules/react/") ||
             id.includes("node_modules/react-dom/") ||
             id.includes("node_modules/lucide-react/")

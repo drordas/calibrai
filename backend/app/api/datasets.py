@@ -1,4 +1,6 @@
 import hashlib
+import logging
+import re
 import shutil
 import uuid
 from collections import Counter
@@ -32,6 +34,7 @@ from backend.app.schemas.dataset import (
 )
 
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
+logger = logging.getLogger(__name__)
 
 
 class UpdateShareModeRequest(BaseModel):
@@ -189,12 +192,13 @@ def list_shareable_users(
     )
 
     if clean_q:
-        pattern = f"%{clean_q}%"
+        escaped_q = clean_q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped_q}%"
         users = (
             base_query.filter(
                 or_(
-                    User.username.ilike(pattern),
-                    User.full_name.ilike(pattern),
+                    User.username.ilike(pattern, escape="\\"),
+                    User.full_name.ilike(pattern, escape="\\"),
                 )
             )
             .all()
@@ -619,8 +623,9 @@ def get_dataset_rows(
         )
     except KeyError:
         raise HTTPException(status_code=404, detail="Dataset not found")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("Error fetching dataset rows for %s", dataset_id)
+        raise HTTPException(status_code=500, detail="Error interno al consultar las filas del dataset.")
 
 @router.get("/{dataset_id}/compatible-ground-truths")
 def get_compatible_ground_truths(
@@ -657,8 +662,9 @@ def get_compatible_ground_truths(
                 enriched_item["dataset_name"] = rec.display_name
             filtered.append(enriched_item)
         return filtered
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("Error finding compatible ground truths for %s", dataset_id)
+        raise HTTPException(status_code=500, detail="Error interno al buscar Ground Truths compatibles.")
 
 @router.post("/check-compatibility")
 def check_compatibility(
@@ -671,8 +677,9 @@ def check_compatibility(
     _assert_dataset_access(ground_truth_dataset_id, current_user, db)
     try:
         return dataset_engine.check_ground_truth_compatibility(input_dataset_id, ground_truth_dataset_id)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("Error checking compatibility for %s / %s", input_dataset_id, ground_truth_dataset_id)
+        raise HTTPException(status_code=500, detail="Error interno al verificar compatibilidad.")
 
 @router.get("/{dataset_id}/export")
 def export_dataset(
@@ -684,15 +691,17 @@ def export_dataset(
     _assert_dataset_access(dataset_id, current_user, db)
     try:
         content, media_type, filename = dataset_engine.export_dataset(dataset_id, fmt=format)
+        safe_dl = re.sub(r"[^a-zA-Z0-9._-]", "_", Path(filename).name) or f"dataset.{format}"
         return Response(
             content=content,
             media_type=media_type,
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+            headers={"Content-Disposition": f'attachment; filename="{safe_dl}"'},
         )
     except KeyError:
         raise HTTPException(status_code=404, detail="Dataset not found")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("Error exporting dataset %s", dataset_id)
+        raise HTTPException(status_code=500, detail="Error interno al exportar el dataset.")
 
 
 @router.post("/upload", response_model=DatasetSummary)
@@ -705,7 +714,10 @@ async def upload_dataset(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    ext = Path(file.filename).suffix.lower()
+    safe_filename = Path(file.filename or "dataset.csv").name
+    if not safe_filename or safe_filename in (".", ".."):
+        safe_filename = "dataset.csv"
+    ext = Path(safe_filename).suffix.lower()
     if ext not in [".csv", ".json", ".jsonl", ".xlsx", ".xls"]:
         raise HTTPException(
             status_code=400,
@@ -713,6 +725,12 @@ async def upload_dataset(
         )
 
     raw_bytes = await file.read()
+    max_upload_bytes = 100 * 1024 * 1024  # 100 MB
+    if len(raw_bytes) > max_upload_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail="El archivo supera el límite máximo permitido de 100 MB."
+        )
     file_hash = hashlib.sha256(raw_bytes).hexdigest()
 
     if not confirm_duplicate:
@@ -745,15 +763,18 @@ async def upload_dataset(
 
     is_force_new = bool(expected_input_dataset_id or is_ground_truth or confirm_duplicate)
     assigned_id = f"ds_{uuid.uuid4().hex[:10]}" if is_force_new else None
-    stored_filename = f"{assigned_id}__{file.filename}" if assigned_id else file.filename
-    file_path = settings.upload_dir / stored_filename
+    stored_filename = f"{assigned_id}__{safe_filename}" if assigned_id else safe_filename
+    upload_root = settings.upload_dir.resolve()
+    file_path = (upload_root / stored_filename).resolve()
+    if not file_path.is_relative_to(upload_root):
+        raise HTTPException(status_code=400, detail="Nombre de archivo inválido.")
     try:
         with open(file_path, "wb") as buffer:
             buffer.write(raw_bytes)
         
         summary = dataset_engine.register_dataset(
             file_path=file_path,
-            name=name or Path(file.filename).stem.replace("_", " ").title(),
+            name=name or Path(safe_filename).stem.replace("_", " ").title(),
             dataset_id=assigned_id,
             is_ground_truth=is_ground_truth,
             force_new=is_force_new,
@@ -794,5 +815,6 @@ async def upload_dataset(
     except Exception as e:
         if file_path.exists():
             file_path.unlink()
-        raise HTTPException(status_code=500, detail=f"Error procesando dataset: {str(e)}")
+        logger.exception("Error processing uploaded dataset: %s", e)
+        raise HTTPException(status_code=500, detail="Error procesando dataset.")
 

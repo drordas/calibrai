@@ -363,6 +363,11 @@ def share_experiment(
     target_user = db.query(User).filter(User.id == req.target_user_id, User.is_active == True).first()
     if not target_user:
         raise HTTPException(status_code=404, detail="Usuario destino no encontrado")
+    if target_user.allow_dataset_sharing is False:
+        raise HTTPException(
+            status_code=400,
+            detail="Este usuario no tiene habilitada la recepción de recursos compartidos.",
+        )
 
     effective_dataset_id = exp.dataset_id
     if exp.status == "draft" and exp.dataset_id:
@@ -721,6 +726,203 @@ async def update_retry_config(
                 await experiment_queue.retry_failed_samples(experiment_id)
                 db.refresh(exp)
     return exp
+
+class AddModelsRequest(BaseModel):
+    model_ids: List[str]
+    model_temperatures: Optional[Dict[str, float]] = None
+
+
+class AddGroundTruthsRequest(BaseModel):
+    ground_truth_ids: List[str]
+
+
+@router.post("/{experiment_id}/models/add", response_model=ExperimentResponse)
+async def add_experiment_models(
+    experiment_id: str,
+    req_body: AddModelsRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    exp, _ = _get_accessible_experiment(experiment_id, current_user, db, require_edit=True)
+    if exp.status == "running":
+        raise HTTPException(status_code=400, detail="Espera o pausa el experimento antes de añadir nuevos modelos.")
+
+    existing_models = list(exp.model_ids or [])
+    new_models: List[str] = []
+    seen = set(existing_models)
+    for raw_m in req_body.model_ids or []:
+        clean_m = (raw_m or "").strip()
+        if clean_m and clean_m not in seen:
+            seen.add(clean_m)
+            new_models.append(clean_m)
+
+    if not new_models:
+        raise HTTPException(status_code=400, detail="Los modelos seleccionados ya forman parte del experimento.")
+
+    from sqlalchemy.orm.attributes import flag_modified
+    exp.model_ids = existing_models + new_models
+    flag_modified(exp, "model_ids")
+
+    if req_body.model_temperatures:
+        eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+        temps = dict(eval_spec_dict.get("model_temperatures") or {})
+        for k, v in req_body.model_temperatures.items():
+            if v is not None:
+                temps[k] = float(v)
+        eval_spec_dict["model_temperatures"] = temps
+        exp.eval_spec = eval_spec_dict
+        flag_modified(exp, "eval_spec")
+
+    db.commit()
+    await experiment_queue.retry_failed_samples(experiment_id, target_model_ids=new_models)
+    db.refresh(exp)
+    return exp
+
+
+@router.post("/{experiment_id}/ground-truths/add", response_model=ExperimentResponse)
+async def add_experiment_ground_truths(
+    experiment_id: str,
+    req_body: AddGroundTruthsRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from backend.app.api.datasets import _assert_dataset_access
+    from sqlalchemy.orm.attributes import flag_modified
+
+    exp, _ = _get_accessible_experiment(experiment_id, current_user, db, require_edit=True)
+    if exp.status == "running":
+        raise HTTPException(status_code=400, detail="Espera a que termine la ejecución antes de añadir un corpus de validación.")
+
+    gt_id_list = list(exp.ground_truth_dataset_ids or [])
+    if exp.ground_truth_dataset_id and exp.ground_truth_dataset_id not in gt_id_list:
+        gt_id_list.append(exp.ground_truth_dataset_id)
+
+    added_gts: List[str] = []
+    for raw_gt in req_body.ground_truth_ids or []:
+        clean_gt = (raw_gt or "").strip()
+        if clean_gt and clean_gt not in gt_id_list:
+            _assert_dataset_access(clean_gt, current_user, db)
+            gt_id_list.append(clean_gt)
+            added_gts.append(clean_gt)
+
+    if not added_gts:
+        raise HTTPException(status_code=400, detail="Los corpus seleccionados ya están vinculados al experimento.")
+
+    def _extract_row_id(r_dict: dict) -> str:
+        for k in ["id", "review_id", "sample_id", "key"]:
+            if k in r_dict and r_dict[k] is not None:
+                return str(r_dict[k]).strip()
+        if exp.id_column and exp.id_column in r_dict and r_dict[exp.id_column] is not None:
+            return str(r_dict[exp.id_column]).strip()
+        return ""
+
+    raw_results = dict(exp.raw_results or {})
+    summaries = dict(exp.summaries or {})
+
+    # Reconstruct exact evaluated rows from existing model results to preserve 1:1 sample_index alignment
+    rows: List[Dict[str, Any]] = []
+    for m_id in (exp.model_ids or []):
+        m_rows = raw_results.get(m_id) or []
+        if m_rows:
+            sorted_m = sorted(m_rows, key=lambda x: int(x.get("sample_index", 0)))
+            rows = [r.get("row_context") or {} for r in sorted_m]
+            break
+    if not rows:
+        rows = dataset_engine.get_paginated_rows(
+            dataset_id=exp.dataset_id,
+            offset=0,
+            limit=exp.sample_size or 25,
+        ).rows
+
+    gt_datasets_info = []
+    for gt_id in gt_id_list:
+        gt_ds_meta = dataset_engine.get_dataset(gt_id)
+        if not gt_ds_meta:
+            raise HTTPException(status_code=404, detail=f"Corpus de validación no encontrado: {gt_id}")
+        gt_paginated = dataset_engine.get_paginated_rows(dataset_id=gt_id, offset=0, limit=100000)
+        row_map = {}
+        for g_row in gt_paginated.rows:
+            gid = _extract_row_id(g_row)
+            if gid:
+                row_map[gid] = g_row
+        matched = sum(1 for r in rows if _extract_row_id(r) in row_map)
+        if matched == 0:
+            raise HTTPException(
+                status_code=400,
+                detail=f"El corpus '{gt_ds_meta.name}' no tiene IDs coincidentes con las muestras evaluadas.",
+            )
+        gt_datasets_info.append((gt_id, gt_ds_meta.name or gt_id, row_map))
+
+    # Remove stale human_expert keys before rebuilding consistent multi-GT keys
+    for key in list(raw_results.keys()):
+        if key == "human_expert" or key.startswith("human_expert_"):
+            raw_results.pop(key, None)
+    for key in list(summaries.keys()):
+        if key == "human_expert" or key.startswith("human_expert_"):
+            summaries.pop(key, None)
+
+    for gt_id, gt_display_name, gt_map in gt_datasets_info:
+        human_model_id = f"human_expert_{gt_id}" if len(gt_datasets_info) > 1 else "human_expert"
+        human_results = []
+        for idx, row in enumerate(rows):
+            rid = _extract_row_id(row)
+            g_row = gt_map.get(rid, {})
+            parsed_gt = {}
+            if "_raw_json" in g_row and g_row["_raw_json"]:
+                try:
+                    full_obj = json.loads(g_row["_raw_json"])
+                    parsed_gt = full_obj.get("ground_truth") or full_obj.get("target") or full_obj
+                except Exception:
+                    parsed_gt = dict(g_row)
+            else:
+                reconstructed: Dict[str, Any] = {}
+                for gk, gv in g_row.items():
+                    if gk.startswith("ground_truth.") or gk.startswith("target."):
+                        parts = gk.split(".")
+                        if len(parts) >= 3:
+                            d_name, f_name = parts[1], parts[2]
+                            if d_name not in reconstructed:
+                                reconstructed[d_name] = {}
+                            try:
+                                reconstructed[d_name][f_name] = json.loads(gv) if (isinstance(gv, str) and gv.startswith("[")) else gv
+                            except Exception:
+                                reconstructed[d_name][f_name] = gv
+                parsed_gt = reconstructed if reconstructed else dict(g_row)
+
+            human_results.append({
+                "sample_index": idx,
+                "sample_id": rid,
+                "row_context": row,
+                "is_valid_json": True,
+                "parsed_json": parsed_gt,
+                "raw_response": json.dumps(parsed_gt, ensure_ascii=False),
+                "latency_ms": 0.0,
+                "prompt_tokens": 0,
+                "completion_tokens": 0,
+                "estimated_cost_usd": 0.0,
+                "success": True,
+                "model_id": human_model_id,
+            })
+
+        raw_results[human_model_id] = human_results
+        summaries[human_model_id] = {
+            "is_human_baseline": True,
+            "model_name": gt_display_name if len(gt_datasets_info) > 1 else (exp.ground_truth_name or gt_display_name or "Experto Humano"),
+        }
+
+    exp.ground_truth_dataset_ids = gt_id_list
+    if not exp.ground_truth_dataset_id and gt_id_list:
+        exp.ground_truth_dataset_id = gt_id_list[0]
+        exp.ground_truth_name = gt_datasets_info[0][1]
+    exp.raw_results = raw_results
+    exp.summaries = summaries
+    flag_modified(exp, "ground_truth_dataset_ids")
+    flag_modified(exp, "raw_results")
+    flag_modified(exp, "summaries")
+    db.commit()
+
+    return _recompute_exp_aggregates(exp, db)
+
 
 @router.post("/{experiment_id}/models/omit", response_model=ExperimentResponse)
 async def toggle_omit_experiment_model(

@@ -1,4 +1,7 @@
 from typing import List, Optional
+import logging
+
+_prompts_logger = logging.getLogger(__name__)
 import shutil
 import uuid
 from pathlib import Path
@@ -68,18 +71,26 @@ class UpdatePromptShareModeRequest(BaseModel):
     share_mode: str
 
 @router.post("/generate", response_model=GeneratedPromptResponse)
-def generate_prompt_template(req: PromptTemplateRequest):
+def generate_prompt_template(
+    req: PromptTemplateRequest,
+    current_user: User = Depends(get_current_user),
+):
     try:
         return prompt_engine.generate_template(req)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        _prompts_logger.exception("Error generating prompt template: %s", e)
+        raise HTTPException(status_code=500, detail="Error generando plantilla de prompt.")
 
 @router.post("/validate", response_model=PromptValidationResponse)
-def validate_prompt_template(req: PromptValidationRequest):
+def validate_prompt_template(
+    req: PromptValidationRequest,
+    current_user: User = Depends(get_current_user),
+):
     try:
         return prompt_engine.validate_prompt(req)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        _prompts_logger.exception("Error validating prompt template: %s", e)
+        raise HTTPException(status_code=500, detail="Error validando plantilla de prompt.")
 
 
 @router.get("/saved", response_model=List[SavedPromptOut])
@@ -359,6 +370,11 @@ def share_saved_prompt(
     target_user = db.query(User).filter(User.id == req.target_user_id, User.is_active == True).first()
     if not target_user:
         raise HTTPException(status_code=404, detail="Usuario destino no encontrado.")
+    if target_user.allow_dataset_sharing is False:
+        raise HTTPException(
+            status_code=400,
+            detail="Este usuario no tiene habilitada la recepción de recursos compartidos.",
+        )
 
     mode = req.share_mode if req.share_mode in ("view", "edit", "copy") else "view"
 

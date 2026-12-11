@@ -9,13 +9,8 @@ import {
   FileCode,
   ListOrdered,
   Zap,
-  CheckCircle2,
-  Clock,
-  Sparkles,
   ArrowLeft,
   ShieldCheck,
-  Tag,
-  Key,
   UserCheck,
   Users,
   CheckSquare,
@@ -29,15 +24,10 @@ import {
   BarChart3,
   Star,
   Sliders,
-  Info,
   X,
 } from "lucide-react";
 import {
   Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

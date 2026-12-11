@@ -424,6 +424,854 @@ computed_specs:
         msgs = [i.message for i in res.issues]
         self.assertFalse(any("no está en el esquema de output" in m for m in msgs))
 
+    def test_security_ssrf_url_validation(self):
+        from fastapi import HTTPException
+        from backend.app.api.models import _validate_ollama_url
+
+        # Legitimate Ollama URLs continue working
+        self.assertEqual(_validate_ollama_url("http://localhost:11434"), "http://localhost:11434")
+        self.assertEqual(
+            _validate_ollama_url("http://host.docker.internal:11434"),
+            "http://host.docker.internal:11434",
+        )
+        # Dangerous schemes / metadata IPs blocked
+        for bad in ("file:///etc/passwd", "http://169.254.169.254/latest/meta-data", "http://db:5432"):
+            with self.assertRaises(HTTPException) as ctx:
+                _validate_ollama_url(bad)
+            self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_auth_rate_limit(self):
+        from fastapi import HTTPException
+        from backend.app.api.auth import _AUTH_RATE_MAX, _check_auth_rate_limit
+
+        key = "test_rate_limit_unit"
+        for _ in range(_AUTH_RATE_MAX):
+            _check_auth_rate_limit(key)
+        with self.assertRaises(HTTPException) as ctx:
+            _check_auth_rate_limit(key)
+        self.assertEqual(ctx.exception.status_code, 429)
+
+    def test_benchmark_result_ownership_check(self):
+        from types import SimpleNamespace
+        from fastapi import HTTPException
+        from backend.app.api.benchmark import get_benchmark_result
+        from backend.app.core.benchmark_runner import benchmark_runner
+
+        bm_id = "bm_test_privacy_owner"
+        benchmark_runner.runs[bm_id] = {"id": bm_id, "user_id": 101, "status": "completed"}
+        try:
+            owner = SimpleNamespace(id=101)
+            other = SimpleNamespace(id=202)
+            self.assertEqual(get_benchmark_result(bm_id, current_user=owner)["id"], bm_id)
+            with self.assertRaises(HTTPException) as ctx:
+                get_benchmark_result(bm_id, current_user=other)
+            self.assertEqual(ctx.exception.status_code, 404)
+        finally:
+            benchmark_runner.runs.pop(bm_id, None)
+
+    def test_auto_retry_transient_errors_and_recovery(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, MagicMock, patch
+        from backend.app.core.experiment_queue import ExperimentQueueManager
+        from backend.app.llm.base import LLMResponse
+        from backend.app.schemas.prompt import EvaluationSpec
+
+        async def _run():
+            qm = ExperimentQueueManager()
+            exp = SimpleNamespace(
+                id="exp_retry_transient",
+                user_id=1,
+                system_prompt="",
+                current_model_index=0,
+                current_sample_index=0,
+                eval_spec={
+                    "retry_config": {
+                        "mode": "auto",
+                        "duration_days": 1,
+                        "duration_hours": 0,
+                        "interval_mode": "custom",
+                        "interval_seconds": 5,
+                    }
+                },
+                raw_results={},
+                summaries={},
+            )
+            db = MagicMock()
+            eval_spec = EvaluationSpec(task_type="generic", output_schema={"label": "str"})
+            rows = [{"text": "hola"}]
+            model_ids = ["openai/gpt-4o-mini", "anthropic/claude-3-5-sonnet"]
+            raw_results = {
+                "openai/gpt-4o-mini": [
+                    {
+                        "sample_index": 0,
+                        "row_context": rows[0],
+                        "model_id": "openai/gpt-4o-mini",
+                        "provider": "openai",
+                        "raw_response": "",
+                        "parsed_json": {},
+                        "is_valid_json": False,
+                        "latency_ms": 100.0,
+                        "prompt_tokens": 0,
+                        "completion_tokens": 0,
+                        "estimated_cost_usd": 0.0,
+                        "success": False,
+                        "error_message": "HTTP 429: Rate limit exceeded",
+                        "http_status": 429,
+                        "retry_after_seconds": 5.0,
+                        "is_permanent_error": False,
+                    }
+                ],
+                "anthropic/claude-3-5-sonnet": [
+                    {
+                        "sample_index": 0,
+                        "row_context": rows[0],
+                        "model_id": "anthropic/claude-3-5-sonnet",
+                        "provider": "anthropic",
+                        "raw_response": "",
+                        "parsed_json": {},
+                        "is_valid_json": False,
+                        "latency_ms": 100.0,
+                        "prompt_tokens": 0,
+                        "completion_tokens": 0,
+                        "estimated_cost_usd": 0.0,
+                        "success": False,
+                        "error_message": "HTTP 503: Service Unavailable",
+                        "http_status": 503,
+                        "is_permanent_error": False,
+                    }
+                ],
+            }
+            summaries = {}
+            call_counts = {m: 0 for m in model_ids}
+
+            async def fake_invoke(model_id, **kwargs):
+                call_counts[model_id] += 1
+                attempt = call_counts[model_id]
+                if model_id == "openai/gpt-4o-mini" and attempt == 1:
+                    raise asyncio.TimeoutError()
+                if model_id == "anthropic/claude-3-5-sonnet" and attempt == 1:
+                    raise RuntimeError("Socket reset by peer")
+                if attempt == 2:
+                    return LLMResponse(
+                        model_id=model_id,
+                        provider=model_id.split("/")[0],
+                        raw_response="",
+                        parsed_json={},
+                        is_valid_json=False,
+                        latency_ms=50.0,
+                        prompt_tokens=0,
+                        completion_tokens=0,
+                        estimated_cost_usd=0.0,
+                        success=False,
+                        error_message="HTTP 502: Bad Gateway",
+                        http_status=502,
+                        is_permanent_error=False,
+                    )
+                return LLMResponse(
+                    model_id=model_id,
+                    provider=model_id.split("/")[0],
+                    raw_response='{"label": "ok"}',
+                    parsed_json={"label": "ok"},
+                    is_valid_json=True,
+                    latency_ms=42.0,
+                    prompt_tokens=10,
+                    completion_tokens=5,
+                    estimated_cost_usd=0.001,
+                    success=True,
+                )
+
+            with (
+                patch("backend.app.core.experiment_queue.flag_modified"),
+                patch("backend.app.core.experiment_queue.get_effective_output_format_config", return_value={}),
+                patch("backend.app.core.experiment_queue.asyncio.sleep", new=AsyncMock()),
+                patch("backend.app.core.experiment_queue.llm_manager.invoke_model", side_effect=fake_invoke),
+            ):
+                finished = await qm._run_auto_retry_round_robin(
+                    db=db,
+                    exp=exp,
+                    api_keys={},
+                    clean_template="{{text}}",
+                    eval_spec=eval_spec,
+                    rows=rows,
+                    total_rows=1,
+                    model_ids=model_ids,
+                    raw_results=raw_results,
+                    summaries=summaries,
+                )
+
+            self.assertTrue(finished)
+            self.assertEqual(call_counts["openai/gpt-4o-mini"], 3)
+            self.assertEqual(call_counts["anthropic/claude-3-5-sonnet"], 3)
+            self.assertTrue(raw_results["openai/gpt-4o-mini"][0]["success"])
+            self.assertTrue(raw_results["anthropic/claude-3-5-sonnet"][0]["success"])
+            self.assertEqual(exp.eval_spec["_retry_runtime"]["attempts"], 3)
+
+        asyncio.run(_run())
+
+    def test_auto_retry_permanent_error_omits_model_and_continues_others(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, MagicMock, patch
+        from backend.app.core.experiment_queue import ExperimentQueueManager
+        from backend.app.llm.base import LLMResponse
+        from backend.app.schemas.prompt import EvaluationSpec
+
+        async def _run():
+            qm = ExperimentQueueManager()
+            exp = SimpleNamespace(
+                id="exp_retry_perm",
+                user_id=1,
+                system_prompt="",
+                current_model_index=0,
+                current_sample_index=0,
+                eval_spec={
+                    "retry_config": {
+                        "mode": "auto",
+                        "duration_days": 1,
+                        "interval_mode": "custom",
+                        "interval_seconds": 5,
+                    }
+                },
+                raw_results={},
+                summaries={},
+            )
+            db = MagicMock()
+            eval_spec = EvaluationSpec(task_type="generic", output_schema={"label": "str"})
+            rows = [{"text": "hola"}]
+            model_ids = ["openai/bad-auth", "ollama/transient-ok"]
+            raw_results = {
+                m: [
+                    {
+                        "sample_index": 0,
+                        "row_context": rows[0],
+                        "model_id": m,
+                        "provider": m.split("/")[0],
+                        "raw_response": "",
+                        "parsed_json": {},
+                        "is_valid_json": False,
+                        "latency_ms": 20.0,
+                        "prompt_tokens": 0,
+                        "completion_tokens": 0,
+                        "estimated_cost_usd": 0.0,
+                        "success": False,
+                        "error_message": "HTTP 500: Temp error",
+                        "http_status": 500,
+                        "is_permanent_error": False,
+                    }
+                ]
+                for m in model_ids
+            }
+            summaries = {}
+            call_counts = {m: 0 for m in model_ids}
+
+            async def fake_invoke(model_id, **kwargs):
+                call_counts[model_id] += 1
+                if model_id == "openai/bad-auth":
+                    return LLMResponse(
+                        model_id=model_id,
+                        provider="openai",
+                        raw_response="",
+                        parsed_json={},
+                        is_valid_json=False,
+                        latency_ms=10.0,
+                        prompt_tokens=0,
+                        completion_tokens=0,
+                        estimated_cost_usd=0.0,
+                        success=False,
+                        error_message="HTTP 401: Invalid API key",
+                        http_status=401,
+                        is_permanent_error=True,
+                    )
+                if call_counts[model_id] == 1:
+                    return LLMResponse(
+                        model_id=model_id,
+                        provider="ollama",
+                        raw_response="",
+                        parsed_json={},
+                        is_valid_json=False,
+                        latency_ms=10.0,
+                        prompt_tokens=0,
+                        completion_tokens=0,
+                        estimated_cost_usd=0.0,
+                        success=False,
+                        error_message="HTTP 503: Loading model",
+                        http_status=503,
+                        is_permanent_error=False,
+                    )
+                return LLMResponse(
+                    model_id=model_id,
+                    provider="ollama",
+                    raw_response='{"label": "ok"}',
+                    parsed_json={"label": "ok"},
+                    is_valid_json=True,
+                    latency_ms=30.0,
+                    prompt_tokens=10,
+                    completion_tokens=5,
+                    estimated_cost_usd=0.0,
+                    success=True,
+                )
+
+            with (
+                patch("backend.app.core.experiment_queue.flag_modified"),
+                patch("backend.app.core.experiment_queue.get_effective_output_format_config", return_value={}),
+                patch("backend.app.core.experiment_queue.asyncio.sleep", new=AsyncMock()),
+                patch("backend.app.core.experiment_queue.llm_manager.invoke_model", side_effect=fake_invoke),
+            ):
+                finished = await qm._run_auto_retry_round_robin(
+                    db=db,
+                    exp=exp,
+                    api_keys={},
+                    clean_template="{{text}}",
+                    eval_spec=eval_spec,
+                    rows=rows,
+                    total_rows=1,
+                    model_ids=model_ids,
+                    raw_results=raw_results,
+                    summaries=summaries,
+                )
+
+            self.assertTrue(finished)
+            self.assertEqual(call_counts["openai/bad-auth"], 1)
+            self.assertEqual(call_counts["ollama/transient-ok"], 2)
+            self.assertIn("openai/bad-auth", exp.eval_spec.get("permanent_failed_models", []))
+            self.assertIn("openai/bad-auth", exp.eval_spec.get("omitted_models", []))
+            self.assertTrue(raw_results["ollama/transient-ok"][0]["success"])
+
+        asyncio.run(_run())
+
+    def test_auto_retry_pause_returns_false(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock, patch
+        from backend.app.core.experiment_queue import ExperimentQueueManager
+        from backend.app.schemas.prompt import EvaluationSpec
+
+        async def _run():
+            qm = ExperimentQueueManager()
+            qm._pause_flags["exp_retry_pause"] = True
+            exp = SimpleNamespace(
+                id="exp_retry_pause",
+                user_id=1,
+                system_prompt="",
+                eval_spec={"retry_config": {"mode": "auto", "duration_days": 1}},
+            )
+            with patch("backend.app.core.experiment_queue.flag_modified"):
+                finished = await qm._run_auto_retry_round_robin(
+                    db=MagicMock(),
+                    exp=exp,
+                    api_keys={},
+                    clean_template="{{text}}",
+                    eval_spec=EvaluationSpec(task_type="generic", output_schema={}),
+                    rows=[{"text": "hola"}],
+                    total_rows=1,
+                    model_ids=["openai/gpt-4o-mini"],
+                    raw_results={},
+                    summaries={},
+                )
+            self.assertFalse(finished)
+
+        asyncio.run(_run())
+
+    def test_manual_retry_failed_loop_recovers_and_finalizes(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, MagicMock, patch
+        from backend.app.core.experiment_queue import ExperimentQueueManager
+        from backend.app.llm.base import LLMResponse
+        from backend.app.schemas.prompt import EvaluationSpec
+
+        async def _run():
+            qm = ExperimentQueueManager()
+            rows = [{"text": "fila 0"}, {"text": "fila 1"}]
+            model_ids = ["openai/gpt-4o-mini", "ollama/llama3"]
+            raw_results = {
+                "openai/gpt-4o-mini": [
+                    {
+                        "sample_index": 0,
+                        "row_context": rows[0],
+                        "model_id": "openai/gpt-4o-mini",
+                        "provider": "openai",
+                        "raw_response": '{"label": "ok"}',
+                        "parsed_json": {"label": "ok"},
+                        "is_valid_json": True,
+                        "latency_ms": 20.0,
+                        "prompt_tokens": 10,
+                        "completion_tokens": 5,
+                        "estimated_cost_usd": 0.001,
+                        "success": True,
+                    },
+                    {
+                        "sample_index": 1,
+                        "row_context": rows[1],
+                        "model_id": "openai/gpt-4o-mini",
+                        "provider": "openai",
+                        "raw_response": "",
+                        "parsed_json": {},
+                        "is_valid_json": False,
+                        "latency_ms": 10.0,
+                        "prompt_tokens": 0,
+                        "completion_tokens": 0,
+                        "estimated_cost_usd": 0.0,
+                        "success": False,
+                        "error_message": "HTTP 503: Unavailable",
+                        "http_status": 503,
+                        "is_permanent_error": False,
+                    },
+                ],
+                "ollama/llama3": [
+                    {
+                        "sample_index": 0,
+                        "row_context": rows[0],
+                        "model_id": "ollama/llama3",
+                        "provider": "ollama",
+                        "raw_response": "",
+                        "parsed_json": {},
+                        "is_valid_json": False,
+                        "latency_ms": 10.0,
+                        "prompt_tokens": 0,
+                        "completion_tokens": 0,
+                        "estimated_cost_usd": 0.0,
+                        "success": False,
+                        "error_message": "TimeoutError: timeout",
+                    },
+                    {
+                        "sample_index": 1,
+                        "row_context": rows[1],
+                        "model_id": "ollama/llama3",
+                        "provider": "ollama",
+                        "raw_response": '{"label": "ok"}',
+                        "parsed_json": {"label": "ok"},
+                        "is_valid_json": True,
+                        "latency_ms": 20.0,
+                        "prompt_tokens": 10,
+                        "completion_tokens": 5,
+                        "estimated_cost_usd": 0.0,
+                        "success": True,
+                    },
+                ],
+            }
+            exp = SimpleNamespace(
+                id="exp_manual_retry",
+                user_id=1,
+                system_prompt="",
+                status="completed",
+                progress_pct=100.0,
+                current_model_index=0,
+                current_sample_index=0,
+                eval_spec={"retry_config": {"mode": "manual"}},
+                raw_results=raw_results,
+                summaries={},
+                pairwise_matrix=[],
+                best_performers={},
+                completed_at=None,
+                error_message=None,
+            )
+            fake_db = MagicMock()
+            fake_db.query.return_value.filter.return_value.first.return_value = exp
+
+            ctx = {
+                "api_keys": {},
+                "clean_template": "{{text}}",
+                "eval_spec": EvaluationSpec(task_type="generic", output_schema={"label": "str"}),
+                "rows": rows,
+                "total_rows": 2,
+                "model_ids": model_ids,
+                "raw_results": raw_results,
+                "summaries": {},
+                "human_rater_ids": [],
+            }
+
+            invoked = []
+
+            async def fake_invoke(model_id, **kwargs):
+                invoked.append((model_id, kwargs.get("row_context")))
+                return LLMResponse(
+                    model_id=model_id,
+                    provider=model_id.split("/")[0],
+                    raw_response='{"label": "ok"}',
+                    parsed_json={"label": "ok"},
+                    is_valid_json=True,
+                    latency_ms=25.0,
+                    prompt_tokens=10,
+                    completion_tokens=5,
+                    estimated_cost_usd=0.0,
+                    success=True,
+                )
+
+            with (
+                patch("backend.app.core.experiment_queue.SessionLocal", return_value=fake_db),
+                patch.object(qm, "_load_experiment_context", return_value=ctx),
+                patch.object(qm, "broadcast", new=AsyncMock()),
+                patch.object(qm, "_check_next_in_queue", new=AsyncMock()),
+                patch("backend.app.core.experiment_queue.flag_modified"),
+                patch("backend.app.core.experiment_queue.get_effective_output_format_config", return_value={}),
+                patch("backend.app.core.experiment_queue.llm_manager.load_model", new=AsyncMock(return_value=True)),
+                patch("backend.app.core.experiment_queue.llm_manager.invoke_model", side_effect=fake_invoke),
+            ):
+                # Manual retry scoped to openai/gpt-4o-mini only
+                await qm._retry_failed_loop("exp_manual_retry", target_model_ids=["openai/gpt-4o-mini"])
+
+            self.assertEqual(len(invoked), 1)
+            self.assertEqual(invoked[0][0], "openai/gpt-4o-mini")
+            self.assertEqual(invoked[0][1], rows[1])
+            self.assertTrue(raw_results["openai/gpt-4o-mini"][1]["success"])
+            # ollama/llama3 was not targeted, so its failed row 0 remains untouched
+            self.assertFalse(raw_results["ollama/llama3"][0]["success"])
+            self.assertEqual(exp.status, "completed")
+
+        asyncio.run(_run())
+
+    def test_omit_mode_finalize_excludes_failed_models_without_retrying(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, MagicMock, patch
+        from backend.app.core.experiment_queue import ExperimentQueueManager
+        from backend.app.metrics.engine import metrics_engine
+        from backend.app.schemas.prompt import EvaluationSpec
+
+        async def _run():
+            qm = ExperimentQueueManager()
+            rows = [{"text": "a"}, {"text": "b"}]
+            eval_spec = EvaluationSpec(task_type="generic", output_schema={"label": "str"})
+            model_ids = ["openai/good", "openai/broken"]
+            raw_results = {
+                "openai/good": [
+                    {
+                        "sample_index": 0,
+                        "row_context": rows[0],
+                        "model_id": "openai/good",
+                        "provider": "openai",
+                        "raw_response": '{"label": "pos"}',
+                        "parsed_json": {"label": "pos"},
+                        "is_valid_json": True,
+                        "latency_ms": 20.0,
+                        "prompt_tokens": 10,
+                        "completion_tokens": 5,
+                        "estimated_cost_usd": 0.001,
+                        "success": True,
+                    },
+                    {
+                        "sample_index": 1,
+                        "row_context": rows[1],
+                        "model_id": "openai/good",
+                        "provider": "openai",
+                        "raw_response": '{"label": "neg"}',
+                        "parsed_json": {"label": "neg"},
+                        "is_valid_json": True,
+                        "latency_ms": 22.0,
+                        "prompt_tokens": 10,
+                        "completion_tokens": 5,
+                        "estimated_cost_usd": 0.001,
+                        "success": True,
+                    },
+                ],
+                "openai/broken": [
+                    {
+                        "sample_index": 0,
+                        "row_context": rows[0],
+                        "model_id": "openai/broken",
+                        "provider": "openai",
+                        "raw_response": '{"label": "pos"}',
+                        "parsed_json": {"label": "pos"},
+                        "is_valid_json": True,
+                        "latency_ms": 5.0,
+                        "prompt_tokens": 5,
+                        "completion_tokens": 2,
+                        "estimated_cost_usd": 0.0,
+                        "success": True,
+                    },
+                    {
+                        "sample_index": 1,
+                        "row_context": rows[1],
+                        "model_id": "openai/broken",
+                        "provider": "openai",
+                        "raw_response": "",
+                        "parsed_json": {},
+                        "is_valid_json": False,
+                        "latency_ms": 10.0,
+                        "prompt_tokens": 0,
+                        "completion_tokens": 0,
+                        "estimated_cost_usd": 0.0,
+                        "success": False,
+                        "error_message": "HTTP 503: Unavailable",
+                    },
+                ],
+            }
+            summaries = {
+                m: metrics_engine.compute_model_metrics(m, raw_results[m], eval_spec).model_dump()
+                for m in model_ids
+            }
+            exp = SimpleNamespace(
+                id="exp_omit_mode",
+                user_id=1,
+                status="running",
+                progress_pct=90.0,
+                completed_at=None,
+                eval_spec={"retry_config": {"mode": "omit"}},
+                raw_results={},
+                summaries={},
+                pairwise_matrix=[],
+                best_performers={},
+            )
+            db = MagicMock()
+            invoke_mock = AsyncMock()
+
+            with (
+                patch("backend.app.core.experiment_queue.flag_modified"),
+                patch.object(qm, "broadcast", new=AsyncMock()),
+                patch("backend.app.core.experiment_queue.llm_manager.invoke_model", new=invoke_mock),
+            ):
+                finished = await qm._run_auto_retry_round_robin(
+                    db=db,
+                    exp=exp,
+                    api_keys={},
+                    clean_template="{{text}}",
+                    eval_spec=eval_spec,
+                    rows=rows,
+                    total_rows=2,
+                    model_ids=model_ids,
+                    raw_results=raw_results,
+                    summaries=summaries,
+                )
+                self.assertTrue(finished)
+                invoke_mock.assert_not_awaited()
+
+                await qm._finalize_experiment(
+                    db, exp, raw_results, summaries, model_ids, [], eval_spec
+                )
+
+            self.assertEqual(exp.status, "completed")
+            self.assertEqual(exp.eval_spec.get("omitted_models"), ["openai/broken"])
+            self.assertIn("openai/broken", exp.raw_results)
+            self.assertEqual(exp.pairwise_matrix, [])
+            for winner in exp.best_performers.values():
+                self.assertEqual(winner, "openai/good")
+
+        asyncio.run(_run())
+
+    def test_omit_mode_via_update_retry_config_on_completed_experiment(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock, patch
+        from backend.app.api.experiments import RetryConfigUpdateRequest, update_retry_config
+
+        async def _run():
+            exp = SimpleNamespace(
+                id="exp_omit_completed",
+                user_id=1,
+                status="completed",
+                model_ids=["openai/good", "openai/broken"],
+                dataset_id="ds_1",
+                template="{{text}}",
+                task_type="generic",
+                eval_spec={"retry_config": {"mode": "manual"}},
+                raw_results={
+                    "openai/good": [{"sample_index": 0, "success": True, "parsed_json": {"label": "ok"}, "is_valid_json": True, "latency_ms": 20.0, "estimated_cost_usd": 0.001}],
+                    "openai/broken": [{"sample_index": 0, "success": False, "parsed_json": {}, "is_valid_json": False, "latency_ms": 10.0, "estimated_cost_usd": 0.0, "error_message": "HTTP 500"}],
+                },
+                summaries={
+                    "openai/good": {"success_rate": 100.0, "json_validity_rate": 100.0, "mean_latency_ms": 20.0, "throughput_tokens_sec": 10.0, "total_cost_usd": 0.001, "internal_consistency_score": 1.0, "metric_cards": []},
+                    "openai/broken": {"success_rate": 0.0, "json_validity_rate": 0.0, "mean_latency_ms": 10.0, "throughput_tokens_sec": 0.0, "total_cost_usd": 0.0, "internal_consistency_score": 0.0, "metric_cards": []},
+                },
+                pairwise_matrix=[],
+                best_performers={},
+            )
+            db = MagicMock()
+            req = RetryConfigUpdateRequest(mode="omit")
+            with (
+                patch("backend.app.api.experiments._get_accessible_experiment", return_value=(exp, None)),
+                patch("sqlalchemy.orm.attributes.flag_modified"),
+                patch("backend.app.api.experiments._recompute_exp_aggregates", return_value=exp) as recompute_mock,
+            ):
+                res = await update_retry_config("exp_omit_completed", req, current_user=SimpleNamespace(id=1), db=db)
+
+            self.assertIs(res, exp)
+            self.assertEqual(exp.eval_spec["retry_config"]["mode"], "omit")
+            self.assertEqual(exp.eval_spec.get("omitted_models"), ["openai/broken"])
+            recompute_mock.assert_called_once_with(exp, db)
+
+        asyncio.run(_run())
+
+    def test_timeout_escalation_on_repeated_timeouts(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, MagicMock, patch
+        from backend.app.core.experiment_queue import ExperimentQueueManager
+        from backend.app.llm.base import LLMResponse
+        from backend.app.schemas.prompt import EvaluationSpec
+
+        # Pure helper escalation: 160 -> 240 -> 360 -> 600 (capped)
+        self.assertEqual(ExperimentQueueManager._compute_row_timeout_seconds({"error_message": "HTTP 503"}), (160.0, 0))
+        self.assertEqual(ExperimentQueueManager._compute_row_timeout_seconds({"error_message": "TimeoutError: 160s"}), (240.0, 1))
+        self.assertEqual(ExperimentQueueManager._compute_row_timeout_seconds({"error_message": "TimeoutError: 240s", "_timeout_retries": 1}), (360.0, 2))
+        self.assertEqual(ExperimentQueueManager._compute_row_timeout_seconds({"error_message": "ReadTimeout", "_timeout_retries": 2}), (600.0, 3))
+        self.assertEqual(ExperimentQueueManager._compute_row_timeout_seconds({"error_message": "TimeoutError: 600s", "_timeout_retries": 3}), (600.0, 4))
+
+        async def _run():
+            qm = ExperimentQueueManager()
+            rows = [{"text": "slow row"}]
+            model_ids = ["ollama/qwen3.5:latest"]
+            raw_results = {
+                "ollama/qwen3.5:latest": [
+                    {
+                        "sample_index": 0,
+                        "row_context": rows[0],
+                        "model_id": "ollama/qwen3.5:latest",
+                        "provider": "ollama",
+                        "raw_response": "",
+                        "parsed_json": {},
+                        "is_valid_json": False,
+                        "latency_ms": 160000.0,
+                        "prompt_tokens": 0,
+                        "completion_tokens": 0,
+                        "estimated_cost_usd": 0.0,
+                        "success": False,
+                        "error_message": "TimeoutError: El modelo superó el límite de 160s por fila.",
+                    }
+                ]
+            }
+            exp = SimpleNamespace(
+                id="exp_timeout_scale",
+                user_id=1,
+                system_prompt="",
+                current_model_index=0,
+                current_sample_index=0,
+                eval_spec={
+                    "retry_config": {
+                        "mode": "auto",
+                        "duration_days": 1,
+                        "interval_mode": "custom",
+                        "interval_seconds": 5,
+                    }
+                },
+                raw_results={},
+                summaries={},
+            )
+            seen_timeouts = []
+
+            async def fake_invoke(model_id, **kwargs):
+                seen_timeouts.append(kwargs.get("timeout_seconds"))
+                if len(seen_timeouts) <= 3:
+                    raise asyncio.TimeoutError()
+                return LLMResponse(
+                    model_id=model_id,
+                    provider="ollama",
+                    raw_response='{"label": "ok"}',
+                    parsed_json={"label": "ok"},
+                    is_valid_json=True,
+                    latency_ms=400000.0,
+                    prompt_tokens=10,
+                    completion_tokens=5,
+                    estimated_cost_usd=0.0,
+                    success=True,
+                )
+
+            with (
+                patch("backend.app.core.experiment_queue.flag_modified"),
+                patch("backend.app.core.experiment_queue.get_effective_output_format_config", return_value={}),
+                patch("backend.app.core.experiment_queue.asyncio.sleep", new=AsyncMock()),
+                patch("backend.app.core.experiment_queue.llm_manager.invoke_model", side_effect=fake_invoke),
+            ):
+                finished = await qm._run_auto_retry_round_robin(
+                    db=MagicMock(),
+                    exp=exp,
+                    api_keys={},
+                    clean_template="{{text}}",
+                    eval_spec=EvaluationSpec(task_type="generic", output_schema={"label": "str"}),
+                    rows=rows,
+                    total_rows=1,
+                    model_ids=model_ids,
+                    raw_results=raw_results,
+                    summaries={},
+                )
+
+            self.assertTrue(finished)
+            self.assertEqual(seen_timeouts, [240.0, 360.0, 600.0, 600.0])
+            self.assertEqual(exp.eval_spec["_retry_runtime"].get("next_timeout_seconds"), 600)
+            self.assertTrue(raw_results["ollama/qwen3.5:latest"][0]["success"])
+
+        asyncio.run(_run())
+
+    def test_add_models_and_ground_truths_to_completed_experiment(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, MagicMock, patch
+        from backend.app.api.experiments import (
+            AddGroundTruthsRequest,
+            AddModelsRequest,
+            add_experiment_ground_truths,
+            add_experiment_models,
+        )
+
+        async def _run():
+            exp = SimpleNamespace(
+                id="exp_add_ext",
+                user_id=1,
+                status="completed",
+                dataset_id="ds_main",
+                id_column="id",
+                sample_size=1,
+                model_ids=["openai/gpt-4o-mini"],
+                ground_truth_dataset_id=None,
+                ground_truth_dataset_ids=[],
+                ground_truth_name=None,
+                eval_spec={},
+                raw_results={
+                    "openai/gpt-4o-mini": [
+                        {
+                            "sample_index": 0,
+                            "row_context": {"id": "r1", "text": "great"},
+                            "parsed_json": {"label": "Positive"},
+                            "is_valid_json": True,
+                            "success": True,
+                        }
+                    ]
+                },
+                summaries={"openai/gpt-4o-mini": {"success_rate": 100.0}},
+            )
+            db = MagicMock()
+            user = SimpleNamespace(id=1)
+
+            # 1) Add new LLM (ignores duplicate already in exp.model_ids)
+            with (
+                patch("backend.app.api.experiments._get_accessible_experiment", return_value=(exp, None)),
+                patch("sqlalchemy.orm.attributes.flag_modified"),
+                patch("backend.app.api.experiments.experiment_queue.retry_failed_samples", new=AsyncMock()) as retry_mock,
+            ):
+                await add_experiment_models(
+                    "exp_add_ext",
+                    AddModelsRequest(model_ids=["openai/gpt-4o-mini", "ollama/llama3"]),
+                    current_user=user,
+                    db=db,
+                )
+            self.assertEqual(exp.model_ids, ["openai/gpt-4o-mini", "ollama/llama3"])
+            retry_mock.assert_awaited_once_with("exp_add_ext", target_model_ids=["ollama/llama3"])
+
+            # 2) Add compatible Ground Truth corpus
+            gt_meta = SimpleNamespace(id="gt_1", name="GT Annotator 1")
+            gt_paginated = SimpleNamespace(rows=[{"id": "r1", "target.sentiment.label": "Positive"}])
+            with (
+                patch("backend.app.api.experiments._get_accessible_experiment", return_value=(exp, None)),
+                patch("backend.app.api.datasets._assert_dataset_access"),
+                patch("sqlalchemy.orm.attributes.flag_modified"),
+                patch("backend.app.api.experiments.dataset_engine.get_dataset", return_value=gt_meta),
+                patch("backend.app.api.experiments.dataset_engine.get_paginated_rows", return_value=gt_paginated),
+                patch("backend.app.api.experiments._recompute_exp_aggregates", return_value=exp) as recompute_mock,
+            ):
+                await add_experiment_ground_truths(
+                    "exp_add_ext",
+                    AddGroundTruthsRequest(ground_truth_ids=["gt_1"]),
+                    current_user=user,
+                    db=db,
+                )
+            self.assertEqual(exp.ground_truth_dataset_ids, ["gt_1"])
+            self.assertIn("human_expert", exp.raw_results)
+            self.assertEqual(exp.raw_results["human_expert"][0]["sample_id"], "r1")
+            recompute_mock.assert_called_once_with(exp, db)
+
+        asyncio.run(_run())
+
 
 if __name__ == "__main__":
     unittest.main()

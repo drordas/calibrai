@@ -1,20 +1,15 @@
 import React, { useState } from "react";
-import { ModelBenchmarkSummary, PairwiseComparison, CustomBatteryConfig } from "../types";
+import {
+  ModelBenchmarkSummary,
+  PairwiseComparison,
+  CustomBatteryConfig,
+  ExperimentDetail,
+} from "../types";
 import { useTranslation } from "../i18n";
 import {
   ShieldCheck,
   CheckCircle2,
-  AlertTriangle,
   UserCheck,
-  Award,
-  Layers,
-  Sparkles,
-  TrendingUp,
-  FileText,
-  BarChart2,
-  HelpCircle,
-  Hash,
-  Star,
   Info,
   Eye,
   Sliders,
@@ -57,6 +52,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { AuditInspectionModal, AuditModalConfig } from "./AuditInspectionModal";
+import { AddGroundTruthsModal } from "./AddGroundTruthsModal";
 
 const MetricCalcInfo: React.FC<{
   title: string;
@@ -107,20 +103,27 @@ interface ValidationMethodologyViewProps {
   pairwiseList: PairwiseComparison[];
   selectedModelIds: string[];
   experimentId?: string;
+  datasetId?: string;
+  groundTruthDatasetIds?: string[];
   evalSpec?: Record<string, any>;
   onRecalculate?: (newSpec: Record<string, any>) => Promise<void>;
+  onGroundTruthsAdded?: (updated: ExperimentDetail) => void;
 }
 
 export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps> = ({
   summaries,
   pairwiseList,
   experimentId,
+  datasetId,
+  groundTruthDatasetIds = [],
   evalSpec,
   onRecalculate,
+  onGroundTruthsAdded,
 }) => {
   const { t } = useTranslation();
   const [auditConfig, setAuditConfig] = React.useState<AuditModalConfig>(null);
   const [isAuditOpen, setIsAuditOpen] = React.useState<boolean>(false);
+  const [isAddGtOpen, setIsAddGtOpen] = useState(false);
 
   const handleOpenModelAudit = (modelId: string, tab: "verbatim" | "disjointness" | "rules") => {
     if (!experimentId) return;
@@ -514,18 +517,33 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
           )}
         </div>
 
-        {onRecalculate && experimentId && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleOpenAdjustModal}
-            className="h-8 text-xs font-medium gap-1.5 border-border bg-card hover:bg-muted cursor-pointer shrink-0"
-          >
-            <Settings2 className="w-3.5 h-3.5 text-primary" />
-            <span>Ajustar Baterías & Recalcular</span>
-          </Button>
-        )}
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          {onGroundTruthsAdded && experimentId && datasetId && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsAddGtOpen(true)}
+              className="h-8 text-xs font-medium gap-1.5 border-primary/40 text-primary bg-card hover:bg-primary/10 cursor-pointer shrink-0"
+              title="Añadir un corpus Ground Truth compatible y recalcular métricas sin repetir LLMs"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Añadir Corpus de Validación</span>
+            </Button>
+          )}
+          {onRecalculate && experimentId && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleOpenAdjustModal}
+              className="h-8 text-xs font-medium gap-1.5 border-border bg-card hover:bg-muted cursor-pointer shrink-0"
+            >
+              <Settings2 className="w-3.5 h-3.5 text-primary" />
+              <span>Ajustar Baterías & Recalcular</span>
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* ──────────────────────────────────────────────────────────── */}
@@ -1139,65 +1157,142 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
         </div>
 
         {/* Dynamic Dimension Agreement Breakdown */}
-        {detectedDimensions.length > 0 && pairwiseList.some((p) => p.dimension_agreements) && (
-          <div className="pt-3 border-t border-border space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-foreground">
-                Concordancia Específica por Dimensión / Categoría
-              </span>
-              <span className="text-[11px] text-muted-foreground font-mono">
-                {detectedDimensions.length} dimensiones evaluadas
-              </span>
-            </div>
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader className="bg-muted/20">
-                  <TableRow>
-                    <TableHead className="text-xs font-medium text-center text-foreground">Par Comparado</TableHead>
-                    {detectedDimensions.map((dim) => (
-                      <TableHead key={dim} className="text-xs font-medium text-center capitalize">
-                        {dim.replace(/_/g, " ")}
-                      </TableHead>
-                    ))}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {pairwiseList.map((p, idx) => (
-                    <TableRow key={idx} className="hover:bg-muted/20">
-                      <TableCell className="text-xs font-medium text-center">
-                        <div className="flex flex-col items-center gap-1">
-                          {isHumanModel(p.model_a) ? (
-                            <Badge variant="outline" className="font-mono text-[10px] bg-emerald-500/10 text-emerald-400 border-emerald-500/30 py-0.5">
-                              {formatName(p.model_a)}
-                            </Badge>
-                          ) : (
-                            <span className="font-mono text-foreground font-semibold">{formatName(p.model_a)}</span>
-                          )}
-                          <span className="text-muted-foreground text-[10px]">vs</span>
-                          {isHumanModel(p.model_b) ? (
-                            <Badge variant="outline" className="font-mono text-[10px] bg-emerald-500/10 text-emerald-400 border-emerald-500/30 py-0.5">
-                              {formatName(p.model_b)}
-                            </Badge>
-                          ) : (
-                            <span className="font-mono text-foreground font-semibold">{formatName(p.model_b)}</span>
-                          )}
-                        </div>
-                      </TableCell>
-                      {detectedDimensions.map((dim) => {
-                        const val = p.dimension_agreements?.[dim];
+        {detectedDimensions.length > 0 && pairwiseList.some((p) => p.dimension_agreements) && (() => {
+          const calcMeanAgreement = (p: PairwiseComparison): number | null => {
+            const vals = detectedDimensions
+              .map((d) => p.dimension_agreements?.[d])
+              .filter((v): v is number => typeof v === "number" && !Number.isNaN(v));
+            if (vals.length === 0) return null;
+            return vals.reduce((acc, v) => acc + v, 0) / vals.length;
+          };
+
+          const sortDesc = (list: PairwiseComparison[]) =>
+            [...list].sort((a, b) => (calcMeanAgreement(b) ?? -1) - (calcMeanAgreement(a) ?? -1));
+
+          const isVsHumanPair = (p: PairwiseComparison) =>
+            Boolean(p.is_vs_human || isHumanModel(p.model_a) || isHumanModel(p.model_b));
+
+          const llmPairs = sortDesc(pairwiseList.filter((p) => !isVsHumanPair(p)));
+          const gtPairs = sortDesc(pairwiseList.filter((p) => isVsHumanPair(p)));
+
+          const renderDimensionSubTable = (title: string, pairs: PairwiseComparison[]) => {
+            if (pairs.length === 0) return null;
+
+            // Compute min & max per dimension column and for mean column (using rounded 1-decimal values so ties match display)
+            const colStats: Record<string, { min: number; max: number }> = {};
+            for (const dim of detectedDimensions) {
+              const vals = pairs
+                .map((p) => p.dimension_agreements?.[dim])
+                .filter((v): v is number => typeof v === "number" && !Number.isNaN(v))
+                .map((v) => Number(v.toFixed(1)));
+              if (vals.length >= 2) {
+                colStats[dim] = { min: Math.min(...vals), max: Math.max(...vals) };
+              }
+            }
+            const meanVals = pairs
+              .map((p) => calcMeanAgreement(p))
+              .filter((v): v is number => v !== null)
+              .map((v) => Number(v.toFixed(1)));
+            const meanStats =
+              meanVals.length >= 2 ? { min: Math.min(...meanVals), max: Math.max(...meanVals) } : null;
+
+            const cellToneClass = (val: number | null | undefined, stats?: { min: number; max: number } | null) => {
+              if (val === null || val === undefined || !stats || stats.max <= stats.min) return "";
+              const rounded = Number(val.toFixed(1));
+              if (rounded === stats.max) {
+                return "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold";
+              }
+              if (rounded === stats.min) {
+                return "bg-destructive/10 text-destructive font-semibold";
+              }
+              return "";
+            };
+
+            return (
+              <div className="space-y-2">
+                <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                  {title} ({pairs.length})
+                </div>
+                <div className="overflow-x-auto border border-border/60 rounded-md">
+                  <Table>
+                    <TableHeader className="bg-muted/20">
+                      <TableRow>
+                        <TableHead className="text-xs font-medium text-center text-foreground">Par Comparado</TableHead>
+                        {detectedDimensions.map((dim) => (
+                          <TableHead key={dim} className="text-xs font-medium text-center capitalize">
+                            {dim.replace(/_/g, " ")}
+                          </TableHead>
+                        ))}
+                        <TableHead className="text-xs font-semibold text-center text-primary">
+                          Concordancia Media
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {pairs.map((p, idx) => {
+                        const meanVal = calcMeanAgreement(p);
                         return (
-                          <TableCell key={dim} className="text-xs text-center font-mono">
-                            {val !== undefined ? `${val.toFixed(1)}%` : "—"}
-                          </TableCell>
+                          <TableRow key={idx} className="hover:bg-muted/20">
+                            <TableCell className="text-xs font-medium text-center">
+                              <div className="flex flex-col items-center gap-1">
+                                {isHumanModel(p.model_a) ? (
+                                  <Badge variant="outline" className="font-mono text-[10px] bg-emerald-500/10 text-emerald-400 border-emerald-500/30 py-0.5">
+                                    {formatName(p.model_a)}
+                                  </Badge>
+                                ) : (
+                                  <span className="font-mono text-foreground font-semibold">{formatName(p.model_a)}</span>
+                                )}
+                                <span className="text-muted-foreground text-[10px]">vs</span>
+                                {isHumanModel(p.model_b) ? (
+                                  <Badge variant="outline" className="font-mono text-[10px] bg-emerald-500/10 text-emerald-400 border-emerald-500/30 py-0.5">
+                                    {formatName(p.model_b)}
+                                  </Badge>
+                                ) : (
+                                  <span className="font-mono text-foreground font-semibold">{formatName(p.model_b)}</span>
+                                )}
+                              </div>
+                            </TableCell>
+                            {detectedDimensions.map((dim) => {
+                              const val = p.dimension_agreements?.[dim];
+                              return (
+                                <TableCell
+                                  key={dim}
+                                  className={`text-xs text-center font-mono ${cellToneClass(val, colStats[dim])}`}
+                                >
+                                  {val !== undefined ? `${val.toFixed(1)}%` : "—"}
+                                </TableCell>
+                              );
+                            })}
+                            <TableCell
+                              className={`text-xs text-center font-mono font-semibold ${cellToneClass(meanVal, meanStats)}`}
+                            >
+                              {meanVal !== null ? `${meanVal.toFixed(1)}%` : "—"}
+                            </TableCell>
+                          </TableRow>
                         );
                       })}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                    </TableBody>
+                  </Table>
+                </div>
+              </div>
+            );
+          };
+
+          return (
+            <div className="pt-3 border-t border-border space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-foreground">
+                  Concordancia Específica por Dimensión / Categoría
+                </span>
+                <span className="text-[11px] text-muted-foreground font-mono">
+                  {detectedDimensions.length} dimensiones evaluadas · ordenado de mejor a peor
+                </span>
+              </div>
+              {renderDimensionSubTable("Comparativa entre LLMs", llmPairs)}
+              {renderDimensionSubTable("LLMs vs Ground Truth", gtPairs)}
             </div>
-          </div>
-        )}
+          );
+        })()}
       </Card>
       )}
 
@@ -1735,6 +1830,18 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
             </CardContent>
           </Card>
         </div>
+      )}
+
+      {/* Add Ground Truth Corpus Modal */}
+      {onGroundTruthsAdded && (
+        <AddGroundTruthsModal
+          isOpen={isAddGtOpen}
+          experimentId={experimentId || null}
+          datasetId={datasetId}
+          linkedGroundTruthIds={groundTruthDatasetIds}
+          onClose={() => setIsAddGtOpen(false)}
+          onAdded={onGroundTruthsAdded}
+        />
       )}
 
       {/* Audit Inspection Modal */}

@@ -9,7 +9,6 @@ import {
 import {
   fetchExperiments,
   fetchExperimentDetail,
-  startExperiment,
   pauseExperiment,
   resumeExperiment,
   retryFailedExperiment,
@@ -17,7 +16,6 @@ import {
   toggleOmitExperimentModel,
   deleteExperimentModel,
   deleteExperiment,
-  subscribeToExperimentStream,
   fetchDatasetShares,
   fetchExperimentShares,
   revokeExperimentShare,
@@ -26,6 +24,7 @@ import {
   respondToExperimentShare,
 } from "../services/api";
 import { ShareableUserItem, ShareUserPicker } from "./ShareUserPicker";
+import { AddModelsToExperimentModal } from "./AddModelsToExperimentModal";
 import { useTranslation } from "../i18n";
 import {
   Play,
@@ -39,19 +38,11 @@ import {
   Clock,
   CheckCircle2,
   AlertCircle,
-  Sparkles,
   Eye,
   EyeOff,
-  Activity,
-  ChevronRight,
-  Filter,
-  CheckSquare,
-  ShieldCheck,
   RefreshCw,
   Zap,
   ListOrdered,
-  Tag,
-  Key,
   Loader2,
   Database,
   ChevronDown,
@@ -82,10 +73,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -142,6 +129,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
   const [shareDatasetMode, setShareDatasetMode] = useState<"view" | "edit" | "copy">("view");
   const [templateDatasetShares, setTemplateDatasetShares] = useState<ShareEntry[]>([]);
   const [accessModalExp, setAccessModalExp] = useState<ExperimentSummary | null>(null);
+  const [addModelExp, setAddModelExp] = useState<ExperimentSummary | null>(null);
   const [shareExpMode, setShareExpMode] = useState<"view" | "edit" | "copy">("view");
   const [selectedShareExpUser, setSelectedShareExpUser] = useState<ShareableUserItem | null>(null);
   const [activeExpShares, setActiveExpShares] = useState<ShareEntry[]>([]);
@@ -820,8 +808,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
             return (
               <div
                 key={exp.id}
-                onClick={() => handleViewDetail(exp)}
-                className="bg-card hover:bg-muted/35 transition-colors p-4 cursor-pointer group"
+                className="bg-card transition-colors p-4 group"
               >
                 <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
                   {/* Left Column: Title & Info */}
@@ -1008,6 +995,20 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                               </Badge>
                             );
                           })}
+                          {exp.status === "completed" && !(exp.is_shared && exp.share_mode === "view") && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setAddModelExp(exp);
+                              }}
+                              title="Añadir nuevo LLM al experimento"
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-sm border border-dashed border-primary/50 text-[10px] font-medium text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+                            >
+                              <Plus className="w-2.5 h-2.5" />
+                              <span>LLM</span>
+                            </button>
+                          )}
                         </div>
                       </span>
 
@@ -1151,6 +1152,20 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
 
                       const totalRows = exp.total_samples || exp.sample_size || 1;
                       const hasMultipleModels = Boolean(exp.model_ids && exp.model_ids.length > 1);
+                      const runtimePhase = exp.eval_spec?._runtime_phase;
+                      const isAutoRetryPhase =
+                        runtimePhase === "auto_retry_waiting" || runtimePhase === "auto_retry_running";
+                      const completedModelsCount = (exp.model_ids || []).filter((m) => {
+                        const s = exp.summaries?.[m];
+                        if (!s || (s.total_samples ?? 0) < totalRows) return false;
+                        const rate = Math.min(s.success_rate ?? 100, s.json_validity_rate ?? 100);
+                        const omittedList: string[] = exp.eval_spec?.omitted_models || [];
+                        const permList: string[] = exp.eval_spec?.permanent_failed_models || [];
+                        return rate >= 100 || omittedList.includes(m) || permList.includes(m);
+                      }).length;
+                      const displayedModelStep = isAutoRetryPhase
+                        ? completedModelsCount
+                        : Math.min((exp.current_model_index ?? 0) + 1, exp.model_ids.length);
                       const modelProgressPct = Math.min(
                         100,
                         Math.max(0, ((exp.current_sample_index || 0) / totalRows) * 100)
@@ -1164,7 +1179,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                               <span className="flex items-center gap-1.5 flex-wrap">
                                 {hasMultipleModels ? (
                                   <span>
-                                    Progreso general ({Math.min((exp.current_model_index ?? 0) + 1, exp.model_ids.length)}/{exp.model_ids.length} modelos)
+                                    Progreso general ({displayedModelStep}/{exp.model_ids.length} modelos)
                                   </span>
                                 ) : isLoadingVram ? (
                                   <span className="flex items-center gap-1.5 text-blue-700 dark:text-blue-400 font-semibold">
@@ -1244,19 +1259,30 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                             };
                             return (
                               <div className="p-2 rounded-sm border border-primary/30 bg-primary/5 text-[11px] space-y-1">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center justify-between gap-2">
                                   <span className="font-semibold text-primary">
                                     Reintento automático · Intento #{rr.attempts || 1}
                                   </span>
-                                  <span className="font-mono text-muted-foreground">
-                                    {rr.waiting ? `Próximo en ${fmtDur(nextSec)} · ` : ""}
-                                    Restante: {fmtDur(remWindowSec)}
+                                </div>
+                                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-muted-foreground">
+                                  <span>
+                                    {rr.waiting ? `Próximo reintento: ${fmtDur(nextSec)}` : ""}
+                                  </span>
+                                  <span className="ml-auto text-right">
+                                    Tiempo restante de auto-reintentos: {fmtDur(remWindowSec)}
                                   </span>
                                 </div>
-                                {rr.last_message && (
-                                  <p className="text-muted-foreground truncate" title={rr.last_message}>
-                                    Último mensaje LLM: {rr.last_message}
-                                  </p>
+                                {(rr.last_message || rr.next_timeout_seconds) && (
+                                  <div className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
+                                    <p className="truncate min-w-0 flex-1" title={rr.last_message || ""}>
+                                      {rr.last_message ? `Mensaje LLM: ${rr.last_message}` : ""}
+                                    </p>
+                                    {rr.next_timeout_seconds ? (
+                                      <span className="font-mono shrink-0">
+                                        Timeout reintento: {rr.next_timeout_seconds}s/{rr.max_timeout_seconds || 600}s
+                                      </span>
+                                    ) : null}
+                                  </div>
                                 )}
                               </div>
                             );
@@ -1403,7 +1429,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                         </Button>
                       </>
                     ) : (
-                      (exp.status === "completed" || exp.status === "running" || exp.status === "queued" || exp.status === "paused" || exp.status === "draft") && !exp.is_shared && (
+                      (exp.status === "completed" || exp.status === "running" || exp.status === "queued" || exp.status === "paused" || exp.status === "draft") && !exp.is_shared ? (
                         <Button
                           type="button"
                           variant="ghost"
@@ -1414,6 +1440,8 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                         >
                           <Share2 className="w-3 h-3" />
                         </Button>
+                      ) : (
+                        <span className="h-7 w-7 shrink-0" aria-hidden="true" />
                       )
                     )}
 
@@ -1855,6 +1883,17 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
             : undefined
         }
         onChanged={loadExperimentsList}
+      />
+
+      <AddModelsToExperimentModal
+        isOpen={Boolean(addModelExp)}
+        experimentId={addModelExp?.id || null}
+        experimentName={addModelExp?.name || ""}
+        existingModelIds={addModelExp?.model_ids || []}
+        onClose={() => setAddModelExp(null)}
+        onAdded={() => {
+          loadExperimentsList();
+        }}
       />
     </div>
   );

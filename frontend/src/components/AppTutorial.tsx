@@ -459,16 +459,6 @@ export const CALIBRAI_TOURS: InteractiveTour[] = [
         placement: "bottom",
         advanceOn: { type: "next" },
       },
-      {
-        id: "res-recalc",
-        route: "#results/leaderboard",
-        target: "tour-recalculate-btn",
-        title: "Recalcular Métricas sin Coste",
-        content:
-          "Si ajustas parámetros de evaluación o reglas, puedes recalcular todas las métricas sobre las respuestas ya generadas sin volver a llamar a los LLMs.",
-        placement: "bottom",
-        advanceOn: { type: "next" },
-      },
     ],
   },
 ];

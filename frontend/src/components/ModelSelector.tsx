@@ -23,12 +23,9 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  HelpCircle,
   HardDrive,
   Gauge,
   Info,
-  ShieldAlert,
-  Sliders,
   AlertTriangle,
   Zap,
   Thermometer,
@@ -77,10 +74,6 @@ import {
 import { ShareUserPicker } from "./ShareUserPicker";
 import {
   Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -639,9 +632,11 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
   };
 
   // 1. Discover Local Models
-  const handleDiscoverLocal = async () => {
-    const isSharedLocal = Boolean(activeLocalProfile?.is_shared);
-    if (!isSharedLocal && !ollamaUrl.trim()) {
+  const handleDiscoverLocal = async (overrideProfile?: ConnectionProfileItem) => {
+    const targetProfile = overrideProfile ?? activeLocalProfile;
+    const isSharedLocal = Boolean(targetProfile?.is_shared);
+    const targetUrl = isSharedLocal ? "" : (overrideProfile?.ollama_url ?? ollamaUrl);
+    if (!isSharedLocal && !targetUrl.trim()) {
       setLocalError("Introduce la URL del servidor Ollama o carga un perfil antes de detectar modelos.");
       return;
     }
@@ -649,9 +644,9 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     setLocalError(null);
     setLocalSuccessMsg(null);
     try {
-      const res = isSharedLocal && activeLocalProfile
-        ? await discoverLocalModels(undefined, activeLocalProfile.id)
-        : await discoverLocalModels(ollamaUrl);
+      const res = isSharedLocal && targetProfile
+        ? await discoverLocalModels(undefined, targetProfile.id)
+        : await discoverLocalModels(targetUrl);
       if (res.is_online && res.models.length > 0) {
         setLocalDiscoveredModels(res.models);
         const excludedNote = (res.excluded_remote_models && res.excluded_remote_models > 0)
@@ -664,12 +659,18 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
         );
 
         if (!isSharedLocal) {
-          const updatedKeys = { ...apiKeys, ollama_url: res.resolved_url || ollamaUrl };
+          const updatedKeys = {
+            ...apiKeys,
+            ollama_url: res.resolved_url || targetUrl,
+            ...(targetProfile?.vram_gb ? { system_vram_gb: String(targetProfile.vram_gb) } : {}),
+          };
           setApiKeys(updatedKeys);
-          updateUserConfig({ ollama_url: res.resolved_url || ollamaUrl, api_keys: updatedKeys }).catch(() => {});
-          handleDetectVram(res.resolved_url || ollamaUrl);
-        } else if (activeLocalProfile) {
-          handleDetectVram(undefined, activeLocalProfile.id);
+          updateUserConfig({ ollama_url: res.resolved_url || targetUrl, api_keys: updatedKeys }).catch(() => {});
+          if (!(targetProfile && !targetProfile.is_shared && targetProfile.vram_gb && targetProfile.vram_gb > 0)) {
+            handleDetectVram(res.resolved_url || targetUrl);
+          }
+        } else if (targetProfile) {
+          handleDetectVram(undefined, targetProfile.id);
         }
 
         // Merge into availableModels if not present, pruning non-local ollama items
@@ -699,10 +700,14 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
   };
 
   // 2. Discover Remote Models
-  const handleDiscoverRemote = async () => {
-    const sharedCloud = activeCloudProfiles[selectedCloudProvider];
+  const handleDiscoverRemote = async (overrideProfile?: ConnectionProfileItem) => {
+    const sharedCloud = overrideProfile ?? activeCloudProfiles[selectedCloudProvider];
     const isSharedCloud = Boolean(sharedCloud?.is_shared);
-    if (!isSharedCloud && !currentKeyInput.trim()) {
+    const keyToUse =
+      overrideProfile && !overrideProfile.is_shared
+        ? overrideProfile.api_key || ""
+        : currentKeyInput;
+    if (!isSharedCloud && !keyToUse.trim()) {
       setRemoteError(t("models.enterApiKeyPrompt", { provider: selectedCloudProvider.toUpperCase() }));
       return;
     }
@@ -713,14 +718,14 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     try {
       const res = isSharedCloud && sharedCloud
         ? await discoverRemoteModels(selectedCloudProvider, "", sharedCloud.id)
-        : await discoverRemoteModels(selectedCloudProvider, currentKeyInput.trim());
+        : await discoverRemoteModels(selectedCloudProvider, keyToUse.trim());
       if (res.is_valid && res.models.length > 0) {
         setRemoteDiscoveredModels(res.models);
         setRemoteCategoryFilter("all");
         setRemoteSuccessMsg(t("models.credentialsVerifiedMsg", { provider: selectedCloudProvider.toUpperCase(), count: res.models.length }));
 
         if (!isSharedCloud) {
-          const updatedKeys = { ...apiKeys, [selectedCloudProvider]: currentKeyInput.trim() };
+          const updatedKeys = { ...apiKeys, [selectedCloudProvider]: keyToUse.trim() };
           setApiKeys(updatedKeys);
           updateUserConfig({ api_keys: updatedKeys }).catch(() => {});
         }
@@ -1086,7 +1091,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                 )}
                 <Button
                   type="button"
-                  onClick={handleDiscoverLocal}
+                  onClick={() => handleDiscoverLocal()}
                   disabled={discoveringLocal}
                   className="w-full sm:w-auto h-9 px-4 text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 rounded-xl gap-2 shrink-0 cursor-pointer shadow-md shadow-primary/20"
                 >
@@ -1320,6 +1325,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                   setApiKeys(updatedKeys);
                   updateUserConfig({ ollama_url: profile.ollama_url, api_keys: updatedKeys }).catch(() => {});
                 }
+                handleDiscoverLocal(profile);
               })}
             </div>
 
@@ -1591,7 +1597,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 
                 <Button
                   type="button"
-                  onClick={handleDiscoverRemote}
+                  onClick={() => handleDiscoverRemote()}
                   disabled={discoveringRemote}
                   className="w-full sm:w-auto h-9 px-4 text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 rounded-xl gap-2 shrink-0 cursor-pointer shadow-md shadow-primary/20"
                 >
@@ -1632,6 +1638,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                     setApiKeys(updatedKeys);
                     updateUserConfig({ api_keys: updatedKeys }).catch(() => {});
                   }
+                  handleDiscoverRemote(profile);
                 })}
               </div>
             </div>

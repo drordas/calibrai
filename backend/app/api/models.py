@@ -1,3 +1,5 @@
+import asyncio
+import time
 from typing import List, Optional, Dict
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
@@ -79,9 +81,27 @@ class CalculateContextResponse(BaseModel):
     avg_total_raw_tokens: int = 0
     explanation: str
 
+_MODELS_CACHE_TTL_SEC = 20.0
+_models_cache_lock = asyncio.Lock()
+_models_cache_items: Optional[List[ModelCatalogItem]] = None
+_models_cache_expires_at: float = 0.0
+
+
 @router.get("", response_model=List[ModelCatalogItem])
-async def list_models():
-    return await llm_manager.get_available_models()
+async def list_models(refresh: bool = Query(False)):
+    global _models_cache_items, _models_cache_expires_at
+    now = time.monotonic()
+    if not refresh and _models_cache_items is not None and now < _models_cache_expires_at:
+        return _models_cache_items
+
+    async with _models_cache_lock:
+        now = time.monotonic()
+        if not refresh and _models_cache_items is not None and now < _models_cache_expires_at:
+            return _models_cache_items
+        items = await llm_manager.get_available_models()
+        _models_cache_items = items
+        _models_cache_expires_at = time.monotonic() + _MODELS_CACHE_TTL_SEC
+        return items
 
 def _resolve_profile_access(db: Session, profile_id: int, user_id: int):
     profile = db.query(ConnectionProfile).filter(ConnectionProfile.id == profile_id).first()
@@ -102,6 +122,26 @@ def _resolve_profile_access(db: Session, profile_id: int, user_id: int):
     return profile, share
 
 
+def _validate_ollama_url(raw_url: Optional[str]) -> Optional[str]:
+    if not raw_url:
+        return raw_url
+    from urllib.parse import urlparse
+    import ipaddress
+    parsed = urlparse(raw_url.strip())
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise HTTPException(status_code=400, detail="URL de servidor inválida (solo se permite http/https).")
+    host = parsed.hostname.lower()
+    if host in ("db", "metadata.google.internal", "metadata"):
+        raise HTTPException(status_code=400, detail="Destino de red no permitido.")
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_link_local:
+            raise HTTPException(status_code=400, detail="Destino link-local no permitido.")
+    except ValueError:
+        pass
+    return raw_url.strip()
+
+
 @router.get("/detect-vram", response_model=DetectVramResponse)
 async def detect_vram(
     url: Optional[str] = None,
@@ -109,7 +149,7 @@ async def detect_vram(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    target_url = url
+    target_url = _validate_ollama_url(url)
     max_vram_cap = None
     if profile_id is not None:
         profile, share = _resolve_profile_access(db, profile_id, current_user.id)
@@ -145,7 +185,8 @@ async def check_ollama(
     req: CheckOllamaRequest,
     current_user: User = Depends(get_current_user),
 ):
-    is_online, models = await llm_manager.check_ollama_status(req.url)
+    safe_url = _validate_ollama_url(req.url)
+    is_online, models = await llm_manager.check_ollama_status(safe_url)
     return CheckOllamaResponse(is_online=is_online, models=models)
 
 @router.post("/discover-local", response_model=DiscoverLocalResponse)
@@ -154,7 +195,7 @@ async def discover_local(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    target_url = req.url
+    target_url = _validate_ollama_url(req.url)
     is_shared = False
     if req.profile_id is not None:
         profile, share = _resolve_profile_access(db, req.profile_id, current_user.id)
@@ -412,6 +453,11 @@ def share_connection_profile(
     target_user = db.query(User).filter(User.id == req.target_user_id, User.is_active == True).first()
     if not target_user:
         raise HTTPException(status_code=404, detail="Usuario destino no encontrado.")
+    if target_user.allow_dataset_sharing is False:
+        raise HTTPException(
+            status_code=400,
+            detail="Este usuario no tiene habilitada la recepción de recursos compartidos.",
+        )
 
     assigned_vram = None
     if profile.provider == "ollama":

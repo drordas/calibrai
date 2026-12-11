@@ -41,7 +41,11 @@ class BenchmarkRunner:
     def get_run(self, benchmark_id: str) -> Optional[Dict[str, Any]]:
         return self.runs.get(benchmark_id)
 
-    async def run_benchmark_stream(self, req: BenchmarkRunRequest) -> AsyncGenerator[str, None]:
+    async def run_benchmark_stream(
+        self,
+        req: BenchmarkRunRequest,
+        user_id: Optional[int] = None,
+    ) -> AsyncGenerator[str, None]:
         benchmark_id = f"bm_{uuid.uuid4().hex[:8]}"
         
         # 1. Extract evaluation spec and clean prompt template (strip eval-spec block for LLM)
@@ -62,9 +66,12 @@ class BenchmarkRunner:
         raw_results: Dict[str, List[Dict[str, Any]]] = {m: [] for m in req.model_ids}
         summaries: Dict[str, ModelBenchmarkSummary] = {}
 
+        sanitized_request = req.model_dump()
+        sanitized_request["api_keys"] = {}
         self.runs[benchmark_id] = {
             "id": benchmark_id,
-            "request": req.model_dump(),
+            "user_id": user_id,
+            "request": sanitized_request,
             "clean_template": clean_template,
             "eval_spec": eval_spec.model_dump() if eval_spec else None,
             "raw_results": raw_results,

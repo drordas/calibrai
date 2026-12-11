@@ -3,10 +3,6 @@ import { ModelBenchmarkSummary, MetricCard } from "../types";
 import { useTranslation } from "../i18n";
 import {
   Trophy,
-  Sparkles,
-  BarChart3,
-  Award,
-  Zap,
   Calculator,
   FunctionSquare,
   FileCode,
@@ -15,7 +11,9 @@ import {
   ChevronDown,
   Info,
   ChartBarIncreasing,
+  Plus,
 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -61,6 +59,8 @@ interface LeaderboardProps {
   systemPrompt?: string;
   inputColumns?: string[];
   contextColumns?: string[];
+  onOpenAddModel?: () => void;
+  onOpenAddGroundTruth?: () => void;
 }
 
 export const Leaderboard: React.FC<LeaderboardProps> = ({
@@ -72,6 +72,8 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
   systemPrompt,
   inputColumns = [],
   contextColumns = [],
+  onOpenAddModel,
+  onOpenAddGroundTruth,
 }) => {
   const { t, language } = useTranslation();
   const [mirrorSpecKey, setMirrorSpecKey] = React.useState<string | null>(null);
@@ -567,6 +569,36 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
             </TableBody>
           </Table>
         </div>
+        {(onOpenAddModel || onOpenAddGroundTruth) && (
+          <div className="flex items-center justify-end gap-2 pt-1">
+            {onOpenAddModel && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onOpenAddModel}
+                className="h-8 text-xs font-medium gap-1.5 border-primary/40 text-primary hover:bg-primary/10 rounded-md cursor-pointer"
+                title="Añadir y ejecutar un nuevo LLM sobre este experimento sin repetir los anteriores"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Añadir LLM</span>
+              </Button>
+            )}
+            {onOpenAddGroundTruth && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onOpenAddGroundTruth}
+                className="h-8 text-xs font-medium gap-1.5 border-border text-foreground hover:bg-muted rounded-md cursor-pointer"
+                title="Añadir un nuevo corpus Ground Truth compatible y recalcular métricas"
+              >
+                <Plus className="w-3.5 h-3.5 text-primary" />
+                <span>Añadir Ground Truth</span>
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Row-Level Computed Evaluation Specs Breakdown Table */}
@@ -607,11 +639,17 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
-                  <TableRow className="border-b border-border bg-muted/10 hover:bg-transparent">
-                    <TableHead className="py-2.5 px-4 text-xs font-semibold text-foreground whitespace-nowrap">
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead
+                      style={{ backgroundColor: "color-mix(in srgb, hsl(var(--muted)) 35%, hsl(var(--card)))" }}
+                      className="sticky left-0 z-10 w-[185px] min-w-[185px] max-w-[185px] py-3 px-4 text-xs font-serif font-bold text-foreground whitespace-nowrap"
+                    >
                       {t("results.specNameCol")}
                     </TableHead>
-                    <TableHead className="py-2.5 px-4 text-xs font-semibold text-foreground whitespace-nowrap">
+                    <TableHead
+                      style={{ backgroundColor: "color-mix(in srgb, hsl(var(--muted)) 35%, hsl(var(--card)))" }}
+                      className="sticky left-[185px] z-10 min-w-[140px] py-3 px-4 text-xs font-serif font-bold text-foreground whitespace-nowrap"
+                    >
                       {t("results.specFormulaCol")}
                     </TableHead>
                     {modelsWithSpecs.map((m) => {
@@ -625,7 +663,10 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                       );
                     })}
                     {hasConditionalSpec && (
-                      <TableHead className="py-2.5 px-4 text-xs font-semibold text-right text-foreground whitespace-nowrap w-14">
+                      <TableHead
+                        style={{ backgroundColor: "color-mix(in srgb, hsl(var(--muted)) 35%, hsl(var(--card)))" }}
+                        className="sticky right-0 z-10 w-14 min-w-[56px] py-3 px-3 text-xs font-serif font-bold text-center text-foreground whitespace-nowrap"
+                      >
                         <span className="sr-only">Histograma</span>
                       </TableHead>
                     )}
@@ -641,9 +682,9 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
 
   return (
                       <TableRow key={sKey} className="border-b border-border/50 hover:bg-muted/20">
-                        <TableCell className="py-2.5 px-4 text-xs font-mono font-semibold text-foreground">
+                        <TableCell className="sticky left-0 z-10 w-[185px] min-w-[185px] max-w-[185px] bg-card py-2.5 px-4 text-xs font-mono font-semibold text-foreground">
                           <div className="flex items-center gap-1.5">
-                            <FunctionSquare className="w-3.5 h-3.5 text-primary" />
+                            <FunctionSquare className="w-3.5 h-3.5 text-primary shrink-0" />
                             <span>{sKey}</span>
                           </div>
                           {firstMeta?.description && (
@@ -652,7 +693,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                             </p>
                           )}
                         </TableCell>
-                        <TableCell className="py-2.5 px-4 text-xs font-mono text-muted-foreground">
+                        <TableCell className="sticky left-[185px] z-10 min-w-[140px] bg-card py-2.5 px-4 text-xs font-mono text-muted-foreground">
                           <span className="px-1.5 py-0.5 rounded bg-muted text-primary text-[11px] font-semibold">
                             {formulaLabel}
                           </span>
@@ -672,22 +713,101 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                           if (isCategorical) {
                             const entries = Object.entries(stat.categories || {}).sort((a, b) => b[1] - a[1]);
                             const modeLabel = stat.mode || (entries[0]?.[0] ?? "—");
-  return (
+                            const maxCount = Math.max(1, ...entries.map(([, v]) => v));
+                            const meanCount = entries.length > 0 ? stat.count / entries.length : 0;
+                            const chartW = Math.max(120, entries.length * 26);
+                            const chartH = 52;
+                            const padTop = 6;
+                            const padBot = 12;
+                            const usableH = chartH - padTop - padBot;
+                            const gap = 4;
+                            const barW = entries.length > 0
+                              ? Math.max(10, Math.floor((chartW - gap * (entries.length - 1)) / entries.length))
+                              : 14;
+                            const meanY = padTop + usableH - (meanCount / maxCount) * usableH;
+                            const modeY = padTop;
+                            return (
                               <TableCell key={m.model_id} className="py-2.5 px-4 text-xs font-mono">
-                                <div className="space-y-0.5">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="font-bold text-foreground">
-                                      {modeLabel || "blank"}
-                                    </span>
+                                <div className="space-y-1 min-w-[124px]">
+                                  <div className="flex items-center justify-end">
                                     <span className="text-[10px] text-muted-foreground font-sans">
-                                      (moda · n={stat.count})
+                                      n={stat.count}
                                     </span>
                                   </div>
                                   {entries.length > 0 && (
-                                    <div className="text-[10px] text-muted-foreground leading-snug">
-                                      {entries.map(([k, v]) => `${k || "blank"}: ${v}`).join(" · ")}
-                                    </div>
+                                    <svg
+                                      width={chartW}
+                                      height={chartH}
+                                      viewBox={`0 0 ${chartW} ${chartH}`}
+                                      className="block overflow-visible"
+                                      role="img"
+                                      aria-label={`Histograma ${sKey}: ${entries.map(([k, v]) => `${k || "blank"} ${v}`).join(", ")}`}
+                                    >
+                                      <title>
+                                        {`${entries.map(([k, v]) => `${k || "blank"}: ${v}`).join(" · ")} | Media: ${meanCount.toFixed(1)} | Moda: ${modeLabel || "blank"} (${maxCount})`}
+                                      </title>
+                                      {entries.map(([catKey, count], idx) => {
+                                        const rawLabel = catKey || "blank";
+                                        const shortLabel = rawLabel.length > 4 ? `${rawLabel.slice(0, 3)}.` : rawLabel;
+                                        const h = Math.max(2, (count / maxCount) * usableH);
+                                        const x = idx * (barW + gap);
+                                        const y = padTop + usableH - h;
+                                        const isMode = rawLabel === (modeLabel || "blank") || count === maxCount;
+                                        return (
+                                          <g key={catKey || `cat_${idx}`}>
+                                            <title>{`${rawLabel}: ${count} (${stat.count > 0 ? Math.round((count / stat.count) * 100) : 0}%)`}</title>
+                                            <rect
+                                              x={x}
+                                              y={y}
+                                              width={barW}
+                                              height={h}
+                                              rx={1.5}
+                                              className={isMode ? "fill-emerald-500/80" : "fill-primary/55"}
+                                            />
+                                            <text
+                                              x={x + barW / 2}
+                                              y={chartH - 2}
+                                              textAnchor="middle"
+                                              fontSize="7.5"
+                                              className="fill-muted-foreground font-sans"
+                                            >
+                                              {shortLabel}
+                                            </text>
+                                          </g>
+                                        );
+                                      })}
+                                      {/* Línea de Media (ámbar discontinua) */}
+                                      <line
+                                        x1={0}
+                                        y1={meanY}
+                                        x2={chartW}
+                                        y2={meanY}
+                                        stroke="#f59e0b"
+                                        strokeWidth={1.25}
+                                        strokeDasharray="3 2"
+                                      />
+                                      {/* Línea de Moda (verde esmeralda) */}
+                                      <line
+                                        x1={0}
+                                        y1={modeY}
+                                        x2={chartW}
+                                        y2={modeY}
+                                        stroke="#10b981"
+                                        strokeWidth={1.25}
+                                        strokeDasharray="2 2"
+                                      />
+                                    </svg>
                                   )}
+                                  <div className="flex items-center gap-2 text-[9px] font-sans text-muted-foreground">
+                                    <span className="inline-flex items-center gap-1">
+                                      <span className="inline-block w-2.5 border-t border-dashed border-amber-500" />
+                                      <span>Media {meanCount.toFixed(1)}</span>
+                                    </span>
+                                    <span className="inline-flex items-center gap-1">
+                                      <span className="inline-block w-2.5 border-t border-dashed border-emerald-500" />
+                                      <span>Moda {maxCount}</span>
+                                    </span>
+                                  </div>
                                 </div>
                               </TableCell>
                             );
@@ -711,7 +831,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                           );
                         })}
                         {hasConditionalSpec && (
-                          <TableCell className="py-2.5 px-4 text-right">
+                          <TableCell className="sticky right-0 z-10 w-14 min-w-[56px] bg-card py-2.5 px-3 text-center">
                             {(firstMeta?.function || "").toLowerCase() === "conditional_rule" && (
                               <button
                                 type="button"
