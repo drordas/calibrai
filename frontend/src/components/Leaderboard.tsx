@@ -12,6 +12,8 @@ import {
   Info,
   ChartBarIncreasing,
   Plus,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -52,6 +54,9 @@ import { Badge } from "@/components/ui/badge";
 
 interface LeaderboardProps {
   summaries: Record<string, ModelBenchmarkSummary>;
+  allSummaries?: Record<string, ModelBenchmarkSummary>;
+  hiddenModelIds?: string[];
+  onToggleHideModel?: (modelId: string) => void;
   bestPerformers: Record<string, string>; // metric_id -> model_id
   experimentName?: string;
   datasetName?: string;
@@ -65,6 +70,9 @@ interface LeaderboardProps {
 
 export const Leaderboard: React.FC<LeaderboardProps> = ({
   summaries,
+  allSummaries,
+  hiddenModelIds = [],
+  onToggleHideModel,
   bestPerformers,
   experimentName,
   datasetName,
@@ -87,6 +95,13 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
   const llmModels = rawModelList.filter((m) => !isHumanSummary(m));
   const humanBaselines = rawModelList.filter((m) => isHumanSummary(m));
   const modelList = [...llmModels, ...humanBaselines];
+
+  const headerRawModels = Object.values(allSummaries || summaries);
+  const headerModelList = [
+    ...headerRawModels.filter((m) => !isHumanSummary(m)),
+    ...headerRawModels.filter((m) => isHumanSummary(m)),
+  ];
+  const hiddenSet = new Set(hiddenModelIds);
 
   if (modelList.length === 0) {
   return (
@@ -293,20 +308,47 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
               <Bot className="w-3.5 h-3.5 text-primary" />
               <span>Modelos / Jueces:</span>
             </span>
-            {modelList.map((m) => {
+            {headerModelList.map((m) => {
               const isHuman = Boolean(m.is_human_baseline || m.model_id === "human_expert" || m.model_id.startsWith("human_expert"));
               const label = isHuman ? (m.model_name || t("results.humanExpert")) : (m.model_id.split("/")[1] || m.model_id);
-  return (
+              const isHidden = hiddenSet.has(m.model_id);
+              const visibleCount = headerModelList.filter((item) => !hiddenSet.has(item.model_id)).length;
+              const disableHide = !isHidden && visibleCount <= 1;
+              return (
                 <Badge
                   key={m.model_id}
                   variant="outline"
-                  className={`text-[11px] font-mono py-0.5 px-2 rounded-sm ${
-                    isHuman
+                  className={`text-[11px] font-mono py-0.5 px-2 rounded-sm gap-1.5 transition-opacity ${
+                    isHidden
+                      ? "opacity-45 line-through bg-muted/20 text-muted-foreground border-border/60"
+                      : isHuman
                       ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-600/30 font-semibold"
                       : "bg-muted/50 text-foreground border-border"
                   }`}
                 >
-                  {label}
+                  <span>{label}</span>
+                  {onToggleHideModel && (
+                    <button
+                      type="button"
+                      disabled={disableHide}
+                      onClick={() => onToggleHideModel(m.model_id)}
+                      title={
+                        isHidden
+                          ? `Mostrar ${label} en el experimento`
+                          : disableHide
+                          ? "Debe permanecer al menos 1 modelo visible"
+                          : `Ocultar ${label} en todo el experimento`
+                      }
+                      aria-label={isHidden ? `Mostrar ${label}` : `Ocultar ${label}`}
+                      className={`inline-flex items-center justify-center rounded-xs transition-colors ${
+                        disableHide
+                          ? "opacity-30 cursor-not-allowed"
+                          : "hover:text-primary cursor-pointer"
+                      }`}
+                    >
+                      {isHidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                    </button>
+                  )}
                 </Badge>
               );
             })}

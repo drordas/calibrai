@@ -345,6 +345,7 @@ export function App() {
   };
   const [currentExperimentId, setCurrentExperimentId] = useState<string | null>(null);
   const [currentExperimentDetail, setCurrentExperimentDetail] = useState<ExperimentDetail | null>(null);
+  const [hiddenModelIds, setHiddenModelIds] = useState<string[]>([]);
   const [showAddModelsModal, setShowAddModelsModal] = useState<boolean>(false);
   const [showAddGtModal, setShowAddGtModal] = useState<boolean>(false);
   const [isRecalculating, setIsRecalculating] = useState<boolean>(false);
@@ -860,6 +861,7 @@ export function App() {
   };
 
   const handleInspectExperimentResults = (exp: ExperimentDetail) => {
+    setHiddenModelIds([]);
     const omittedModels: string[] = [
       ...(exp.eval_spec?.omitted_models || []),
       ...(exp.eval_spec?.permanent_failed_models || []),
@@ -908,6 +910,72 @@ export function App() {
     setCurrentMode("results");
     setResultsTab("leaderboard");
   };
+
+  const handleToggleHideModel = (modelId: string) => {
+    setHiddenModelIds((prev) => {
+      if (prev.includes(modelId)) {
+        return prev.filter((id) => id !== modelId);
+      }
+      const visibleCount = Object.keys(summaries).filter((id) => !prev.includes(id)).length;
+      if (visibleCount <= 1) return prev;
+      return [...prev, modelId];
+    });
+  };
+
+  const hiddenSet = React.useMemo(() => new Set(hiddenModelIds), [hiddenModelIds]);
+
+  const visibleSummaries = React.useMemo(() => {
+    if (hiddenSet.size === 0) return summaries;
+    return Object.fromEntries(
+      Object.entries(summaries).filter(([id]) => !hiddenSet.has(id))
+    );
+  }, [summaries, hiddenSet]);
+
+  const visiblePairwiseList = React.useMemo(() => {
+    if (hiddenSet.size === 0) return pairwiseList;
+    return pairwiseList.filter(
+      (p) => !hiddenSet.has(p.model_a) && !hiddenSet.has(p.model_b)
+    );
+  }, [pairwiseList, hiddenSet]);
+
+  const visibleSelectedModelIds = React.useMemo(() => {
+    if (hiddenSet.size === 0) return selectedModelIds;
+    return selectedModelIds.filter((id) => !hiddenSet.has(id));
+  }, [selectedModelIds, hiddenSet]);
+
+  const visibleBestPerformers = React.useMemo(() => {
+    if (hiddenSet.size === 0) return bestPerformers;
+    const visModels = Object.values(visibleSummaries);
+    if (visModels.length === 0) return {};
+    const next: Record<string, string> = {};
+    for (const [metricId, winnerId] of Object.entries(bestPerformers)) {
+      if (!hiddenSet.has(winnerId) && visibleSummaries[winnerId]) {
+        next[metricId] = winnerId;
+        continue;
+      }
+      // Recompute winner among visible models for this metric card
+      const candidates = visModels
+        .map((m) => ({
+          id: m.model_id,
+          card: m.metric_cards?.find((c) => c.id === metricId),
+        }))
+        .filter((x) => x.card && x.card.value !== null && x.card.value !== undefined);
+      if (candidates.length > 0) {
+        const higherIsBetter = candidates[0].card!.higher_is_better;
+        candidates.sort((a, b) =>
+          higherIsBetter ? b.card!.value - a.card!.value : a.card!.value - b.card!.value
+        );
+        next[metricId] = candidates[0].id;
+      } else if (metricId === "latency") {
+        next[metricId] = [...visModels].sort((a, b) => a.mean_latency_ms - b.mean_latency_ms)[0].model_id;
+      } else if (metricId === "cost") {
+        next[metricId] = [...visModels].sort((a, b) => a.total_cost_usd - b.total_cost_usd)[0].model_id;
+      } else if (metricId === "consistency") {
+        next[metricId] = [...visModels].sort((a, b) => b.internal_consistency_score - a.internal_consistency_score)[0].model_id;
+      }
+    }
+    return next;
+  }, [bestPerformers, visibleSummaries, hiddenSet]);
 
   const handleRecalculateMetrics = async (newSpec?: Record<string, any>) => {
     if (!currentExperimentId) return;
@@ -1952,8 +2020,11 @@ export function App() {
                 )}
 
                 <Leaderboard
-                  summaries={summaries}
-                  bestPerformers={bestPerformers}
+                  summaries={visibleSummaries}
+                  allSummaries={summaries}
+                  hiddenModelIds={hiddenModelIds}
+                  onToggleHideModel={handleToggleHideModel}
+                  bestPerformers={visibleBestPerformers}
                   experimentName={currentExperimentDetail?.name}
                   datasetName={selectedDataset?.name || currentExperimentDetail?.dataset_name}
                   template={template || currentExperimentDetail?.template}
@@ -2053,9 +2124,9 @@ export function App() {
                   )}
                 </div>
                 <PairwiseMatrix
-                  pairwiseList={pairwiseList}
-                  modelIds={selectedModelIds}
-                  summaries={summaries}
+                  pairwiseList={visiblePairwiseList}
+                  modelIds={visibleSelectedModelIds}
+                  summaries={visibleSummaries}
                   experimentId={currentExperimentId || undefined}
                 />
               </div>
@@ -2086,9 +2157,9 @@ export function App() {
                   </Button>
                 </div>
                 <ValidationMethodologyView
-                  summaries={summaries}
-                  pairwiseList={pairwiseList}
-                  selectedModelIds={selectedModelIds}
+                  summaries={visibleSummaries}
+                  pairwiseList={visiblePairwiseList}
+                  selectedModelIds={visibleSelectedModelIds}
                   experimentId={currentExperimentId || undefined}
                   datasetId={currentExperimentDetail?.dataset_id}
                   groundTruthDatasetIds={
