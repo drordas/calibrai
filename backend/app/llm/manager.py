@@ -946,6 +946,7 @@ class LLMManager:
         eval_spec: Optional[Any] = None,
         parsing_spec: Optional[Dict[str, Any]] = None,
         timeout_seconds: Optional[float] = None,
+        temperature: Optional[float] = None,
     ) -> LLMResponse:
         t0 = time.perf_counter()
         provider = model_id.split("/")[0] if "/" in model_id else "unknown"
@@ -979,12 +980,13 @@ class LLMManager:
                             messages.append({"role": "system", "content": system_prompt})
                         messages.append({"role": "user", "content": prompt})
 
-                        # Note: Temperature is applied ONCE when loading the model into memory, not in every request
-                        req_payload = {
+                        req_payload: Dict[str, Any] = {
                             "model": clean_model,
                             "messages": messages,
                             "stream": False,
                         }
+                        if temperature is not None:
+                            req_payload["options"] = {"temperature": float(temperature)}
 
                         resp = await self._post_with_retry(
                             client,

@@ -666,6 +666,7 @@ class ExperimentQueueManager:
                                     "output_format_config": get_effective_output_format_config(db, exp.user_id),
                                 },
                                 timeout_seconds=row_timeout,
+                                temperature=assigned_temp,
                             ),
                             timeout=row_timeout,
                         )
@@ -936,8 +937,10 @@ class ExperimentQueueManager:
                     return False
 
                 exp.current_model_index = m_idx
+                exp.current_sample_index = failed_indices[0] if failed_indices else 0
                 eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
                 eval_spec_dict["_runtime_phase"] = "auto_retry_running"
+                eval_spec_dict["_current_row"] = (failed_indices[0] + 1) if failed_indices else 0
                 rr = dict(eval_spec_dict.get("_retry_runtime") or {})
                 rr["waiting"] = False
                 eval_spec_dict["_retry_runtime"] = rr
@@ -949,7 +952,11 @@ class ExperimentQueueManager:
                     int(r.get("sample_index", i)): r
                     for i, r in enumerate(raw_results.get(model_id, []))
                 }
-                for s_idx in failed_indices:
+                model_temps = getattr(exp, "model_temperatures", {}) or (exp.eval_spec.get("model_temperatures") if isinstance(exp.eval_spec, dict) else {}) or {}
+                assigned_temp = model_temps.get(model_id)
+                if assigned_temp is None and "/" in model_id:
+                    assigned_temp = model_temps.get(model_id.split("/")[-1])
+                for pos, s_idx in enumerate(failed_indices):
                     if self._pause_flags.get(exp_id) or self._cancel_flags.get(exp_id):
                         return False
                     row = rows[s_idx]
@@ -971,6 +978,7 @@ class ExperimentQueueManager:
                                     "output_format_config": get_effective_output_format_config(db, exp.user_id),
                                 },
                                 timeout_seconds=row_timeout,
+                                temperature=assigned_temp,
                             ),
                             timeout=row_timeout,
                         )
@@ -1025,6 +1033,8 @@ class ExperimentQueueManager:
                     exp.summaries = summaries
                     exp.current_sample_index = s_idx + 1
                     eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+                    next_s_idx = failed_indices[pos + 1] if pos + 1 < len(failed_indices) else s_idx
+                    eval_spec_dict["_current_row"] = next_s_idx + 1
                     rr = dict(eval_spec_dict.get("_retry_runtime") or {})
                     if response.error_message:
                         rr["last_message"] = response.error_message
@@ -1296,7 +1306,8 @@ class ExperimentQueueManager:
                                 parsing_spec={
                                     **(eval_spec.parsing_spec if eval_spec and eval_spec.parsing_spec else {}),
                                     "output_format_config": get_effective_output_format_config(db, exp.user_id),
-                                }
+                                },
+                                temperature=assigned_temp,
                             ),
                             timeout=160.0,
                         )

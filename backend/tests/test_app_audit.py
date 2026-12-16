@@ -1093,6 +1093,67 @@ computed_specs:
 
         asyncio.run(_run())
 
+    def test_assemble_backend_json_no_schema_placeholder_leak(self):
+        from backend.app.llm.base import extract_and_parse_response
+
+        schema = {
+            "brand_awareness": {
+                "sentiment": "string (Positive | Negative | Neutral | Mixed)",
+                "markers_positive": ["string"],
+                "markers_negative": ["string"],
+            },
+            "brand_associations": {
+                "sentiment": "string (Positive | Negative | Neutral | Mixed)",
+                "markers_positive": ["string"],
+                "markers_negative": ["string"],
+            },
+        }
+        # Only BRAND_AWARENESS is present; BRAND_ASSOCIATIONS is missing from LLM text
+        llm_text = (
+            "BRAND_AWARENESS\n"
+            "MARKERS_POSITIVE: great hotel\n"
+            "MARKERS_NEGATIVE: blank\n"
+        )
+        parsed, valid = extract_and_parse_response(llm_text, output_schema=schema)
+        self.assertTrue(valid)
+        self.assertFalse(parsed.get("_validation_errors"))
+        self.assertEqual(parsed["brand_associations"]["sentiment"], "blank")
+        self.assertEqual(parsed["brand_associations"]["markers_positive"], [])
+
+    def test_assemble_backend_json_generic_scientific_text_fields(self):
+        from backend.app.llm.base import extract_and_parse_response
+
+        schema = {
+            "study_design": "string (RCT | Cohort | Case-Control)",
+            "conclusion": "string",
+            "p_value": 0.0,
+            "key_claims": ["string"],
+            "metadata": {
+                "evidence_level": "string (High | Moderate | Low)",
+                "sample_size": 0,
+            },
+        }
+        # Flat scientific annotation: study_design, conclusion, p_value, and metadata.evidence_level omitted;
+        # prose has unrelated numbers (2024, 95%) that must NOT leak into p_value;
+        # key_claims uses || with internal commas that must NOT be split on comma.
+        llm_text = (
+            "In 2024, 95% of patients showed improvement.\n"
+            "key_claims: Significant reduction in mortality, p < 0.01 || Fewer adverse events, overall\n"
+            "METADATA\n"
+            "sample_size: 120\n"
+        )
+        parsed, valid = extract_and_parse_response(llm_text, output_schema=schema)
+        self.assertTrue(valid)
+        self.assertFalse(parsed.get("_validation_errors"))
+        self.assertEqual(parsed["study_design"], "blank")
+        self.assertEqual(parsed["conclusion"], "blank")
+        self.assertEqual(parsed["p_value"], 0.0)
+        self.assertEqual(
+            parsed["key_claims"],
+            ["Significant reduction in mortality, p < 0.01", "Fewer adverse events, overall"],
+        )
+        self.assertEqual(parsed["metadata"]["evidence_level"], "blank")
+
     def test_timeout_escalation_on_repeated_timeouts(self):
         import asyncio
         from types import SimpleNamespace

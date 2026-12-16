@@ -346,6 +346,19 @@ def parse_schema_structured_blocks(
     return {"format": "structured_blocks", "dimensions": dimensions}
 
 
+def _neutral_default_for_schema(schema_def: Any) -> Any:
+    """Return a neutral, type-safe default value for any schema node without leaking schema descriptors."""
+    if isinstance(schema_def, dict):
+        return {k: _neutral_default_for_schema(v) for k, v in schema_def.items()}
+    if isinstance(schema_def, list):
+        return []
+    if isinstance(schema_def, bool):
+        return bool(schema_def)
+    if isinstance(schema_def, (int, float)):
+        return float(schema_def)
+    return "blank"
+
+
 def assemble_backend_json(
     text: str,
     output_schema: Optional[Dict[str, Any]] = None,
@@ -374,9 +387,15 @@ def assemble_backend_json(
     constructed = {}
     text_clean = text.strip()
 
-    # Find all numbers in text in order of appearance
-    all_numbers = [float(n) for n in re.findall(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?", text_clean) if n not in [".", "+", "-"]]
-    num_idx = 0
+    pspec = parsing_spec or {}
+    fmt_cfg = pspec.get("output_format_config") if isinstance(pspec.get("output_format_config"), dict) else {}
+    list_cfg = fmt_cfg.get("list_parsing") if isinstance(fmt_cfg.get("list_parsing"), dict) else {}
+    format_types = fmt_cfg.get("types") if isinstance(fmt_cfg.get("types"), dict) else {}
+    list_sep = str(list_cfg.get("separator") or "||")
+    null_tokens = pspec.get("null_tokens") if isinstance(pspec.get("null_tokens"), list) else (
+        list_cfg.get("null_tokens") if isinstance(list_cfg.get("null_tokens"), list) else None
+    )
+    null_set = {str(t).strip().lower() for t in (null_tokens or [])} | DEFAULT_NULL_TOKENS
 
     for key, default_val in output_schema.items():
         # 1. Check if already present directly in parsed
@@ -424,7 +443,7 @@ def assemble_backend_json(
                     elif sub_k in ["sentiment", "polaridad", "polarity"]:
                         sub_dict[sub_k] = dim_source.get("sentiment") or dim_source.get("polarity") or "blank"
                     else:
-                        sub_dict[sub_k] = sub_def
+                        sub_dict[sub_k] = _neutral_default_for_schema(sub_def)
                 constructed[key] = sub_dict
                 continue
             else:
@@ -436,7 +455,14 @@ def assemble_backend_json(
         match = re.search(pattern, text_clean, re.IGNORECASE)
 
         if isinstance(default_val, dict):
-            constructed[key] = dict(default_val)
+            constructed[key] = _neutral_default_for_schema(default_val)
+
+        elif isinstance(default_val, bool):
+            if match:
+                val_lower = match.group(1).lower()
+                constructed[key] = True if any(w in val_lower for w in ["true", "si", "sí", "1", "yes"]) else False
+            else:
+                constructed[key] = bool(default_val)
 
         elif isinstance(default_val, (int, float)):
             if match:
@@ -447,44 +473,46 @@ def assemble_backend_json(
                         continue
                 except (ValueError, TypeError):
                     pass
-            # If no direct match, grab sequential number from text if available
-            if num_idx < len(all_numbers):
-                constructed[key] = all_numbers[num_idx]
-                num_idx += 1
-            else:
-                constructed[key] = float(default_val)
+            constructed[key] = float(default_val)
 
         elif isinstance(default_val, list):
-            # If list of quotes or markers
-            if match:
-                val_str = match.group(1).strip("[]\"' ")
-                items = [x.strip(" \"'") for x in val_str.split(",") if x.strip(" \"'")]
-                constructed[key] = items
+            list_pattern = rf"(?:[\"']?{re.escape(key)}[\"']?[ \t]*[:=][ \t]*)(\[[^\]]*\]|[^\n\r}}]+)"
+            list_match = re.search(list_pattern, text_clean, re.IGNORECASE)
+            if list_match:
+                raw_list_val = list_match.group(1).strip()
+                if raw_list_val.startswith("[") and raw_list_val.endswith("]"):
+                    try:
+                        parsed_list = json.loads(raw_list_val)
+                        if isinstance(parsed_list, list):
+                            constructed[key] = [
+                                str(item).strip()
+                                for item in parsed_list
+                                if str(item).strip() and str(item).strip().lower() not in null_set
+                            ]
+                            continue
+                    except Exception:
+                        pass
+                if list_sep and list_sep in raw_list_val:
+                    constructed[key] = clean_marker_fragments(
+                        raw_list_val, separator=list_sep, null_tokens=list(null_set)
+                    )
+                else:
+                    val_str = raw_list_val.strip("[]\"' ")
+                    constructed[key] = [
+                        x.strip(" \"'")
+                        for x in val_str.split(",")
+                        if x.strip(" \"'") and x.strip(" \"'").lower() not in null_set
+                    ]
             else:
                 constructed[key] = []
-
-        elif isinstance(default_val, bool):
-            if match:
-                val_lower = match.group(1).lower()
-                constructed[key] = True if any(w in val_lower for w in ["true", "si", "sí", "1", "yes"]) else False
-            else:
-                constructed[key] = bool(default_val)
 
         else:
             # String or generic
             if match:
                 constructed[key] = match.group(1).strip(" \"',")
             else:
-                constructed[key] = str(default_val) if default_val is not None else ""
+                constructed[key] = _neutral_default_for_schema(default_val)
 
-    pspec = parsing_spec or {}
-    fmt_cfg = pspec.get("output_format_config") if isinstance(pspec.get("output_format_config"), dict) else {}
-    list_cfg = fmt_cfg.get("list_parsing") if isinstance(fmt_cfg.get("list_parsing"), dict) else {}
-    format_types = fmt_cfg.get("types") if isinstance(fmt_cfg.get("types"), dict) else {}
-    null_tokens = pspec.get("null_tokens") if isinstance(pspec.get("null_tokens"), list) else (
-        list_cfg.get("null_tokens") if isinstance(list_cfg.get("null_tokens"), list) else None
-    )
-    null_set = {str(t).strip().lower() for t in (null_tokens or [])} | DEFAULT_NULL_TOKENS
     enum_errors = _validate_schema_enums(constructed, output_schema, null_set, format_types=format_types)
     if enum_errors:
         constructed["_validation_errors"] = enum_errors
