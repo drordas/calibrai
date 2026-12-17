@@ -684,13 +684,13 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                   <TableRow className="hover:bg-transparent">
                     <TableHead
                       style={{ backgroundColor: "color-mix(in srgb, hsl(var(--muted)) 35%, hsl(var(--card)))" }}
-                      className="sticky left-0 z-10 w-[185px] min-w-[185px] max-w-[185px] py-3 px-4 text-xs font-serif font-bold text-foreground whitespace-nowrap"
+                      className="md:sticky md:left-0 z-10 w-[185px] min-w-[185px] max-w-[185px] py-3 px-4 text-xs font-serif font-bold text-foreground whitespace-nowrap"
                     >
                       {t("results.specNameCol")}
                     </TableHead>
                     <TableHead
                       style={{ backgroundColor: "color-mix(in srgb, hsl(var(--muted)) 35%, hsl(var(--card)))" }}
-                      className="sticky left-[185px] z-10 min-w-[140px] py-3 px-4 text-xs font-serif font-bold text-foreground whitespace-nowrap"
+                      className="md:sticky md:left-[185px] z-10 min-w-[140px] py-3 px-4 text-xs font-serif font-bold text-foreground whitespace-nowrap"
                     >
                       {t("results.specFormulaCol")}
                     </TableHead>
@@ -707,7 +707,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                     {hasConditionalSpec && (
                       <TableHead
                         style={{ backgroundColor: "color-mix(in srgb, hsl(var(--muted)) 35%, hsl(var(--card)))" }}
-                        className="sticky right-0 z-10 w-14 min-w-[56px] py-3 px-3 text-xs font-serif font-bold text-center text-foreground whitespace-nowrap"
+                        className="md:sticky md:right-0 z-10 w-14 min-w-[56px] py-3 px-3 text-xs font-serif font-bold text-center text-foreground whitespace-nowrap"
                       >
                         <span className="sr-only">Histograma</span>
                       </TableHead>
@@ -724,7 +724,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
 
   return (
                       <TableRow key={sKey} className="border-b border-border/50 hover:bg-muted/20">
-                        <TableCell className="sticky left-0 z-10 w-[185px] min-w-[185px] max-w-[185px] bg-card py-2.5 px-4 text-xs font-mono font-semibold text-foreground">
+                        <TableCell className="md:sticky md:left-0 z-10 w-[185px] min-w-[185px] max-w-[185px] bg-card py-2.5 px-4 text-xs font-mono font-semibold text-foreground">
                           <div className="flex items-center gap-1.5">
                             <FunctionSquare className="w-3.5 h-3.5 text-primary shrink-0" />
                             <span>{sKey}</span>
@@ -735,7 +735,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                             </p>
                           )}
                         </TableCell>
-                        <TableCell className="sticky left-[185px] z-10 min-w-[140px] bg-card py-2.5 px-4 text-xs font-mono text-muted-foreground">
+                        <TableCell className="md:sticky md:left-[185px] z-10 min-w-[140px] bg-card py-2.5 px-4 text-xs font-mono text-muted-foreground">
                           <span className="px-1.5 py-0.5 rounded bg-muted text-primary text-[11px] font-semibold">
                             {formulaLabel}
                           </span>
@@ -873,7 +873,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                           );
                         })}
                         {hasConditionalSpec && (
-                          <TableCell className="sticky right-0 z-10 w-14 min-w-[56px] bg-card py-2.5 px-3 text-center">
+                          <TableCell className="md:sticky md:right-0 z-10 w-14 min-w-[56px] bg-card py-2.5 px-3 text-center">
                             {(firstMeta?.function || "").toLowerCase() === "conditional_rule" && (
                               <button
                                 type="button"

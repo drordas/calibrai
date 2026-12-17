@@ -230,7 +230,7 @@ export const SharedAccessModal: React.FC<SharedAccessModalProps> = ({
                             disabled={!isEditing || isBusy}
                             onValueChange={(val) => handleModeChange(sh.id, val as "view" | "edit")}
                           >
-                            <SelectTrigger className="h-7 w-[170px] text-[11px] font-mono bg-card border-border rounded-sm disabled:opacity-75">
+                            <SelectTrigger className="h-9 sm:h-7 w-full sm:w-[170px] text-[11px] font-mono bg-card border-border rounded-sm disabled:opacity-75">
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent className="bg-card border-border rounded-sm shadow-none">

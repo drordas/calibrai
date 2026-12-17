@@ -1973,7 +1973,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 
               {isSameOllamaTemp && (
                 <div className="pt-2 border-t border-border/40 flex flex-col sm:flex-row sm:items-center gap-4">
-                  <div className="flex items-center gap-2 min-w-[220px]">
+                  <div className="flex items-center gap-2 min-w-0 sm:min-w-[220px]">
                     <span className="text-xs font-semibold text-foreground">
                       {t("models.globalTempLabel")}:
                     </span>

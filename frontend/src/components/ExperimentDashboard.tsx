@@ -812,7 +812,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
               >
                 <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
                   {/* Left Column: Title & Info */}
-                  <div className="space-y-2 flex-1">
+                  <div className="space-y-2 flex-1 w-full min-w-0">
                     <div className="flex flex-wrap items-center gap-2.5">
                       {(exp.is_shared || exp.is_shared_by_owner) && (
                         <button
@@ -866,10 +866,10 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
 
                       <span className="text-border">&bull;</span>
 
-                      <span className="flex items-center gap-1 text-muted-foreground text-[11px]">
-                        <Bot className="w-3 h-3 text-muted-foreground" />
-                        <span>{t("common.models")} ({exp.model_ids.length}):</span>
-                        <div className="flex items-center gap-1 font-mono flex-wrap">
+                      <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-[11px] w-full min-w-0">
+                        <Bot className="w-3 h-3 text-muted-foreground shrink-0" />
+                        <span className="shrink-0">{t("common.models")} ({exp.model_ids.length}):</span>
+                        <div className="flex items-center gap-1 font-mono flex-wrap min-w-0 max-w-full">
                           {exp.model_ids.map((m, mIdx) => {
                             const isCurrentRunning = isProcessing && (exp.current_model_index ?? 0) === mIdx;
                             const isCurrentPaused = isPaused && (exp.current_model_index ?? 0) === mIdx;
@@ -1010,7 +1010,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                             </button>
                           )}
                         </div>
-                      </span>
+                      </div>
 
                       <span className="text-border">&bull;</span>
 
@@ -1172,11 +1172,11 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                       );
 
                       return (
-                        <div className="pt-1.5 space-y-2 max-w-xl">
+                        <div className="pt-1.5 space-y-2 w-full max-w-xl min-w-0">
                           {/* Overall Experiment Progress */}
                           <div className="space-y-1">
-                            <div className="flex items-center justify-between text-[11px] font-mono text-muted-foreground">
-                              <span className="flex items-center gap-1.5 flex-wrap">
+                            <div className="flex items-start sm:items-center justify-between gap-2 text-[11px] font-mono text-muted-foreground">
+                              <span className="flex items-center gap-1.5 flex-wrap min-w-0">
                                 {hasMultipleModels ? (
                                   <span>
                                     Progreso general ({displayedModelStep}/{exp.model_ids.length} modelos)
@@ -1199,7 +1199,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                                   t("dashboard.queuedStatus")
                                 )}
                               </span>
-                              <span className="font-semibold text-foreground">{exp.progress_pct.toFixed(1)}%</span>
+                              <span className="font-semibold text-foreground shrink-0">{exp.progress_pct.toFixed(1)}%</span>
                             </div>
                             <Progress value={exp.progress_pct} className="h-1.5 bg-muted" />
                           </div>
@@ -1207,8 +1207,8 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                           {/* Current Model Progress (shown when experiment has > 1 model) */}
                           {hasMultipleModels && (
                             <div className="space-y-1">
-                              <div className="flex items-center justify-between text-[11px] font-mono text-muted-foreground">
-                                <span className="flex items-center gap-1.5 flex-wrap">
+                              <div className="flex items-start sm:items-center justify-between gap-2 text-[11px] font-mono text-muted-foreground">
+                                <span className="flex items-center gap-1.5 flex-wrap min-w-0">
                                   {isLoadingVram ? (
                                     <span className="flex items-center gap-1.5 text-blue-700 dark:text-blue-400 font-semibold">
                                       <Loader2 className="w-3 h-3 animate-spin" />
@@ -1235,14 +1235,14 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                                     <span>{currentModelName} · {t("dashboard.queuedStatus")}</span>
                                   )}
                                 </span>
-                                <span className="font-semibold text-foreground">{modelProgressPct.toFixed(1)}%</span>
+                                <span className="font-semibold text-foreground shrink-0">{modelProgressPct.toFixed(1)}%</span>
                               </div>
                               <Progress value={modelProgressPct} className="h-1.5 bg-muted" />
                             </div>
                           )}
 
-                          {/* Live Auto-Retry Telemetry Box */}
-                          {isProcessing && exp.eval_spec?._retry_runtime && (() => {
+                          {/* Live Auto-Retry Telemetry Box (only shown while waiting between retry attempts) */}
+                          {isProcessing && exp.eval_spec?._retry_runtime?.waiting && (() => {
                             const rr = exp.eval_spec._retry_runtime;
                             const nowMs = Date.now();
                             const remWindowSec = rr.expires_at
@@ -1268,13 +1268,13 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                                   <span>
                                     {rr.waiting ? `Próximo reintento: ${fmtDur(nextSec)}` : ""}
                                   </span>
-                                  <span className="ml-auto text-right">
+                                  <span className="text-left sm:text-right sm:ml-auto">
                                     Tiempo restante de auto-reintentos: {fmtDur(remWindowSec)}
                                   </span>
                                 </div>
                                 {(rr.last_message || rr.next_timeout_seconds) && (
                                   <div className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
-                                    <p className="truncate min-w-0 flex-1" title={rr.last_message || ""}>
+                                    <p className="break-words sm:truncate min-w-0 flex-1" title={rr.last_message || ""}>
                                       {rr.last_message ? `Mensaje LLM: ${rr.last_message}` : ""}
                                     </p>
                                     {rr.next_timeout_seconds ? (
@@ -1293,7 +1293,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                   </div>
 
                   {/* Right Column: Timestamp (top-right) & Actions */}
-                  <div className="flex flex-col items-end justify-between gap-2 self-end lg:self-stretch shrink-0">
+                  <div className="flex flex-row flex-wrap lg:flex-nowrap lg:flex-col items-center lg:items-end justify-between gap-2 w-full lg:w-auto self-stretch shrink-0 pt-2 lg:pt-0 border-t border-border/50 lg:border-t-0">
                     {exp.created_at && (
                       <span className="flex items-center gap-1 text-[11px] text-muted-foreground font-mono whitespace-nowrap">
                         <Clock className="w-3 h-3 text-muted-foreground" />
@@ -1308,7 +1308,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                         </span>
                       </span>
                     )}
-                    <div className="flex items-center gap-1.5 my-auto">
+                    <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-1.5 my-auto ml-auto lg:ml-0">
                     {/* Dynamic Retry Mode Selector (only while running/queued/paused, left of action icons) */}
                     {(isProcessing || isQueued || isPaused) && (!exp.is_shared || exp.share_mode === "edit") && !demoExperiments && (
                       <div
@@ -1326,7 +1326,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                               type="button"
                               disabled={isActionLoading}
                               onClick={(e) => handleChangeRetryMode(exp.id, m, e)}
-                              className={`px-1.5 py-0.5 rounded-xs transition-colors cursor-pointer ${
+                              className={`px-2.5 py-1.5 sm:px-1.5 sm:py-0.5 rounded-xs transition-colors cursor-pointer ${
                                 isActive
                                   ? "bg-primary text-primary-foreground font-semibold"
                                   : "text-muted-foreground hover:text-foreground"
@@ -1347,7 +1347,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                         size="icon"
                         disabled={isActionLoading}
                         onClick={(e) => handlePause(exp.id, e)}
-                        className="h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-all duration-150"
+                        className="h-9 w-9 sm:h-7 sm:w-7 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-all duration-150"
                         title={t("dashboard.pause")}
                       >
                         <Pause className="w-3.5 h-3.5" />
@@ -1362,7 +1362,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                         size="sm"
                         disabled={isActionLoading}
                         onClick={(e) => handleResume(exp.id, e)}
-                        className="h-7 px-2.5 text-xs font-medium border-border hover:bg-muted text-foreground gap-1.5 rounded-md transition-all duration-150"
+                        className="h-9 sm:h-7 px-2.5 text-xs font-medium border-border hover:bg-muted text-foreground gap-1.5 rounded-md transition-all duration-150"
                         title={t("dashboard.resume")}
                       >
                         <Play className="w-3 h-3" />
@@ -1380,7 +1380,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                           e.stopPropagation();
                           onUseAsTemplate(exp);
                         }}
-                        className="h-7 px-2.5 text-xs font-medium gap-1.5 rounded-md transition-all duration-150 bg-primary text-primary-foreground hover:bg-primary/90"
+                        className="h-9 sm:h-7 px-2.5 text-xs font-medium gap-1.5 rounded-md transition-all duration-150 bg-primary text-primary-foreground hover:bg-primary/90"
                         title={t("templates.modalDesc")}
                       >
                         <FileCode className="w-3 h-3" />
@@ -1397,7 +1397,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                         e.stopPropagation();
                         handleViewDetail(exp);
                       }}
-                      className="h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-all duration-150"
+                      className="h-9 w-9 sm:h-7 sm:w-7 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-all duration-150"
                       title={exp.status === "completed" ? t("dashboard.viewMetrics") : t("dashboard.liveMonitor")}
                     >
                       <Eye className="w-3.5 h-3.5" />
@@ -1411,7 +1411,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                           size="sm"
                           disabled={respondingShareId === exp.share_id}
                           onClick={(e) => handleRespondExpShare(exp.share_id!, true, e)}
-                          className="h-7 px-2 text-xs rounded-md bg-primary text-primary-foreground hover:bg-primary/90 gap-1"
+                          className="h-9 sm:h-7 px-2 text-xs rounded-md bg-primary text-primary-foreground hover:bg-primary/90 gap-1"
                         >
                           <Check className="w-3 h-3" />
                           <span>{t("dashboardDatasets.acceptShare")}</span>
@@ -1422,7 +1422,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                           size="sm"
                           disabled={respondingShareId === exp.share_id}
                           onClick={(e) => handleRespondExpShare(exp.share_id!, false, e)}
-                          className="h-7 px-2 text-xs rounded-md border-border text-muted-foreground hover:text-destructive gap-1"
+                          className="h-9 sm:h-7 px-2 text-xs rounded-md border-border text-muted-foreground hover:text-destructive gap-1"
                         >
                           <X className="w-3 h-3" />
                           <span>{t("dashboardDatasets.rejectShare")}</span>
@@ -1435,13 +1435,13 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                           variant="ghost"
                           size="icon"
                           onClick={(e) => handleOpenShareExp(exp, e)}
-                          className="h-7 w-7 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-md transition-all duration-150"
+                          className="h-9 w-9 sm:h-7 sm:w-7 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-md transition-all duration-150"
                           title={exp.status === "draft" ? "Compartir plantilla" : t("dashboardDatasets.shareExperimentTitle")}
                         >
                           <Share2 className="w-3 h-3" />
                         </Button>
                       ) : (
-                        <span className="h-7 w-7 shrink-0" aria-hidden="true" />
+                        <span className="h-9 w-9 sm:h-7 sm:w-7 shrink-0" aria-hidden="true" />
                       )
                     )}
 
@@ -1452,7 +1452,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                       size="icon"
                       disabled={isActionLoading}
                       onClick={(e) => handleDelete(exp.id, e)}
-                      className="h-7 w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md transition-all duration-150"
+                      className="h-9 w-9 sm:h-7 sm:w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md transition-all duration-150"
                       title={t("dashboard.deleteExpTitle")}
                     >
                       <Trash2 className="w-3 h-3" />

@@ -1075,7 +1075,7 @@ export function App() {
           </button>
 
           {/* Center Monograph Section Navigation (Responsive on both mobile and desktop) */}
-          <nav aria-label="Secciones principales" className="order-3 lg:order-2 w-full lg:w-auto flex items-center justify-between lg:justify-start gap-1 border border-border bg-card/80 p-1 rounded-sm shrink-0">
+          <nav aria-label="Secciones principales" className="order-3 lg:order-2 w-full lg:w-auto flex flex-wrap sm:flex-nowrap items-center justify-between lg:justify-start gap-1 border border-border bg-card/80 p-1 rounded-sm shrink-0 overflow-x-auto no-scrollbar">
             <button
               type="button"
               onClick={() => setCurrentMode("dashboard")}
@@ -1435,7 +1435,7 @@ export function App() {
 
         {currentMode === "wizard" && (
           <div className="border-t border-border bg-card/60 py-2 px-4 sm:px-6 overflow-x-auto no-scrollbar">
-            <div className="max-w-7xl mx-auto flex items-center justify-between gap-3 min-w-[700px]">
+            <div className="max-w-7xl mx-auto flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 sm:min-w-[700px]">
               <div className="flex items-center gap-1.5 shrink-0">
                 <Button
                   variant="ghost"
