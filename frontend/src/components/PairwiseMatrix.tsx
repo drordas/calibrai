@@ -260,7 +260,7 @@ export const PairwiseMatrix: React.FC<PairwiseMatrixProps> = ({
               variant="ghost"
               size="sm"
               onClick={() => setSelectedPair(null)}
-              className="h-7 w-7 p-0 rounded-md text-muted-foreground hover:text-foreground"
+              className="h-9 w-9 sm:h-7 sm:w-7 p-0 rounded-md text-muted-foreground hover:text-foreground"
             >
               <X className="w-3.5 h-3.5" />
             </Button>

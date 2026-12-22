@@ -375,8 +375,8 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
   const groundTruthDatasets = datasets.filter((ds) => Boolean(ds.is_ground_truth));
 
   const renderDatasetTable = (items: DatasetSummary[]) => (
-    <div className="border-t-2 border-b-2 border-foreground bg-card">
-      <Table className="table-fixed w-full">
+    <div className="border-t-2 border-b-2 border-foreground bg-card overflow-x-auto">
+      <Table className="table-fixed w-full min-w-[640px]">
         <colgroup>
           <col className="w-[34%]" />
           <col className="w-[10%]" />
@@ -387,19 +387,19 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
         </colgroup>
         <TableHeader>
           <TableRow className="border-b border-border hover:bg-transparent">
-            <TableHead className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground h-9">
+            <TableHead className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground h-9 whitespace-nowrap">
               {t("dashboardDatasets.colName")}
             </TableHead>
-            <TableHead className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground h-9">
+            <TableHead className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground h-9 whitespace-nowrap">
               {t("dashboardDatasets.colFormat")}
             </TableHead>
-            <TableHead className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground h-9 text-right">
+            <TableHead className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground h-9 text-right whitespace-nowrap">
               {t("dashboardDatasets.colRows")}
             </TableHead>
-            <TableHead className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground h-9 text-right">
+            <TableHead className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground h-9 text-right whitespace-nowrap">
               {t("dashboardDatasets.colCols")}
             </TableHead>
-            <TableHead className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground h-9 text-right">
+            <TableHead className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground h-9 text-right whitespace-nowrap">
               {t("dashboardDatasets.colSize")}
             </TableHead>
             <TableHead className="h-9 text-right" />
@@ -446,7 +446,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
                           size="icon"
                           disabled={renaming || !editingName.trim()}
                           onClick={() => handleSaveRename(ds.id)}
-                          className="h-7 w-7 rounded-sm bg-primary text-primary-foreground hover:bg-primary/90 shrink-0"
+                          className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm bg-primary text-primary-foreground hover:bg-primary/90 shrink-0"
                         >
                           {renaming ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
                         </Button>
@@ -456,7 +456,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
                           size="icon"
                           disabled={renaming}
                           onClick={() => setEditingDatasetId(null)}
-                          className="h-7 w-7 rounded-sm text-muted-foreground hover:text-foreground shrink-0"
+                          className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-foreground shrink-0"
                         >
                           <X className="w-3 h-3" />
                         </Button>
@@ -494,7 +494,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
                             setEditingDatasetId(ds.id);
                             setEditingName(ds.name);
                           }}
-                          className="h-6 w-6 rounded-sm text-muted-foreground opacity-60 group-hover:opacity-100 hover:text-foreground hover:bg-muted shrink-0"
+                          className="h-8 w-8 sm:h-6 sm:w-6 rounded-sm text-muted-foreground opacity-60 group-hover:opacity-100 hover:text-foreground hover:bg-muted shrink-0"
                           title={t("dashboardDatasets.renameTooltip")}
                         >
                           <Pencil className="w-3 h-3" />
@@ -551,7 +551,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
                             variant="ghost"
                             size="icon"
                             onClick={() => handleOpenPreview(ds)}
-                            className="h-7 w-7 rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted"
+                            className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted"
                             title={t("dashboardDatasets.viewTooltip")}
                           >
                             <Eye className="w-3.5 h-3.5" />
@@ -586,7 +586,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
                             size="icon"
                             disabled={copyingId === ds.id}
                             onClick={() => handleCopyDataset(ds)}
-                            className="h-7 w-7 rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted"
+                            className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted"
                             title={t("dashboardDatasets.copyTooltip")}
                           >
                             {copyingId === ds.id ? (
@@ -602,7 +602,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
                                 variant="ghost"
                                 size="icon"
                                 disabled={exportingId === ds.id}
-                                className="h-7 w-7 rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted"
+                                className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted"
                                 title={t("dashboardDatasets.exportTooltip")}
                               >
                                 {exportingId === ds.id ? (
@@ -632,7 +632,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
                             variant="ghost"
                             size="icon"
                             onClick={() => handleOpenShare(ds)}
-                            className="h-7 w-7 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10"
+                            className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10"
                             title={t("dashboardDatasets.shareTooltip")}
                           >
                             <Share2 className="w-3.5 h-3.5" />
@@ -642,7 +642,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
                             variant="ghost"
                             size="icon"
                             onClick={() => setDeleteTarget(ds)}
-                            className="h-7 w-7 rounded-sm text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                            className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                             title={t("dashboardDatasets.deleteTooltip")}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -663,7 +663,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
   return (
     <>
       <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-        <DialogContent className="sm:max-w-4xl max-h-[85vh] overflow-y-auto bg-card border-border rounded-sm shadow-none">
+        <DialogContent className="sm:max-w-4xl min-w-0 max-h-[85vh] overflow-y-auto overflow-x-hidden bg-card border-border rounded-sm shadow-none">
           <DialogHeader className="border-b border-border pb-3">
             <DialogTitle className="font-serif text-lg font-bold text-foreground flex items-center gap-2">
               <Database className="w-4 h-4 text-primary" />
@@ -955,7 +955,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
                         size="icon"
                         disabled={revokingShareId === sh.id}
                         onClick={() => handleRevokeShare(sh.id)}
-                        className="h-6 w-6 text-muted-foreground hover:text-destructive"
+                        className="h-8 w-8 sm:h-6 sm:w-6 text-muted-foreground hover:text-destructive"
                         title={t("dashboardDatasets.revokeShareTooltip")}
                       >
                         <X className="w-3.5 h-3.5" />

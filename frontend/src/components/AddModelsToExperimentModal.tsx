@@ -4,7 +4,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
-import { fetchModels, discoverLocalModels, addExperimentModels } from "@/services/api";
+import {
+  fetchConnectionProfiles,
+  discoverLocalModels,
+  discoverRemoteModels,
+  addExperimentModels,
+} from "@/services/api";
 import type { ExperimentDetail, ModelCatalogItem } from "@/types";
 
 interface AddModelsToExperimentModalProps {
@@ -14,6 +19,16 @@ interface AddModelsToExperimentModalProps {
   existingModelIds: string[];
   onClose: () => void;
   onAdded: (updated: ExperimentDetail) => void;
+}
+
+function normalizeModelId(id: string): string {
+  return (id || "").trim().toLowerCase();
+}
+
+function bareModelId(id: string): string {
+  const norm = normalizeModelId(id);
+  const slashIdx = norm.indexOf("/");
+  return slashIdx >= 0 ? norm.slice(slashIdx + 1) : norm;
 }
 
 export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProps> = ({
@@ -37,35 +52,89 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
     setSearch("");
     setError(null);
     setLoading(true);
-    Promise.allSettled([fetchModels(), discoverLocalModels()])
-      .then(([catRes, localRes]) => {
+
+    (async () => {
+      try {
         const merged = new Map<string, ModelCatalogItem>();
-        if (localRes.status === "fulfilled" && localRes.value?.models) {
-          for (const item of localRes.value.models) {
-            merged.set(item.id, item);
-          }
-        }
-        if (catRes.status === "fulfilled" && catRes.value) {
-          for (const item of catRes.value) {
+        const addItems = (items?: ModelCatalogItem[]) => {
+          if (!items) return;
+          for (const item of items) {
             if (!merged.has(item.id)) {
               merged.set(item.id, item);
             }
           }
+        };
+
+        const profiles = await fetchConnectionProfiles().catch(() => []);
+        const ollamaProfiles = profiles.filter((p) => p.provider?.toLowerCase() === "ollama");
+        const cloudProfiles = profiles.filter((p) =>
+          ["openai", "gemini", "anthropic", "groq"].includes((p.provider || "").toLowerCase())
+        );
+
+        const discoveryTasks: Promise<unknown>[] = [];
+
+        if (ollamaProfiles.length > 0) {
+          for (const p of ollamaProfiles) {
+            discoveryTasks.push(
+              discoverLocalModels(p.ollama_url || undefined, p.id)
+                .then((res) => {
+                  if (res?.is_online) addItems(res.models);
+                })
+                .catch(() => {})
+            );
+          }
+        } else {
+          discoveryTasks.push(
+            discoverLocalModels()
+              .then((res) => {
+                if (res?.is_online) addItems(res.models);
+              })
+              .catch(() => {})
+          );
         }
+
+        for (const p of cloudProfiles) {
+          discoveryTasks.push(
+            discoverRemoteModels(p.provider.toLowerCase(), "", p.id)
+              .then((res) => {
+                if (res?.is_valid) addItems(res.models);
+              })
+              .catch(() => {})
+          );
+        }
+
+        await Promise.allSettled(discoveryTasks);
         setModels(Array.from(merged.values()));
-        if (catRes.status === "rejected" && localRes.status === "rejected") {
-          setError("No se pudo cargar el catálogo de modelos");
-        }
-      })
-      .finally(() => setLoading(false));
+      } catch {
+        setError("No se pudo cargar el catálogo de modelos configurados");
+      } finally {
+        setLoading(false);
+      }
+    })();
   }, [isOpen]);
 
-  const existingSet = useMemo(() => new Set(existingModelIds), [existingModelIds]);
+  const { existingExact, existingBare } = useMemo(() => {
+    const exact = new Set<string>();
+    const bare = new Set<string>();
+    for (const id of existingModelIds) {
+      const norm = normalizeModelId(id);
+      if (!norm) continue;
+      exact.add(norm);
+      bare.add(bareModelId(norm));
+    }
+    return { existingExact: exact, existingBare: bare };
+  }, [existingModelIds]);
+
+  const isAlreadyExecuted = (id: string) => {
+    const norm = normalizeModelId(id);
+    if (existingExact.has(norm)) return true;
+    return existingBare.has(bareModelId(norm));
+  };
 
   const availableModels = useMemo(() => {
     const q = search.trim().toLowerCase();
     return models.filter((m) => {
-      if (existingSet.has(m.id)) return false;
+      if (isAlreadyExecuted(m.id)) return false;
       if (!q) return true;
       return (
         m.name.toLowerCase().includes(q) ||
@@ -73,7 +142,7 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
         m.provider.toLowerCase().includes(q)
       );
     });
-  }, [models, existingSet, search]);
+  }, [models, existingExact, existingBare, search]);
 
   if (!isOpen || !experimentId) return null;
 
@@ -116,7 +185,7 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
               {experimentName} · Se ejecutarán solo los modelos nuevos con el mismo dataset y prompt.
             </p>
           </div>
-          <Button variant="ghost" size="icon" onClick={onClose} className="h-7 w-7 cursor-pointer">
+          <Button variant="ghost" size="icon" onClick={onClose} className="h-9 w-9 sm:h-7 sm:w-7 cursor-pointer">
             <X className="w-4 h-4" />
           </Button>
         </div>

@@ -1141,7 +1141,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 
                 {contextCalc ? (
                   <>
-                    <div className="grid grid-cols-3 gap-2 text-[10px] font-mono pt-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[10px] font-mono pt-1">
                       <div className="p-2 rounded-lg bg-muted/40 border border-border/40">
                         <div className="text-muted-foreground">{t("models.fixedPromptLabel")}</div>
                         <div className="font-bold text-foreground text-xs mt-0.5">

@@ -95,7 +95,7 @@ export const AddGroundTruthsModal: React.FC<AddGroundTruthsModalProps> = ({
             variant="ghost"
             size="icon"
             onClick={onClose}
-            className="h-7 w-7 cursor-pointer"
+            className="h-9 w-9 sm:h-7 sm:w-7 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </Button>

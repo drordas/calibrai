@@ -1075,7 +1075,7 @@ export function App() {
           </button>
 
           {/* Center Monograph Section Navigation (Responsive on both mobile and desktop) */}
-          <nav aria-label="Secciones principales" className="order-3 lg:order-2 w-full lg:w-auto flex flex-wrap sm:flex-nowrap items-center justify-between lg:justify-start gap-1 border border-border bg-card/80 p-1 rounded-sm shrink-0 overflow-x-auto no-scrollbar">
+          <nav aria-label="Secciones principales" className="order-3 lg:order-2 w-full lg:w-auto flex flex-nowrap items-center justify-start gap-1 border border-border bg-card/80 p-1 rounded-sm shrink-0 overflow-x-auto no-scrollbar">
             <button
               type="button"
               onClick={() => setCurrentMode("dashboard")}
@@ -1459,10 +1459,10 @@ export function App() {
                 </Button>
               </div>
 
-              <div className="h-4 w-px bg-border mx-1 shrink-0" />
+              <div className="hidden sm:block h-4 w-px bg-border mx-1 shrink-0" />
 
               {/* Minimal Architectural Stepper */}
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar w-full sm:w-auto pb-1 sm:pb-0">
                 {/* Step 1: Dataset & Columnas */}
                 <button
                   type="button"
@@ -2194,7 +2194,12 @@ export function App() {
         isOpen={showAddModelsModal}
         experimentId={currentExperimentId}
         experimentName={currentExperimentDetail?.name || ""}
-        existingModelIds={currentExperimentDetail?.model_ids || selectedModelIds}
+        existingModelIds={Array.from(
+          new Set([
+            ...(currentExperimentDetail?.model_ids || selectedModelIds),
+            ...Object.keys(currentExperimentDetail?.summaries || {}),
+          ])
+        )}
         onClose={() => setShowAddModelsModal(false)}
         onAdded={(updated) => {
           setCurrentExperimentDetail(updated);

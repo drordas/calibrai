@@ -1837,7 +1837,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                         size="icon"
                         disabled={revokingShareId === sh.id}
                         onClick={() => handleRevokeExpShare(sh.id)}
-                        className="h-6 w-6 text-muted-foreground hover:text-destructive"
+                        className="h-8 w-8 sm:h-6 sm:w-6 text-muted-foreground hover:text-destructive"
                         title={t("dashboardDatasets.revokeShareTooltip")}
                       >
                         <X className="w-3.5 h-3.5" />
@@ -1889,7 +1889,12 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
         isOpen={Boolean(addModelExp)}
         experimentId={addModelExp?.id || null}
         experimentName={addModelExp?.name || ""}
-        existingModelIds={addModelExp?.model_ids || []}
+        existingModelIds={Array.from(
+          new Set([
+            ...(addModelExp?.model_ids || []),
+            ...Object.keys(addModelExp?.summaries || {}),
+          ])
+        )}
         onClose={() => setAddModelExp(null)}
         onAdded={() => {
           loadExperimentsList();

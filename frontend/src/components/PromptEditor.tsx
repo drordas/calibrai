@@ -5947,9 +5947,9 @@ const calibraiJsonEditorTheme = EditorView.theme({
                 </div>
 
                 {specColumns.length === 0 ? (
-                  <Alert className="py-2 text-xs bg-muted/40 border-border/50 text-muted-foreground">
-                    <Info className="w-4 h-4 text-muted-foreground" />
-                    <AlertTitle className="text-xs font-medium ml-2">
+                  <Alert className="flex items-center gap-2.5 py-2.5 px-3 text-xs bg-muted/40 border-border/50 text-muted-foreground [&>svg]:static [&>svg]:translate-y-0 [&>svg~*]:pl-0">
+                    <Info className="w-4 h-4 text-muted-foreground shrink-0" />
+                    <AlertTitle className="text-xs font-medium mb-0 leading-snug">
                       {t("linterExtra.noSpecsDeclared")}
                     </AlertTitle>
                   </Alert>
@@ -6413,7 +6413,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                           variant="ghost"
                           size="icon"
                           onClick={() => setPreviewSavedPrompt(item)}
-                          className="h-7 w-7 rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted"
+                          className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted"
                           title="Ver prompt"
                         >
                           <Eye className="w-3.5 h-3.5" />
@@ -6423,7 +6423,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                           variant="ghost"
                           size="icon"
                           onClick={() => handleApplySavedPrompt(item)}
-                          className="h-7 w-7 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10"
+                          className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10"
                           title={t("prompt.loadPromptApply")}
                         >
                           <Upload className="w-3.5 h-3.5" />
@@ -6433,7 +6433,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                           variant="ghost"
                           size="icon"
                           onClick={() => handleDeleteSavedPrompt(item.id)}
-                          className="h-7 w-7 rounded-sm text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                          className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                           title={t("common.delete")}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -7522,7 +7522,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                               <button
                                 type="button"
                                 className={`inline-flex items-center justify-center rounded-sm border border-primary/40 bg-primary/10 hover:bg-primary/20 text-primary transition-colors ${
-                                  tree.kind === "call" ? "h-8 w-8" : "h-7 w-7"
+                                  tree.kind === "call" ? "h-9 w-9 sm:h-8 sm:w-8" : "h-9 w-9 sm:h-7 sm:w-7"
                                 }`}
                                 title="Añadir función u operador booleano compatible"
                               >
@@ -7750,7 +7750,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                             variant="ghost"
                             size="icon"
                             onClick={() => setIsSavingFormulaTemplate((prev) => !prev)}
-                            className="h-6 w-6 text-muted-foreground hover:text-primary hover:bg-primary/10"
+                            className="h-8 w-8 sm:h-6 sm:w-6 text-muted-foreground hover:text-primary hover:bg-primary/10"
                             title="Guardar función personalizada para reutilizarla"
                           >
                             <Save className="w-3.5 h-3.5" />
@@ -7760,7 +7760,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                             variant="ghost"
                             size="icon"
                             onClick={() => handleFunctionChange("")}
-                            className="h-6 w-6 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                            className="h-8 w-8 sm:h-6 sm:w-6 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                             title="Quitar función y volver a editar la definición de la SPEC"
                           >
                             <X className="w-3.5 h-3.5" />
@@ -7881,7 +7881,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                           variant="ghost"
                           size="icon"
                           onClick={() => setIsSavingFormulaTemplate((prev) => !prev)}
-                          className="h-6 w-6 text-muted-foreground hover:text-primary hover:bg-primary/10"
+                          className="h-8 w-8 sm:h-6 sm:w-6 text-muted-foreground hover:text-primary hover:bg-primary/10"
                           title="Guardar función personalizada para reutilizarla"
                         >
                           <Save className="w-3.5 h-3.5" />
@@ -7891,7 +7891,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                           variant="ghost"
                           size="icon"
                           onClick={() => handleFunctionChange("")}
-                          className="h-6 w-6 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                          className="h-8 w-8 sm:h-6 sm:w-6 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                           title="Quitar función y volver a editar la definición de la SPEC"
                         >
                           <X className="w-3.5 h-3.5" />
@@ -7915,7 +7915,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                                 onClick={() =>
                                   setVisualSpecRules((prev) => prev.filter((rb) => rb.id !== rule.id))
                                 }
-                                className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                                className="h-9 w-9 sm:h-7 sm:w-7 text-muted-foreground hover:text-destructive"
                                 title="Eliminar regla"
                               >
                                 <X className="w-3.5 h-3.5" />
@@ -8592,7 +8592,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                               variant="ghost"
                               size="icon"
                               onClick={() => setIsSavingFormulaTemplate((prev) => !prev)}
-                              className="h-6 w-6 text-muted-foreground hover:text-primary hover:bg-primary/10"
+                              className="h-8 w-8 sm:h-6 sm:w-6 text-muted-foreground hover:text-primary hover:bg-primary/10"
                               title="Guardar fórmula (con huecos libres) para reutilizarla"
                             >
                               <Save className="w-3.5 h-3.5" />
@@ -8602,7 +8602,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                               variant="ghost"
                               size="icon"
                               onClick={() => handleFunctionChange("")}
-                              className="h-6 w-6 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                              className="h-8 w-8 sm:h-6 sm:w-6 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                               title="Quitar función y volver a editar la definición de la SPEC"
                             >
                               <X className="w-3.5 h-3.5" />
@@ -8686,7 +8686,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                             variant="ghost"
                             size="icon"
                             onClick={() => handleFunctionChange("")}
-                            className="h-6 w-6 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                            className="h-8 w-8 sm:h-6 sm:w-6 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                             title="Quitar función y volver a editar la definición de la SPEC"
                           >
                             <X className="w-3.5 h-3.5" />

@@ -413,10 +413,10 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
           data-tour="tour-ds-corpus"
           className={`${selectedDataset ? "md:col-span-2" : "md:col-span-3"} neo-panel border-border shadow-spatial`}
         >
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
-            <div>
-              <CardTitle className="text-sm font-semibold flex items-center gap-2 text-foreground">
-                <Database className="w-4 h-4 text-muted-foreground" />
+          <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3">
+            <div className="min-w-0">
+              <CardTitle className="text-sm font-semibold flex flex-wrap items-center gap-2 text-foreground">
+                <Database className="w-4 h-4 text-muted-foreground shrink-0" />
                 <span>{t("dataset.corpusAvailableTitle")}</span>
               </CardTitle>
               <CardDescription className="text-xs text-muted-foreground mt-0.5">
@@ -424,7 +424,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
               </CardDescription>
             </div>
 
-            <div>
+            <div className="w-full sm:w-auto shrink-0">
               <input
                 id="dataset-upload-input"
                 type="file"
@@ -439,7 +439,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
                 data-tour="tour-ds-upload"
                 asChild
                 disabled={uploading}
-                className="bg-primary/10 hover:bg-primary/20 text-primary border-primary/30 text-xs font-semibold shadow-sm cursor-pointer"
+                className="w-full sm:w-auto bg-primary/10 hover:bg-primary/20 text-primary border-primary/30 text-xs font-semibold shadow-sm cursor-pointer"
               >
                 <label htmlFor="dataset-upload-input" className="flex items-center gap-2 cursor-pointer">
                   {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
@@ -523,7 +523,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
                           setConfirmDeleteId(ds.id);
                           setDeleteError(null);
                         }}
-                        className={`h-7 w-7 mr-1 rounded-lg ${
+                        className={`h-9 w-9 sm:h-7 sm:w-7 mr-1 rounded-lg ${
                           isSelected
                             ? "text-primary-foreground/70 hover:text-white hover:bg-white/20"
                             : "text-muted-foreground hover:text-destructive hover:bg-destructive/10"
@@ -542,8 +542,8 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
         {/* Selected Dataset Summary Card */}
         {selectedDataset && (
           <Card className="neo-panel border-border shadow-spatial">
-            <CardHeader className="flex flex-row items-center justify-between pb-3">
-              <CardTitle className="text-xs uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1.5">
+            <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3">
+              <CardTitle className="text-xs uppercase tracking-wider text-muted-foreground font-semibold flex flex-wrap items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-amber-500" />
                 <span>{t("dataset.metadataCorpusTitle")}</span>
               </CardTitle>
@@ -601,12 +601,12 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
 
       {/* Ground Truth Datasets Section (Always in 2nd position directly below Corpus) */}
       <Card data-tour="tour-ds-gt" className="neo-panel border-border shadow-spatial">
-        <CardHeader className="flex flex-row items-center justify-between pb-3">
-          <div>
-            <CardTitle className="text-sm font-semibold flex items-center gap-2 text-foreground">
-              <ShieldCheck className="w-4 h-4 text-emerald-500" />
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3">
+          <div className="min-w-0">
+            <CardTitle className="text-sm font-semibold flex flex-wrap items-center gap-2 text-foreground">
+              <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
               <span>{t("dataset.gtTitle")}</span>
-              <Badge variant="outline" className="text-[10px] text-emerald-500 border-emerald-500/30 bg-emerald-500/10 font-normal">
+              <Badge variant="outline" className="text-[10px] text-emerald-500 border-emerald-500/30 bg-emerald-500/10 font-normal whitespace-nowrap">
                 {t("dataset.gtMultiOptional")}
               </Badge>
             </CardTitle>
@@ -615,7 +615,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
             </CardDescription>
           </div>
 
-          <div>
+          <div className="w-full sm:w-auto shrink-0">
             <input
               id="gt-upload-input"
               type="file"
@@ -629,7 +629,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
               size="sm"
               asChild={Boolean(selectedDataset)}
               disabled={gtUploading || !selectedDataset}
-              className={`text-xs font-semibold shadow-sm ${
+              className={`w-full sm:w-auto text-xs font-semibold shadow-sm whitespace-normal sm:whitespace-nowrap h-auto min-h-9 py-2 sm:py-1.5 ${
                 selectedDataset
                   ? "bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 cursor-pointer"
                   : "opacity-50 cursor-not-allowed text-muted-foreground border-border"
@@ -804,7 +804,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
                           setConfirmDeleteId(gt.id);
                           setDeleteError(null);
                         }}
-                        className={`h-7 w-7 mr-1 rounded-lg ${
+                        className={`h-9 w-9 sm:h-7 sm:w-7 mr-1 rounded-lg ${
                           isSelected
                             ? "text-white/70 hover:text-white hover:bg-white/20"
                             : "text-muted-foreground hover:text-destructive hover:bg-destructive/10"
@@ -1006,7 +1006,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
                 return (
                   <div
                     key={col.name}
-                    className={`group relative flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium border transition-all duration-300 ease-out ${
+                    className={`group relative flex flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-2 sm:py-1.5 rounded-xl max-w-full min-w-0 text-xs font-medium border transition-all duration-300 ease-out ${
                       isMuestra
                         ? "bg-cyan-600/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/30 ring-1 ring-cyan-500/30"
                         : isId
@@ -1018,13 +1018,13 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
                         : "bg-secondary/70 text-secondary-foreground border-border/60 hover:bg-secondary"
                     }`}
                   >
-                    <span className="font-mono text-xs font-medium">{col.name}</span>
+                    <span className="font-mono text-xs font-medium break-all sm:break-normal min-w-0">{col.name}</span>
 
                     {/* Autodetected Unique / ID indicator */}
                     {(isIdCandidate || isUnique) && (
                       <Badge
                         variant="outline"
-                        className="text-[9px] font-mono px-1 py-0 border-amber-500/40 text-amber-500 bg-amber-500/10 flex items-center gap-0.5"
+                        className="text-[9px] font-mono px-1 py-0 border-amber-500/40 text-amber-500 bg-amber-500/10 flex items-center gap-0.5 whitespace-nowrap shrink-0"
                         title={t("dataset.uniqueColTooltip", { count: col.unique_count ?? selectedDataset.total_rows })}
                       >
                         <Key className="w-2.5 h-2.5" />
@@ -1032,7 +1032,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
                       </Badge>
                     )}
 
-                    <div className="flex items-center gap-1 border-l pl-1.5 ml-1 border-current/20">
+                    <div className="flex flex-wrap items-center gap-1 sm:border-l sm:pl-1.5 sm:ml-1 border-current/20">
                       <Button
                         type="button"
                         variant="ghost"
