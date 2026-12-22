@@ -1021,7 +1021,23 @@ class LLMManager:
 
         # 2. Real OpenAI invocation
         openai_key = keys.get("openai") or os.getenv("OPENAI_API_KEY")
-        if provider == "openai" and openai_key:
+        if provider == "openai":
+            if not openai_key:
+                return LLMResponse(
+                    model_id=model_id,
+                    provider="openai",
+                    raw_response="",
+                    parsed_json=None,
+                    is_valid_json=False,
+                    latency_ms=(time.perf_counter() - t0) * 1000,
+                    prompt_tokens=0,
+                    completion_tokens=0,
+                    estimated_cost_usd=0.0,
+                    success=False,
+                    error_message="API key de openai no configurada. Añade una clave válida en tus perfiles de conexión.",
+                    http_status=401,
+                    is_permanent_error=True,
+                )
             try:
                 async with httpx.AsyncClient(timeout=45.0) as client:
                     messages = []
@@ -1071,7 +1087,23 @@ class LLMManager:
 
         # 3. Real Google Gemini invocation
         gemini_key = keys.get("gemini") or os.getenv("GEMINI_API_KEY")
-        if provider == "gemini" and gemini_key:
+        if provider == "gemini":
+            if not gemini_key:
+                return LLMResponse(
+                    model_id=model_id,
+                    provider="gemini",
+                    raw_response="",
+                    parsed_json=None,
+                    is_valid_json=False,
+                    latency_ms=(time.perf_counter() - t0) * 1000,
+                    prompt_tokens=0,
+                    completion_tokens=0,
+                    estimated_cost_usd=0.0,
+                    success=False,
+                    error_message="API key de gemini no configurada. Añade una clave válida en tus perfiles de conexión.",
+                    http_status=401,
+                    is_permanent_error=True,
+                )
             try:
                 async with httpx.AsyncClient(timeout=90.0) as client:
                     req_body: Dict[str, Any] = {
@@ -1132,7 +1164,23 @@ class LLMManager:
 
         # 4. Real Anthropic Claude invocation
         anthropic_key = keys.get("anthropic") or os.getenv("ANTHROPIC_API_KEY")
-        if provider == "anthropic" and anthropic_key:
+        if provider == "anthropic":
+            if not anthropic_key:
+                return LLMResponse(
+                    model_id=model_id,
+                    provider="anthropic",
+                    raw_response="",
+                    parsed_json=None,
+                    is_valid_json=False,
+                    latency_ms=(time.perf_counter() - t0) * 1000,
+                    prompt_tokens=0,
+                    completion_tokens=0,
+                    estimated_cost_usd=0.0,
+                    success=False,
+                    error_message="API key de anthropic no configurada. Añade una clave válida en tus perfiles de conexión.",
+                    http_status=401,
+                    is_permanent_error=True,
+                )
             try:
                 async with httpx.AsyncClient(timeout=45.0) as client:
                     req_body = {
@@ -1183,7 +1231,23 @@ class LLMManager:
 
         # 5. Real Groq invocation
         groq_key = keys.get("groq") or os.getenv("GROQ_API_KEY")
-        if provider == "groq" and groq_key:
+        if provider == "groq":
+            if not groq_key:
+                return LLMResponse(
+                    model_id=model_id,
+                    provider="groq",
+                    raw_response="",
+                    parsed_json=None,
+                    is_valid_json=False,
+                    latency_ms=(time.perf_counter() - t0) * 1000,
+                    prompt_tokens=0,
+                    completion_tokens=0,
+                    estimated_cost_usd=0.0,
+                    success=False,
+                    error_message="API key de groq no configurada. Añade una clave válida en tus perfiles de conexión.",
+                    http_status=401,
+                    is_permanent_error=True,
+                )
             try:
                 async with httpx.AsyncClient(timeout=30.0) as client:
                     messages = []

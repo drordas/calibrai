@@ -748,13 +748,23 @@ async def add_experiment_models(
         raise HTTPException(status_code=400, detail="Espera o pausa el experimento antes de añadir nuevos modelos.")
 
     existing_models = list(exp.model_ids or [])
+    executed_keys = list((exp.summaries or {}).keys()) + list((exp.raw_results or {}).keys())
+    existing_lower = {str(m).strip().lower() for m in (existing_models + executed_keys) if m}
+    existing_bare = {m.split("/", 1)[-1] for m in existing_lower}
+
     new_models: List[str] = []
-    seen = set(existing_models)
+    seen_lower = set(existing_lower)
     for raw_m in req_body.model_ids or []:
         clean_m = (raw_m or "").strip()
-        if clean_m and clean_m not in seen:
-            seen.add(clean_m)
-            new_models.append(clean_m)
+        if not clean_m:
+            continue
+        low_m = clean_m.lower()
+        bare_m = low_m.split("/", 1)[-1]
+        if low_m in seen_lower or bare_m in existing_bare:
+            continue
+        seen_lower.add(low_m)
+        existing_bare.add(bare_m)
+        new_models.append(clean_m)
 
     if not new_models:
         raise HTTPException(status_code=400, detail="Los modelos seleccionados ya forman parte del experimento.")

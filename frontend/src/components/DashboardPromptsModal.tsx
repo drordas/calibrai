@@ -937,13 +937,13 @@ export const DashboardPromptsModal: React.FC<DashboardPromptsModalProps> = ({
                               </Badge>
                             </TableCell>
                             <TableCell className="py-2.5 text-right">
-                              <div className="inline-flex items-center justify-end gap-1">
+                              <div className="inline-flex items-center justify-end gap-1.5 sm:gap-1">
                                 <Button
                                   type="button"
                                   variant="ghost"
                                   size="icon"
                                   onClick={() => setPreviewTarget(item)}
-                                  className="h-7 w-7 rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted"
+                                  className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted"
                                   title="Ver prompt"
                                 >
                                   <Eye className="w-3.5 h-3.5" />
@@ -954,7 +954,7 @@ export const DashboardPromptsModal: React.FC<DashboardPromptsModalProps> = ({
                                     variant="ghost"
                                     size="icon"
                                     onClick={() => handleOpenEdit(item)}
-                                    className="h-7 w-7 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10"
+                                    className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10"
                                     title="Editar prompt"
                                   >
                                     <Pencil className="w-3.5 h-3.5" />
@@ -965,7 +965,7 @@ export const DashboardPromptsModal: React.FC<DashboardPromptsModalProps> = ({
                                   variant="ghost"
                                   size="icon"
                                   onClick={() => handleOpenDownload(item)}
-                                  className="h-7 w-7 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10"
+                                  className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10"
                                   title="Descargar prompt"
                                 >
                                   <Download className="w-3.5 h-3.5" />
@@ -976,7 +976,7 @@ export const DashboardPromptsModal: React.FC<DashboardPromptsModalProps> = ({
                                     variant="ghost"
                                     size="icon"
                                     onClick={() => handleOpenSharePrompt(item)}
-                                    className="h-7 w-7 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10"
+                                    className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10"
                                     title="Compartir prompt"
                                   >
                                     <Share2 className="w-3.5 h-3.5" />
@@ -988,7 +988,7 @@ export const DashboardPromptsModal: React.FC<DashboardPromptsModalProps> = ({
                                     variant="ghost"
                                     size="icon"
                                     onClick={() => setDeleteTarget(item)}
-                                    className="h-7 w-7 rounded-sm text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                                    className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                                     title="Eliminar prompt"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />

@@ -804,7 +804,7 @@ export const AppTutorial: React.FC<AppTutorialProps> = ({
               size="icon"
               onClick={() => onCloseTour(activeTour.id, "dismissed")}
               aria-label="Cerrar tutorial"
-              className="h-6 w-6 rounded-sm text-muted-foreground hover:text-foreground"
+              className="h-8 w-8 sm:h-6 sm:w-6 rounded-sm text-muted-foreground hover:text-foreground"
             >
               <X className="w-3.5 h-3.5" />
             </Button>

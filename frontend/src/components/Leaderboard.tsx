@@ -886,7 +886,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                                 }}
                                 title="Ver histograma comparativo en espejo"
                                 aria-label={`Ver histograma comparativo de ${sKey}`}
-                                className="inline-flex items-center justify-center h-7 w-7 rounded-sm border border-border bg-background hover:bg-primary/10 hover:border-primary/40 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+                                className="inline-flex items-center justify-center h-9 w-9 sm:h-7 sm:w-7 rounded-sm border border-border bg-background hover:bg-primary/10 hover:border-primary/40 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
                               >
                                 <ChartBarIncreasing className="w-4 h-4" />
                               </button>

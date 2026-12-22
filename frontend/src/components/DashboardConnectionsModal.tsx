@@ -248,7 +248,7 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
   return (
     <>
       <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-        <DialogContent className="sm:max-w-4xl max-h-[85vh] overflow-y-auto bg-card border-border">
+        <DialogContent className="sm:max-w-4xl min-w-0 max-h-[85vh] overflow-y-auto overflow-x-hidden bg-card border-border">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-serif font-bold">
               <Plug className="w-4 h-4 text-primary" />
@@ -272,31 +272,31 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
               <span>Cargando perfiles de conexión...</span>
             </div>
           ) : (
-            <Tabs defaultValue="owned" className="w-full">
-              <TabsList className="grid w-full grid-cols-2 h-9">
-                <TabsTrigger value="owned" className="text-xs">
+            <Tabs defaultValue="owned" className="w-full min-w-0">
+              <TabsList className="grid w-full grid-cols-2 h-auto min-h-9">
+                <TabsTrigger value="owned" className="text-xs whitespace-normal leading-tight py-1.5 px-2">
                   Mis Perfiles ({ownedProfiles.length})
                 </TabsTrigger>
-                <TabsTrigger value="shared" className="text-xs">
+                <TabsTrigger value="shared" className="text-xs whitespace-normal leading-tight py-1.5 px-2">
                   Compartidos Conmigo ({sharedWithMe.length})
                 </TabsTrigger>
               </TabsList>
 
-              <TabsContent value="owned" className="pt-3">
+              <TabsContent value="owned" className="pt-3 min-w-0">
                 {ownedProfiles.length === 0 ? (
                   <div className="py-8 text-center text-xs text-muted-foreground border border-dashed border-border rounded-sm">
                     No tienes perfiles de conexión guardados todavía. Puedes guardarlos desde el selector de modelos al crear un experimento.
                   </div>
                 ) : (
-                  <div className="border border-border rounded-sm overflow-hidden">
-                    <Table>
+                  <div className="border border-border rounded-sm overflow-x-auto">
+                    <Table className="min-w-[560px]">
                       <TableHeader className="bg-muted/30">
                         <TableRow>
-                          <TableHead className="text-xs">Nombre del Perfil</TableHead>
-                          <TableHead className="text-xs">Proveedor</TableHead>
-                          <TableHead className="text-xs">URL / API-Key</TableHead>
-                          <TableHead className="text-xs text-right">VRAM</TableHead>
-                          <TableHead className="text-xs text-right">Acciones</TableHead>
+                          <TableHead className="text-xs whitespace-nowrap">Nombre del Perfil</TableHead>
+                          <TableHead className="text-xs whitespace-nowrap">Proveedor</TableHead>
+                          <TableHead className="text-xs whitespace-nowrap">URL / API-Key</TableHead>
+                          <TableHead className="text-xs text-right whitespace-nowrap">VRAM</TableHead>
+                          <TableHead className="text-xs text-right whitespace-nowrap">Acciones</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -338,7 +338,7 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
                                   size="icon"
                                   onClick={() => handleOpenEdit(p)}
                                   title="Editar perfil"
-                                  className="h-7 w-7 rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted"
+                                  className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted"
                                 >
                                   <Pencil className="w-3.5 h-3.5" />
                                 </Button>
@@ -348,7 +348,7 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
                                   size="icon"
                                   onClick={() => handleOpenShare(p)}
                                   title="Compartir y gestionar accesos"
-                                  className="h-7 w-7 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10"
+                                  className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10"
                                 >
                                   <Share2 className="w-3.5 h-3.5" />
                                 </Button>
@@ -358,7 +358,7 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
                                   size="icon"
                                   onClick={() => setDeleteTarget(p)}
                                   title="Eliminar perfil"
-                                  className="h-7 w-7 rounded-sm text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                                  className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </Button>
@@ -372,21 +372,21 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
                 )}
               </TabsContent>
 
-              <TabsContent value="shared" className="pt-3">
+              <TabsContent value="shared" className="pt-3 min-w-0">
                 {sharedWithMe.length === 0 ? (
                   <div className="py-8 text-center text-xs text-muted-foreground border border-dashed border-border rounded-sm">
                     Ningún usuario ha compartido perfiles de conexión contigo todavía.
                   </div>
                 ) : (
-                  <div className="border border-border rounded-sm overflow-hidden">
-                    <Table>
+                  <div className="border border-border rounded-sm overflow-x-auto">
+                    <Table className="min-w-[540px]">
                       <TableHeader className="bg-muted/30">
                         <TableRow>
-                          <TableHead className="text-xs">Nombre del Perfil</TableHead>
-                          <TableHead className="text-xs">Proveedor</TableHead>
-                          <TableHead className="text-xs">Propietario</TableHead>
-                          <TableHead className="text-xs">Credenciales</TableHead>
-                          <TableHead className="text-xs text-right">VRAM Máx.</TableHead>
+                          <TableHead className="text-xs whitespace-nowrap">Nombre del Perfil</TableHead>
+                          <TableHead className="text-xs whitespace-nowrap">Proveedor</TableHead>
+                          <TableHead className="text-xs whitespace-nowrap">Propietario</TableHead>
+                          <TableHead className="text-xs whitespace-nowrap">Credenciales</TableHead>
+                          <TableHead className="text-xs text-right whitespace-nowrap">VRAM Máx.</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>

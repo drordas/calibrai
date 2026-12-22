@@ -200,7 +200,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   onClick={() => setShowPassword(!showPassword)}
                   aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
                   title={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
-                  className="absolute right-0.5 top-1/2 -translate-y-1/2 h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-transparent"
+                  className="absolute right-0.5 top-1/2 -translate-y-1/2 h-9 w-9 sm:h-7 sm:w-7 text-muted-foreground hover:text-foreground hover:bg-transparent"
                 >
                   {showPassword ? <EyeOff className="w-3.5 h-3.5" aria-hidden="true" /> : <Eye className="w-3.5 h-3.5" aria-hidden="true" />}
                 </Button>
