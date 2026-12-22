@@ -875,6 +875,10 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
             const isActionLoading = actionLoadingId === exp.id;
             const { totalRows, completedModelsCount, overallProgressPct } = computeExperimentProgress(exp);
             const allModelsDone = exp.model_ids.length > 0 && completedModelsCount >= exp.model_ids.length;
+            const effectiveStatus =
+              (isPaused || exp.status === "failed" || isQueued) && allModelsDone
+                ? "completed"
+                : exp.status;
 
             return (
               <div
@@ -905,7 +909,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                       <h3 className="font-serif font-bold text-base text-foreground group-hover:text-primary transition-colors">
                         {exp.name}
                       </h3>
-                      {renderStatusBadge(exp.status, overallProgressPct)}
+                      {renderStatusBadge(effectiveStatus, overallProgressPct)}
                       <Badge variant="outline" className="text-[10px] font-mono border-border bg-muted/30 text-muted-foreground flex items-center gap-1 rounded-sm">
                         {exp.execution_mode === "parallel" ? (
                           <>
@@ -1066,7 +1070,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                               </Badge>
                             );
                           })}
-                          {exp.status === "completed" && !(exp.is_shared && exp.share_mode === "view") && (
+                          {effectiveStatus !== "running" && effectiveStatus !== "queued" && effectiveStatus !== "draft" && !(exp.is_shared && exp.share_mode === "view") && (
                             <button
                               type="button"
                               onClick={(e) => {

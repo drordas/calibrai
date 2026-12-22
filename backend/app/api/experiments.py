@@ -66,6 +66,11 @@ def list_experiments(
     if status:
         own_query = own_query.filter(Experiment.status == status)
     own_exps = own_query.order_by(Experiment.created_at.desc()).all()
+    from sqlalchemy.orm.attributes import flag_modified
+    for _e in own_exps:
+        if _e.status in ("paused", "failed", "queued") and _finalize_if_all_models_complete(_e):
+            flag_modified(_e, "eval_spec")
+            _recompute_exp_aggregates(_e, db)
 
     incoming_shares = (
         db.query(ExperimentShare)
@@ -236,6 +241,10 @@ def get_experiment(
     db: Session = Depends(get_db)
 ):
     exp, share = _get_accessible_experiment(experiment_id, current_user, db, require_edit=False)
+    if exp.status in ("paused", "failed", "queued") and _finalize_if_all_models_complete(exp):
+        from sqlalchemy.orm.attributes import flag_modified
+        flag_modified(exp, "eval_spec")
+        _recompute_exp_aggregates(exp, db)
     resp = ExperimentResponse.model_validate(exp, from_attributes=True)
     if share:
         owner = db.query(User).filter(User.id == share.owner_user_id).first()
