@@ -130,6 +130,12 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
   const [templateDatasetShares, setTemplateDatasetShares] = useState<ShareEntry[]>([]);
   const [accessModalExp, setAccessModalExp] = useState<ExperimentSummary | null>(null);
   const [addModelExp, setAddModelExp] = useState<ExperimentSummary | null>(null);
+  const [deleteModelTarget, setDeleteModelTarget] = useState<{
+    expId: string;
+    modelId: string;
+    shortName: string;
+  } | null>(null);
+  const [deletingModel, setDeletingModel] = useState<boolean>(false);
   const [shareExpMode, setShareExpMode] = useState<"view" | "edit" | "copy">("view");
   const [selectedShareExpUser, setSelectedShareExpUser] = useState<ShareableUserItem | null>(null);
   const [activeExpShares, setActiveExpShares] = useState<ShareEntry[]>([]);
@@ -232,28 +238,30 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
     }
   };
 
-  const handleDeleteModel = async (
+  const handleDeleteModel = (
     expId: string,
     modelId: string,
     e: React.MouseEvent
   ) => {
     e.stopPropagation();
     const shortName = modelId.split("/")[1] || modelId;
-    if (
-      !window.confirm(
-        `¿Eliminar el modelo "${shortName}" de este experimento? Sus resultados en este experimento se borrarán.`
-      )
-    ) {
-      return;
-    }
+    setDeleteModelTarget({ expId, modelId, shortName });
+  };
+
+  const confirmDeleteModel = async () => {
+    if (!deleteModelTarget) return;
+    const { expId, modelId } = deleteModelTarget;
+    setDeletingModel(true);
     setActionLoadingId(expId);
     setDashboardError(null);
     try {
       await deleteExperimentModel(expId, modelId);
+      setDeleteModelTarget(null);
       await loadExperimentsList();
     } catch (err: any) {
       setDashboardError(err?.message || t("common.error"));
     } finally {
+      setDeletingModel(false);
       setActionLoadingId(null);
     }
   };
@@ -866,6 +874,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
             const isQueued = exp.status === "queued";
             const isActionLoading = actionLoadingId === exp.id;
             const { totalRows, completedModelsCount, overallProgressPct } = computeExperimentProgress(exp);
+            const allModelsDone = exp.model_ids.length > 0 && completedModelsCount >= exp.model_ids.length;
 
             return (
               <div
@@ -1198,11 +1207,15 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                       );
                     })()}
 
-                    {/* Progress Bar (Visible if running, queued or paused) */}
-                    {(isProcessing || isPaused || isQueued) && (() => {
+                    {/* Progress Bar (Visible if running, queued or paused with pending models) */}
+                    {(isProcessing || isQueued || (isPaused && !allModelsDone)) && (() => {
+                      const safeModelIdx = Math.min(
+                        Math.max(0, exp.current_model_index ?? 0),
+                        Math.max(0, (exp.model_ids?.length || 1) - 1)
+                      );
                       const currentModelName =
-                        exp.model_ids?.[exp.current_model_index ?? 0]?.split("/")[1] ||
-                        exp.model_ids?.[exp.current_model_index ?? 0] ||
+                        exp.model_ids?.[safeModelIdx]?.split("/")[1] ||
+                        exp.model_ids?.[safeModelIdx] ||
                         "Modelo";
                       const isLoadingVram =
                         isProcessing &&
@@ -1261,12 +1274,12 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                                     <span className="flex items-center gap-1.5 text-blue-700 dark:text-blue-400 font-semibold">
                                       <Loader2 className="w-3 h-3 animate-spin" />
                                       <span>
-                                        [Modelo {(exp.current_model_index ?? 0) + 1}/{exp.model_ids.length}: {currentModelName}] · Cargando modelo en VRAM...
+                                        [Modelo {safeModelIdx + 1}/{exp.model_ids.length}: {currentModelName}] · Cargando modelo en VRAM...
                                       </span>
                                     </span>
                                   ) : isProcessing ? (
                                     t("dashboard.processingModelRow", {
-                                      modelIndex: (exp.current_model_index ?? 0) + 1,
+                                      modelIndex: safeModelIdx + 1,
                                       totalModels: exp.model_ids.length,
                                       model: currentModelName,
                                       current: activeRow,
@@ -1274,7 +1287,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                                     })
                                   ) : isPaused ? (
                                     t("dashboard.pausedAtModelRow", {
-                                      modelIndex: (exp.current_model_index ?? 0) + 1,
+                                      modelIndex: safeModelIdx + 1,
                                       totalModels: exp.model_ids.length,
                                       model: currentModelName,
                                       current: exp.current_sample_index,
@@ -1357,8 +1370,8 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                       </span>
                     )}
                     <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-1.5 my-auto ml-auto lg:ml-0">
-                    {/* Dynamic Retry Mode Selector (only while running/queued/paused, left of action icons) */}
-                    {(isProcessing || isQueued || isPaused) && (!exp.is_shared || exp.share_mode === "edit") && !demoExperiments && (
+                    {/* Dynamic Retry Mode Selector (only while running/queued/paused with pending models) */}
+                    {(isProcessing || isQueued || isPaused) && !allModelsDone && (!exp.is_shared || exp.share_mode === "edit") && !demoExperiments && (
                       <div
                         className="flex items-center gap-0.5 rounded-sm border border-border bg-muted/40 p-0.5 text-[10px] font-mono mr-1.5"
                         onClick={(e) => e.stopPropagation()}
@@ -1402,8 +1415,8 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                       </Button>
                     )}
 
-                    {/* Resume Button */}
-                    {isPaused && (
+                    {/* Resume Button (only when there are still models pending) */}
+                    {isPaused && !allModelsDone && (
                       <Button
                         type="button"
                         variant="outline"
@@ -1948,6 +1961,57 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
           loadExperimentsList();
         }}
       />
+
+      {/* Confirm Delete Model Modal */}
+      <Dialog
+        open={Boolean(deleteModelTarget)}
+        onOpenChange={(open) => {
+          if (!open && !deletingModel) setDeleteModelTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md bg-card border-border rounded-sm shadow-none">
+          <DialogHeader>
+            <DialogTitle className="font-serif text-base font-bold text-foreground flex items-center gap-2">
+              <Trash2 className="w-4 h-4 text-destructive" />
+              <span>Eliminar modelo del experimento</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground leading-relaxed pt-1">
+              ¿Eliminar el modelo{" "}
+              <span className="font-mono font-semibold text-foreground">
+                {deleteModelTarget?.shortName}
+              </span>{" "}
+              de este experimento? Sus resultados en este experimento se borrarán.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={deletingModel}
+              onClick={() => setDeleteModelTarget(null)}
+              className="h-9 sm:h-8 text-xs rounded-sm border-border"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={deletingModel}
+              onClick={confirmDeleteModel}
+              className="h-9 sm:h-8 text-xs rounded-sm gap-1.5"
+            >
+              {deletingModel ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="w-3.5 h-3.5" />
+              )}
+              <span>{deletingModel ? "Eliminando..." : "Eliminar modelo"}</span>
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

@@ -548,13 +548,52 @@ async def pause_experiment(
     db.refresh(exp)
     return exp
 
+def _finalize_if_all_models_complete(exp: Experiment) -> bool:
+    """If every remaining model in exp.model_ids is complete (or omitted/permanently failed), mark exp completed."""
+    model_ids = list(exp.model_ids or [])
+    if not model_ids:
+        return False
+    total_rows = max(1, int(exp.total_samples or exp.sample_size or 1))
+    summaries = dict(exp.summaries or {})
+    eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+    closed_set = set(eval_spec_dict.get("omitted_models") or []) | set(
+        eval_spec_dict.get("permanent_failed_models") or []
+    )
+    for m in model_ids:
+        if m in closed_set:
+            continue
+        s = summaries.get(m)
+        if not isinstance(s, dict):
+            return False
+        if int(s.get("total_samples") or 0) < total_rows:
+            return False
+        ok_rate = min(float(s.get("success_rate", 100.0)), float(s.get("json_validity_rate", 100.0)))
+        failed = int(s.get("failed_samples") or 0)
+        if failed > 0 or ok_rate < 100.0:
+            return False
+    exp.status = "completed"
+    exp.progress_pct = 100.0
+    exp.current_model_index = max(0, len(model_ids) - 1)
+    exp.current_sample_index = total_rows
+    exp.error_message = None
+    eval_spec_dict.pop("_retry_runtime", None)
+    eval_spec_dict.pop("_runtime_phase", None)
+    exp.eval_spec = eval_spec_dict
+    return True
+
+
 @router.post("/{experiment_id}/resume", response_model=ExperimentResponse)
 async def resume_experiment(
     experiment_id: str,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    from sqlalchemy.orm.attributes import flag_modified
     exp, _ = _get_accessible_experiment(experiment_id, current_user, db, require_edit=True)
+
+    if _finalize_if_all_models_complete(exp):
+        flag_modified(exp, "eval_spec")
+        return _recompute_exp_aggregates(exp, db)
 
     await experiment_queue.resume_experiment(experiment_id)
     db.refresh(exp)
@@ -981,7 +1020,26 @@ async def remove_experiment_model(
     eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
     omitted = [m for m in (eval_spec_dict.get("omitted_models") or []) if m != model_id]
     eval_spec_dict["omitted_models"] = omitted
+    perm_failed = [m for m in (eval_spec_dict.get("permanent_failed_models") or []) if m != model_id]
+    eval_spec_dict["permanent_failed_models"] = perm_failed
     exp.eval_spec = eval_spec_dict
+
+    if not exp.model_ids:
+        exp.current_model_index = 0
+        exp.current_sample_index = 0
+        exp.progress_pct = 0.0
+        if exp.status in ("paused", "queued"):
+            exp.status = "failed"
+            exp.error_message = "Todos los modelos fueron eliminados del experimento."
+    else:
+        exp.current_model_index = min(max(0, int(exp.current_model_index or 0)), len(exp.model_ids) - 1)
+        if exp.status in ("paused", "failed", "queued") and not _finalize_if_all_models_complete(exp):
+            exp.progress_pct = experiment_queue._compute_true_progress_pct(
+                list(exp.model_ids),
+                raw_results,
+                max(1, int(exp.total_samples or exp.sample_size or 1)),
+                eval_spec_dict,
+            )
 
     flag_modified(exp, "model_ids")
     flag_modified(exp, "raw_results")
