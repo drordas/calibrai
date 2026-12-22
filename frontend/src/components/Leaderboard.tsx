@@ -14,6 +14,7 @@ import {
   Plus,
   Eye,
   EyeOff,
+  ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -173,18 +174,19 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
   const reliabilityScore = (m: ModelBenchmarkSummary) =>
     Math.min(m.success_rate ?? 100, m.json_validity_rate ?? 100);
 
-  let winner = modelList[0];
+  const winnerPool = llmModels.length > 0 ? llmModels : modelList;
+  let winner = winnerPool[0];
   if (activeTaskType === "numeric_math") {
-    winner = modelList.toSorted((a, b) => {
+    winner = winnerPool.toSorted((a, b) => {
       const relDiff = reliabilityScore(b) - reliabilityScore(a);
       if (Math.abs(relDiff) > 0.01) return relDiff;
       const maeA = a.metric_cards.find((c) => c.id === "mae")?.value ?? 999;
       const maeB = b.metric_cards.find((c) => c.id === "mae")?.value ?? 999;
       if (maeA !== maeB) return maeA - maeB;
-  return (a.mean_latency_ms ?? 999999) - (b.mean_latency_ms ?? 999999);
+      return (a.mean_latency_ms ?? 999999) - (b.mean_latency_ms ?? 999999);
     })[0];
   } else {
-    winner = modelList.toSorted((a, b) => {
+    winner = winnerPool.toSorted((a, b) => {
       const relDiff = reliabilityScore(b) - reliabilityScore(a);
       if (Math.abs(relDiff) > 0.01) return relDiff;
       const consDiff = b.internal_consistency_score - a.internal_consistency_score;
@@ -192,7 +194,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
       const rcA = a.metric_cards.find((c) => c.id === "rating_congruence")?.value ?? -1;
       const rcB = b.metric_cards.find((c) => c.id === "rating_congruence")?.value ?? -1;
       if (Math.abs(rcB - rcA) > 0.001) return rcB - rcA;
-  return (a.mean_latency_ms ?? 999999) - (b.mean_latency_ms ?? 999999);
+      return (a.mean_latency_ms ?? 999999) - (b.mean_latency_ms ?? 999999);
     })[0];
   }
 
@@ -263,7 +265,9 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="font-serif text-xl font-bold text-foreground">
-                  {winner?.model_id.split("/")[1] || winner?.model_id}
+                  {winner && (winner.is_human_baseline || winner.model_id.startsWith("human_expert"))
+                    ? (winner.model_name || t("results.humanExpert"))
+                    : (winner?.model_id.split("/")[1] || winner?.model_id)}
                 </h2>
                 <Badge variant="outline" className="border-primary/40 text-primary text-[10px] font-mono font-bold py-0 px-1.5 bg-primary/10 rounded-sm">
                   RANK #1 &middot; {activeTaskType === "numeric_math"
@@ -302,17 +306,18 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
         </div>
 
         {/* Evaluated Models & Metadata Summary */}
-        <div className="mt-4 pt-3.5 border-t border-border flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-serif font-semibold text-muted-foreground mr-1 flex items-center gap-1">
-              <Bot className="w-3.5 h-3.5 text-primary" />
-              <span>Modelos / Jueces:</span>
-            </span>
-            {headerModelList.map((m) => {
-              const isHuman = Boolean(m.is_human_baseline || m.model_id === "human_expert" || m.model_id.startsWith("human_expert"));
+        <div className="mt-4 pt-3.5 border-t border-border flex flex-col gap-2 text-xs">
+          {(() => {
+            const isHumanEntry = (m: ModelBenchmarkSummary) =>
+              Boolean(m.is_human_baseline || m.model_id === "human_expert" || m.model_id.startsWith("human_expert"));
+            const visibleCount = headerModelList.filter((item) => !hiddenSet.has(item.model_id)).length;
+            const headerLlms = headerModelList.filter((m) => !isHumanEntry(m));
+            const headerJudges = headerModelList.filter((m) => isHumanEntry(m));
+
+            const renderChip = (m: ModelBenchmarkSummary) => {
+              const isHuman = isHumanEntry(m);
               const label = isHuman ? (m.model_name || t("results.humanExpert")) : (m.model_id.split("/")[1] || m.model_id);
               const isHidden = hiddenSet.has(m.model_id);
-              const visibleCount = headerModelList.filter((item) => !hiddenSet.has(item.model_id)).length;
               const disableHide = !isHidden && visibleCount <= 1;
               return (
                 <Badge
@@ -351,8 +356,31 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                   )}
                 </Badge>
               );
-            })}
-          </div>
+            };
+
+            return (
+              <div className="space-y-1.5">
+                {headerLlms.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-serif font-semibold text-muted-foreground mr-1 flex items-center gap-1 shrink-0">
+                      <Bot className="w-3.5 h-3.5 text-primary" />
+                      <span>Modelos:</span>
+                    </span>
+                    {headerLlms.map(renderChip)}
+                  </div>
+                )}
+                {headerJudges.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-serif font-semibold text-muted-foreground mr-1 flex items-center gap-1 shrink-0">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>Jueces:</span>
+                    </span>
+                    {headerJudges.map(renderChip)}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {(experimentName || datasetName) && (
             <div className="flex items-center gap-2 text-[11px] font-mono text-muted-foreground">

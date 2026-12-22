@@ -385,7 +385,22 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
   const handleViewDetail = async (expSummary: ExperimentSummary) => {
     try {
       const detail = await fetchExperimentDetail(expSummary.id);
-      if (detail.status === "completed") {
+      const totalRows = Math.max(1, detail.total_samples || detail.sample_size || 1);
+      const omittedSet = new Set<string>([
+        ...(detail.eval_spec?.omitted_models || []),
+        ...(detail.eval_spec?.permanent_failed_models || []),
+      ]);
+      const hasCompletedCleanModel = Boolean(
+        detail.summaries &&
+          Object.entries(detail.summaries).some(([mId, s]) => {
+            if (!s || omittedSet.has(mId)) return false;
+            const summarySamples = s.total_samples ?? 0;
+            const okRate = Math.min(s.success_rate ?? 100, s.json_validity_rate ?? 100);
+            const failedCount = s.failed_samples ?? (okRate < 100 ? 1 : 0);
+            return summarySamples >= totalRows && failedCount === 0 && okRate >= 100;
+          })
+      );
+      if (detail.status === "completed" || hasCompletedCleanModel) {
         onInspectExperimentResults(detail);
       } else {
         setActiveExpDetail(detail);
@@ -799,11 +814,58 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
           ) : null}
         </Card>
       ) : (() => {
+        const computeExperimentProgress = (exp: ExperimentSummary) => {
+          const totalRows = Math.max(1, exp.total_samples || exp.sample_size || 1);
+          const modelIds = exp.model_ids || [];
+          const nModels = modelIds.length;
+          const omittedList: string[] = exp.eval_spec?.omitted_models || [];
+          const permList: string[] = exp.eval_spec?.permanent_failed_models || [];
+
+          let completedModelsCount = 0;
+          let doneRowsTotal = 0;
+          for (const m of modelIds) {
+            if (omittedList.includes(m) || permList.includes(m)) {
+              completedModelsCount += 1;
+              doneRowsTotal += totalRows;
+              continue;
+            }
+            const s = exp.summaries?.[m];
+            if (!s) continue;
+            const summarySamples = Math.min(totalRows, Math.max(0, s.total_samples ?? 0));
+            const okRate = Math.min(s.success_rate ?? 100, s.json_validity_rate ?? 100);
+            const failedCount =
+              s.failed_samples != null
+                ? Math.max(0, s.failed_samples)
+                : okRate < 100
+                ? Math.max(1, Math.round(summarySamples * (1 - okRate / 100)))
+                : 0;
+            const validSamples = Math.max(0, Math.min(totalRows, summarySamples - failedCount));
+            doneRowsTotal += validSamples;
+            if (summarySamples >= totalRows && failedCount === 0 && okRate >= 100) {
+              completedModelsCount += 1;
+            }
+          }
+
+          const hasSummaries = Boolean(exp.summaries && Object.keys(exp.summaries).length > 0);
+          let overallProgressPct = exp.progress_pct ?? 0;
+          if (exp.status === "completed") {
+            overallProgressPct = 100.0;
+          } else if (nModels > 0 && hasSummaries) {
+            const rawPct = (doneRowsTotal / (nModels * totalRows)) * 100;
+            overallProgressPct = Math.min(99.9, Math.max(0, rawPct));
+          } else {
+            overallProgressPct = Math.min(99.9, Math.max(0, overallProgressPct));
+          }
+
+          return { totalRows, completedModelsCount, overallProgressPct };
+        };
+
         const renderExperimentRow = (exp: ExperimentSummary) => {
             const isProcessing = exp.status === "running";
             const isPaused = exp.status === "paused";
             const isQueued = exp.status === "queued";
             const isActionLoading = actionLoadingId === exp.id;
+            const { totalRows, completedModelsCount, overallProgressPct } = computeExperimentProgress(exp);
 
             return (
               <div
@@ -834,7 +896,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                       <h3 className="font-serif font-bold text-base text-foreground group-hover:text-primary transition-colors">
                         {exp.name}
                       </h3>
-                      {renderStatusBadge(exp.status, exp.progress_pct)}
+                      {renderStatusBadge(exp.status, overallProgressPct)}
                       <Badge variant="outline" className="text-[10px] font-mono border-border bg-muted/30 text-muted-foreground flex items-center gap-1 rounded-sm">
                         {exp.execution_mode === "parallel" ? (
                           <>
@@ -1150,22 +1212,8 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                         exp.eval_spec?._current_row ||
                         Math.min((exp.current_sample_index || 0) + 1, exp.total_samples || exp.sample_size);
 
-                      const totalRows = exp.total_samples || exp.sample_size || 1;
                       const hasMultipleModels = Boolean(exp.model_ids && exp.model_ids.length > 1);
-                      const runtimePhase = exp.eval_spec?._runtime_phase;
-                      const isAutoRetryPhase =
-                        runtimePhase === "auto_retry_waiting" || runtimePhase === "auto_retry_running";
-                      const completedModelsCount = (exp.model_ids || []).filter((m) => {
-                        const s = exp.summaries?.[m];
-                        if (!s || (s.total_samples ?? 0) < totalRows) return false;
-                        const rate = Math.min(s.success_rate ?? 100, s.json_validity_rate ?? 100);
-                        const omittedList: string[] = exp.eval_spec?.omitted_models || [];
-                        const permList: string[] = exp.eval_spec?.permanent_failed_models || [];
-                        return rate >= 100 || omittedList.includes(m) || permList.includes(m);
-                      }).length;
-                      const displayedModelStep = isAutoRetryPhase
-                        ? completedModelsCount
-                        : Math.min((exp.current_model_index ?? 0) + 1, exp.model_ids.length);
+                      const displayedModelStep = completedModelsCount;
                       const modelProgressPct = Math.min(
                         100,
                         Math.max(0, ((exp.current_sample_index || 0) / totalRows) * 100)
@@ -1199,9 +1247,9 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                                   t("dashboard.queuedStatus")
                                 )}
                               </span>
-                              <span className="font-semibold text-foreground shrink-0">{exp.progress_pct.toFixed(1)}%</span>
+                              <span className="font-semibold text-foreground shrink-0">{overallProgressPct.toFixed(1)}%</span>
                             </div>
-                            <Progress value={exp.progress_pct} className="h-1.5 bg-muted" />
+                            <Progress value={overallProgressPct} className="h-1.5 bg-muted" />
                           </div>
 
                           {/* Current Model Progress (shown when experiment has > 1 model) */}

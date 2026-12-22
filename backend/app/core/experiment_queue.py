@@ -735,6 +735,12 @@ class ExperimentQueueManager:
                         eval_spec_dict["permanent_failed_models"] = list(p_set)
                         eval_spec_dict["omitted_models"] = list(o_set)
                         exp.eval_spec = eval_spec_dict
+                    exp.progress_pct = self._compute_true_progress_pct(
+                        list(getattr(exp, "model_ids", None) or raw_results.keys()),
+                        raw_results,
+                        int(getattr(exp, "total_samples", None) or getattr(exp, "sample_size", None) or len(raw_results.get(model_id, [])) or 1),
+                        eval_spec_dict,
+                    )
                     flag_modified(exp, "raw_results")
                     flag_modified(exp, "summaries")
                     flag_modified(exp, "eval_spec")
@@ -795,6 +801,37 @@ class ExperimentQueueManager:
         finally:
             db.close()
             await self._check_next_in_queue()
+
+    @staticmethod
+    def _compute_true_progress_pct(
+        model_ids: List[str],
+        raw_results: Dict[str, Any],
+        total_samples: int,
+        eval_spec_dict: Optional[Dict[str, Any]] = None,
+    ) -> float:
+        """Compute overall completion % from actual valid rows across all models (capped at 99.9% while incomplete)."""
+        n_models = len(model_ids or [])
+        n_rows = max(1, int(total_samples or 0))
+        total_work = n_models * n_rows
+        if total_work <= 0:
+            return 0.0
+        es = eval_spec_dict if isinstance(eval_spec_dict, dict) else {}
+        omitted = set(es.get("omitted_models") or [])
+        perm_failed = set(es.get("permanent_failed_models") or [])
+        done_work = 0
+        for mid in model_ids:
+            if mid in omitted or mid in perm_failed:
+                done_work += n_rows
+                continue
+            rows = raw_results.get(mid) or []
+            seen_ok = set()
+            for r in rows:
+                if isinstance(r, dict) and r.get("success") and r.get("is_valid_json", True):
+                    seen_ok.add(int(r.get("sample_index", len(seen_ok))))
+            done_work += min(n_rows, len(seen_ok))
+        if done_work >= total_work:
+            return 99.9
+        return round(max(0.0, min(99.9, (done_work / total_work) * 100.0)), 1)
 
     async def _run_auto_retry_round_robin(
         self,
@@ -1054,6 +1091,12 @@ class ExperimentQueueManager:
                         break
 
                     exp.eval_spec = eval_spec_dict
+                    exp.progress_pct = self._compute_true_progress_pct(
+                        list(getattr(exp, "model_ids", None) or raw_results.keys()),
+                        raw_results,
+                        int(getattr(exp, "total_samples", None) or getattr(exp, "sample_size", None) or len(raw_results.get(model_id, [])) or 1),
+                        eval_spec_dict,
+                    )
                     flag_modified(exp, "raw_results")
                     flag_modified(exp, "summaries")
                     flag_modified(exp, "eval_spec")
@@ -1365,7 +1408,7 @@ class ExperimentQueueManager:
 
                     # Save row checkpoint directly to PostgreSQL
                     completed_steps = (m_idx * total_rows) + (s_idx + 1)
-                    progress_pct = round(min(100.0, (completed_steps / total_steps) * 100.0), 1)
+                    progress_pct = round(min(99.9, (completed_steps / total_steps) * 100.0), 1)
 
                     exp.current_model_index = m_idx
                     exp.current_sample_index = s_idx + 1
@@ -1384,6 +1427,12 @@ class ExperimentQueueManager:
                         eval_spec_dict["permanent_failed_models"] = list(p_set)
                         eval_spec_dict["omitted_models"] = list(o_set)
                         exp.eval_spec = eval_spec_dict
+                    exp.progress_pct = self._compute_true_progress_pct(
+                        list(getattr(exp, "model_ids", None) or raw_results.keys()),
+                        raw_results,
+                        int(getattr(exp, "total_samples", None) or getattr(exp, "sample_size", None) or len(raw_results.get(model_id, [])) or 1),
+                        eval_spec_dict,
+                    )
                     flag_modified(exp, "raw_results")
                     flag_modified(exp, "summaries")
                     flag_modified(exp, "eval_spec")

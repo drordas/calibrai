@@ -862,25 +862,49 @@ export function App() {
 
   const handleInspectExperimentResults = (exp: ExperimentDetail) => {
     setHiddenModelIds([]);
-    const omittedModels: string[] = [
+    const totalRows = Math.max(1, exp.total_samples || exp.sample_size || 1);
+    const isPartialView = exp.status !== "completed";
+    const excludedModels = new Set<string>([
       ...(exp.eval_spec?.omitted_models || []),
       ...(exp.eval_spec?.permanent_failed_models || []),
-    ];
+    ]);
+
+    if (isPartialView && exp.summaries) {
+      for (const [mId, s] of Object.entries(exp.summaries)) {
+        if (!s) {
+          excludedModels.add(mId);
+          continue;
+        }
+        const summarySamples = s.total_samples ?? 0;
+        const okRate = Math.min(s.success_rate ?? 100, s.json_validity_rate ?? 100);
+        const failedCount = s.failed_samples ?? (okRate < 100 ? 1 : 0);
+        if (summarySamples < totalRows || failedCount > 0 || okRate < 100) {
+          excludedModels.add(mId);
+        }
+      }
+    }
+
     if (exp.summaries && Object.keys(exp.summaries).length > 0) {
       const filteredSummaries = Object.fromEntries(
-        Object.entries(exp.summaries).filter(([mId]) => !omittedModels.includes(mId))
+        Object.entries(exp.summaries).filter(([mId]) => !excludedModels.has(mId))
       );
       setSummaries(filteredSummaries);
+    } else {
+      setSummaries({});
     }
     if (exp.pairwise_matrix && exp.pairwise_matrix.length > 0) {
       setPairwiseList(
         exp.pairwise_matrix.filter(
-          (p) => !omittedModels.includes(p.model_a) && !omittedModels.includes(p.model_b)
+          (p) => !excludedModels.has(p.model_a) && !excludedModels.has(p.model_b)
         )
       );
+    } else {
+      setPairwiseList([]);
     }
-    if (exp.best_performers && Object.keys(exp.best_performers).length > 0) {
+    if (!isPartialView && exp.best_performers && Object.keys(exp.best_performers).length > 0) {
       setBestPerformers(exp.best_performers);
+    } else {
+      setBestPerformers({});
     }
     if (exp.template) {
       setTemplate(exp.template);
