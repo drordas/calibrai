@@ -46,6 +46,28 @@ class ModelCatalogItem(BaseModel):
 DEFAULT_NULL_TOKENS = {"blank", "none", "null", "n/a", "[]", '""', "['-']", "-", ""}
 
 
+def _strip_md_emphasis(value: str) -> str:
+    """Strip outer Markdown emphasis wrappers (**x**, __x__, *x*, _x_, `x`) without touching inner text."""
+    s = value.strip()
+    while len(s) >= 2:
+        if (s.startswith("**") and s.endswith("**")) or (s.startswith("__") and s.endswith("__")):
+            s = s[2:-2].strip()
+        elif (s.startswith("*") and s.endswith("*")) or (s.startswith("`") and s.endswith("`")):
+            s = s[1:-1].strip()
+        elif s.startswith("_") and s.endswith("_") and "_" not in s[1:-1]:
+            s = s[1:-1].strip()
+        else:
+            break
+    return s
+
+
+def _strip_value_wrappers(value: str) -> str:
+    """Strip outer quotes and Markdown emphasis wrappers around an extracted scalar/list fragment."""
+    s = _strip_md_emphasis(value.strip())
+    s = s.strip(" \"'")
+    return _strip_md_emphasis(s)
+
+
 def _extract_enum_options(schema_def: Any) -> Optional[List[str]]:
     """Extracts allowed options from schema descriptors like 'string (Positive | Negative | Neutral)'."""
     if not isinstance(schema_def, str):
@@ -176,7 +198,7 @@ def clean_marker_fragments(
     """Cleans marker string split by configured separator and removes null/empty tokens."""
     if not val:
         return []
-    val = val.strip()
+    val = _strip_md_emphasis(val.strip())
     null_set = {t.strip().lower() for t in (null_tokens or [])} | DEFAULT_NULL_TOKENS
     if val.lower() in null_set:
         return []
@@ -185,15 +207,15 @@ def clean_marker_fragments(
             parsed_list = json.loads(val)
             if isinstance(parsed_list, list):
                 return [
-                    str(x).strip(" \"'")
+                    _strip_value_wrappers(str(x))
                     for x in parsed_list
-                    if str(x).strip(" \"'") and str(x).strip(" \"'").lower() not in null_set
+                    if _strip_value_wrappers(str(x)) and _strip_value_wrappers(str(x)).lower() not in null_set
                 ]
         except Exception:
             val = val.strip("[]")
 
     sep = separator if separator else "||"
-    frags = [f.strip(" \"'") for f in val.split(sep)]
+    frags = [_strip_value_wrappers(f) for f in val.split(sep)]
     return [f for f in frags if f and f.lower() not in null_set]
 
 def extract_and_parse_json(text: str) -> Tuple[Optional[Dict[str, Any]], bool]:
@@ -291,8 +313,55 @@ def parse_schema_structured_blocks(
         for m in re.finditer(pattern, text):
             matches.append((m.group(1), m.group(2)))
 
+    # Fallback: tolerate Markdown-wrapped standalone headers (e.g. **HEADER**, ### HEADER, **HEADER:**)
+    # without matching bulleted summary lines (e.g. "- **HEADER:** Neutral").
+    if not matches:
+        md_hdr_line = (
+            rf"^[ \t]*(?:#{{1,6}}[ \t]*)?(?:\*\*|__|\*|`)?"
+            rf"({header_union})"
+            rf"(?:\*\*|__|\*|`)?[ \t]*:?[ \t]*(?:\*\*|__|\*|`)?[ \t]*$"
+        )
+        # Also stop a section at any other standalone Markdown heading / bold summary header
+        # (e.g. "### Sentiment Analysis", "**Sentiment Summary:**") so it cannot bleed into the last section.
+        any_md_heading = r"^[ \t]*(?:#{1,6}[ \t]+\S|\*\*[^*\r\n]+\*\*[ \t]*:?[ \t]*$)"
+        p_md_fallback = rf"(?im){md_hdr_line}([\s\S]*?)(?={md_hdr_line}|{any_md_heading}|\Z)"
+        for m in re.finditer(p_md_fallback, text):
+            matches.append((m.group(1), m.group(2)))
+
     if not matches:
         return {}
+
+    def _extract_multiline_bullets(
+        section_text: str,
+        start_pos: int,
+        field_sep: str,
+    ) -> List[str]:
+        """Collect indented/bulleted continuation lines following an empty list-field label."""
+        items: List[str] = []
+        tail = section_text[start_pos:]
+        for line in tail.splitlines():
+            stripped = line.strip()
+            if not stripped:
+                continue
+            # Stop at another field label or a standalone Markdown heading/section line
+            if re.match(rf"(?i)^(?:[-*+•][ \t]+)?(?:\*\*|__|\*|`)?[A-Za-z0-9_ ]+(?:\*\*|__|\*|`)?[ \t]*(?:{kv_union})", stripped):
+                break
+            if re.match(r"^(?:#{1,6}[ \t]+|\*\*[^*]+\*\*[ \t]*:?[ \t]*$)", stripped):
+                break
+            bullet_m = re.match(r"^(?:[-*+•]|\d+[.)])[ \t]+(.+)$", stripped)
+            if not bullet_m:
+                break
+            entry = bullet_m.group(1).strip()
+            entry_clean = _strip_value_wrappers(entry)
+            if not entry_clean or entry_clean.lower() in null_set:
+                continue
+            if field_sep and field_sep in entry:
+                items.extend(clean_marker_fragments(entry, separator=field_sep, null_tokens=null_tokens))
+            elif "||" in entry:
+                items.extend(clean_marker_fragments(entry, separator="||", null_tokens=null_tokens))
+            else:
+                items.append(entry_clean)
+        return items
 
     dimensions: Dict[str, Any] = {}
 
@@ -312,11 +381,48 @@ def parse_schema_structured_blocks(
             target_label = str(fmap.get("label") or sub_k).strip()
 
             sub_match = re.search(rf"(?i)\b{re.escape(target_label)}\b[ \t]*(?:{kv_union})[ \t]*([^\n\r]*)", content)
+            matched_md_wrapper = False
+            if not sub_match:
+                sub_match = re.search(
+                    rf"(?i)(?:\*\*|__|\*|`)?\b{re.escape(target_label)}\b(?:\*\*|__|\*|`)?[ \t]*(?:{kv_union})[ \t]*(?:\*\*|__|\*|`)?[ \t]*([^\n\r]*)",
+                    content,
+                )
+                matched_md_wrapper = bool(sub_match)
             raw_val = sub_match.group(1).strip() if sub_match else ""
+            # Handle closing bold/italic wrapper right after delimiter (e.g. "- **quality:** **High**")
+            prefix_before = content[:sub_match.start()] if sub_match else ""
+            if raw_val:
+                if prefix_before.endswith("**") and raw_val.startswith("**"):
+                    raw_val = raw_val[2:].strip()
+                elif prefix_before.endswith("__") and raw_val.startswith("__"):
+                    raw_val = raw_val[2:].strip()
+                elif prefix_before.endswith("*") and raw_val.startswith("*") and not raw_val.startswith("**"):
+                    raw_val = raw_val[1:].strip()
+                elif prefix_before.endswith("`") and raw_val.startswith("`"):
+                    raw_val = raw_val[1:].strip()
+            if matched_md_wrapper and raw_val:
+                raw_val = _strip_md_emphasis(raw_val)
+            elif sub_match and raw_val:
+                # Handle italic/bold wrapping around the full "label: value" line (e.g. "*Sentiment: Positive*")
+                # only when raw_val itself is NOT already wrapped as a complete paired token (e.g. "**High**").
+                if prefix_before.endswith("**") and raw_val.endswith("**") and not raw_val.startswith("**"):
+                    raw_val = raw_val[:-2].strip()
+                elif prefix_before.endswith("*") and raw_val.endswith("*") and not raw_val.startswith("*"):
+                    raw_val = raw_val[:-1].strip()
+                elif prefix_before.endswith("__") and raw_val.endswith("__") and not raw_val.startswith("__"):
+                    raw_val = raw_val[:-2].strip()
+                elif prefix_before.endswith("`") and raw_val.endswith("`") and not raw_val.startswith("`"):
+                    raw_val = raw_val[:-1].strip()
 
             if isinstance(sub_def, list):
                 field_sep = str(fmap.get("list_separator") or default_sep or "").strip()
-                if not raw_val or raw_val.lower() in null_set:
+                raw_val_norm = _strip_value_wrappers(raw_val)
+                if not raw_val_norm:
+                    if sub_match:
+                        section_obj[sub_k] = _extract_multiline_bullets(content, sub_match.end(), field_sep)
+                    else:
+                        section_obj[sub_k] = []
+                elif raw_val_norm.lower() in null_set:
                     section_obj[sub_k] = []
                 elif field_sep and field_sep in raw_val:
                     section_obj[sub_k] = clean_marker_fragments(raw_val, separator=field_sep, null_tokens=null_tokens)
@@ -326,9 +432,9 @@ def parse_schema_structured_blocks(
                     section_obj[sub_k] = clean_marker_fragments(raw_val, separator=field_sep, null_tokens=null_tokens)
                 else:
                     section_obj[sub_k] = [
-                        x.strip(" \"'[]")
+                        _strip_value_wrappers(x.strip("[]"))
                         for x in raw_val.split(",")
-                        if x.strip(" \"'[]") and x.strip(" \"'[]").lower() not in null_set
+                        if _strip_value_wrappers(x.strip("[]")) and _strip_value_wrappers(x.strip("[]")).lower() not in null_set
                     ]
             elif isinstance(sub_def, bool):
                 section_obj[sub_k] = any(w in raw_val.lower() for w in ("true", "si", "sí", "1", "yes")) if raw_val else bool(sub_def)
@@ -336,7 +442,7 @@ def parse_schema_structured_blocks(
                 num_m = re.search(r"[-+]?\d*\.?\d+", raw_val) if raw_val else None
                 section_obj[sub_k] = float(num_m.group(0)) if num_m else float(sub_def)
             else:
-                cleaned = raw_val.strip(" \"'") if raw_val else "blank"
+                cleaned = _strip_value_wrappers(raw_val) if raw_val else "blank"
                 opts = _extract_enum_options(sub_def)
                 if opts:
                     cleaned, _ = _validate_against_enum(cleaned, opts, null_set)
@@ -344,6 +450,12 @@ def parse_schema_structured_blocks(
                     cleaned, _ = _validate_against_custom_type(cleaned, sub_def, format_types, null_set)
                 section_obj[sub_k] = cleaned
 
+        if canonical_key in dimensions:
+            # Avoid overwriting a previously populated section with an empty duplicate match
+            existing_has_data = any(bool(v) and v != "blank" for v in dimensions[canonical_key].values())
+            new_has_data = any(bool(v) and v != "blank" for v in section_obj.values())
+            if existing_has_data and not new_has_data:
+                continue
         dimensions[canonical_key] = section_obj
 
     return {"format": "structured_blocks", "dimensions": dimensions}
