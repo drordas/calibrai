@@ -393,7 +393,19 @@ class LLMManager:
                 unique.append(c)
         return unique
 
-    async def check_ollama_status(self, custom_url: Optional[str] = None) -> tuple[bool, List[str]]:
+    @staticmethod
+    def _ollama_headers(api_key: Optional[str]) -> Dict[str, str]:
+        """Build RFC 6750 Bearer Authorization header for Ollama only when a non-empty token is provided."""
+        token = (api_key or "").strip()
+        if not token:
+            return {}
+        return {"Authorization": f"Bearer {token}"}
+
+    async def check_ollama_status(
+        self,
+        custom_url: Optional[str] = None,
+        api_key: Optional[str] = None,
+    ) -> tuple[bool, List[str]]:
         urls_to_try: List[str] = []
         if custom_url:
             urls_to_try.extend(self._expand_ollama_urls(custom_url))
@@ -401,9 +413,10 @@ class LLMManager:
         if "host.docker.internal" in self.ollama_base_url:
             urls_to_try.append(self.ollama_base_url.replace("host.docker.internal", "localhost").rstrip("/"))
 
+        headers = self._ollama_headers(api_key)
         for u in dict.fromkeys(urls_to_try):
             try:
-                async with httpx.AsyncClient(timeout=2.5) as client:
+                async with httpx.AsyncClient(timeout=2.5, headers=headers) as client:
                     res = await client.get(f"{u}/api/tags")
                     if res.status_code == 200:
                         self.ollama_base_url = u
@@ -430,13 +443,18 @@ class LLMManager:
             return [False, True], False
         return None, None
 
-    async def discover_local_models(self, url: str = "http://localhost:11434") -> tuple[bool, str, List[ModelCatalogItem], int, Optional[str]]:
+    async def discover_local_models(
+        self,
+        url: str = "http://localhost:11434",
+        api_key: Optional[str] = None,
+    ) -> tuple[bool, str, List[ModelCatalogItem], int, Optional[str]]:
         """Connect to local Ollama instance and fetch ONLY the actual installed local models on-demand."""
         urls_to_try = self._expand_ollama_urls(url or "http://localhost:11434")
+        headers = self._ollama_headers(api_key)
 
         for candidate_url in urls_to_try:
             try:
-                async with httpx.AsyncClient(timeout=4.0) as client:
+                async with httpx.AsyncClient(timeout=4.0, headers=headers) as client:
                     res = await client.get(f"{candidate_url}/api/tags")
                     if res.status_code == 200:
                         self.ollama_base_url = candidate_url
@@ -1010,6 +1028,7 @@ class LLMManager:
         repeat_penalty: Optional[float] = None,
         custom_url: Optional[str] = None,
         extra_options: Optional[Dict[str, Any]] = None,
+        api_key: Optional[str] = None,
     ) -> bool:
         """
         Loads the model into memory in Ollama with the assigned temperature, repeat_penalty, and keep_alive.
@@ -1038,7 +1057,7 @@ class LLMManager:
             load_payload["options"] = options
 
         try:
-            async with httpx.AsyncClient(timeout=120.0) as client:
+            async with httpx.AsyncClient(timeout=120.0, headers=self._ollama_headers(api_key)) as client:
                 # In Ollama API, POST /api/generate without prompt loads the model into memory
                 resp = await client.post(f"{target_url}/api/generate", json=load_payload)
                 if resp.status_code == 200:
@@ -1190,12 +1209,13 @@ class LLMManager:
         # 1. Real Ollama invocation if provider is ollama
         if provider == "ollama":
             custom_ollama = keys.get("ollama_url") or keys.get("ollama") or self.ollama_base_url
-            ollama_ok, _ = await self.check_ollama_status(custom_ollama)
+            ollama_api_key = keys.get("ollama_api_key") or None
+            ollama_ok, _ = await self.check_ollama_status(custom_ollama, api_key=ollama_api_key)
             if ollama_ok:
                 try:
                     ollama_timeout = max(60.0, float(timeout_seconds)) if timeout_seconds else 60.0
                     ollama_retries = 0 if (timeout_seconds and timeout_seconds > 60.0) else 2
-                    async with httpx.AsyncClient(timeout=ollama_timeout) as client:
+                    async with httpx.AsyncClient(timeout=ollama_timeout, headers=self._ollama_headers(ollama_api_key)) as client:
                         messages = []
                         if system_prompt:
                             messages.append({"role": "system", "content": system_prompt})

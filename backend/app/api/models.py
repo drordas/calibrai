@@ -21,6 +21,7 @@ router = APIRouter(prefix="/api/models", tags=["models"])
 
 class CheckOllamaRequest(BaseModel):
     url: Optional[str] = None
+    api_key: Optional[str] = None
 
 class CheckOllamaResponse(BaseModel):
     is_online: bool
@@ -29,6 +30,7 @@ class CheckOllamaResponse(BaseModel):
 class DiscoverLocalRequest(BaseModel):
     url: str = ""
     profile_id: Optional[int] = None
+    api_key: Optional[str] = None
 
 class DiscoverLocalResponse(BaseModel):
     is_online: bool
@@ -188,7 +190,8 @@ async def check_ollama(
     current_user: User = Depends(get_current_user),
 ):
     safe_url = _validate_ollama_url(req.url)
-    is_online, models = await llm_manager.check_ollama_status(safe_url)
+    clean_key = (req.api_key or "").strip() or None
+    is_online, models = await llm_manager.check_ollama_status(safe_url, api_key=clean_key)
     return CheckOllamaResponse(is_online=is_online, models=models)
 
 @router.post("/discover-local", response_model=DiscoverLocalResponse)
@@ -198,15 +201,23 @@ async def discover_local(
     db: Session = Depends(get_db),
 ):
     target_url = _validate_ollama_url(req.url)
+    target_api_key: Optional[str] = (req.api_key or "").strip() or None
+    if target_api_key and is_masked_secret(target_api_key):
+        target_api_key = None
     is_shared = False
     if req.profile_id is not None:
         profile, share = _resolve_profile_access(db, req.profile_id, current_user.id)
         if profile.provider != "ollama":
             raise HTTPException(status_code=400, detail="El perfil seleccionado no es de tipo Ollama.")
         target_url = profile.ollama_url
+        if not target_api_key and profile.api_key:
+            target_api_key = decrypt_secret(profile.api_key) or None
         is_shared = share is not None
 
-    is_online, resolved_url, models, excluded_count, err = await llm_manager.discover_local_models(target_url)
+    is_online, resolved_url, models, excluded_count, err = await llm_manager.discover_local_models(
+        target_url,
+        api_key=target_api_key,
+    )
     return DiscoverLocalResponse(
         is_online=is_online,
         resolved_url="" if is_shared else resolved_url,
@@ -404,9 +415,9 @@ def create_connection_profile(
         name=clean_name,
         provider=clean_provider,
         ollama_url=clean_url.rstrip("/") if clean_provider in ("ollama", "openai_compatible") else "",
-        api_key="" if clean_provider == "ollama" else (encrypt_secret(clean_key) if clean_key else ""),
+        api_key=encrypt_secret(clean_key) if clean_key else "",
         vram_gb=float(req.vram_gb) if clean_provider == "ollama" and req.vram_gb is not None else None,
-        config_json=(req.config_json if isinstance(req.config_json, dict) else {}) if clean_provider == "openai_compatible" else {},
+        config_json=(req.config_json if isinstance(req.config_json, dict) else {}) if clean_provider in ("ollama", "openai_compatible") else {},
     )
     db.add(row)
     db.commit()
@@ -597,6 +608,12 @@ def update_connection_profile(
             raise HTTPException(status_code=400, detail="Debes indicar una VRAM válida (mayor que 0 GB) para el perfil local.")
         row.ollama_url = clean_url
         row.vram_gb = float(req.vram_gb)
+        if clean_key and not is_masked_secret(clean_key):
+            row.api_key = encrypt_secret(clean_key)
+        if req.config_json is not None and isinstance(req.config_json, dict):
+            row.config_json = req.config_json
+            from sqlalchemy.orm.attributes import flag_modified
+            flag_modified(row, "config_json")
         # Clamp any existing shares that exceed the updated VRAM
         db.query(ConnectionProfileShare).filter(
             ConnectionProfileShare.profile_id == profile_id,

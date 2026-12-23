@@ -250,6 +250,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 
   // Local Ollama discovery states (default empty per user requirement)
   const [ollamaUrl, setOllamaUrl] = useState<string>("");
+  const [ollamaApiKey, setOllamaApiKey] = useState<string>("");
   const [discoveringLocal, setDiscoveringLocal] = useState<boolean>(false);
   const [localDiscoveredModels, setLocalDiscoveredModels] = useState<ModelCatalogItem[]>([]);
   const [selectedOllamaFamilies, setSelectedOllamaFamilies] = useState<string[]>([]);
@@ -328,7 +329,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
             : saveProfileModal.provider === "openai_compatible"
             ? compatBaseUrl.trim().replace(/\/+$/, "")
             : "",
-        api_key: saveProfileModal.provider === "ollama" ? "" : saveProfileModal.value,
+        api_key: saveProfileModal.provider === "ollama" ? ollamaApiKey.trim() : saveProfileModal.value,
         vram_gb: saveProfileModal.provider === "ollama" ? systemVramGb : null,
         config_json: (() => {
           const prevCfg =
@@ -780,7 +781,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     try {
       const res = isSharedLocal && targetProfile
         ? await discoverLocalModels(undefined, targetProfile.id)
-        : await discoverLocalModels(targetUrl);
+        : await discoverLocalModels(targetUrl, targetProfile?.id, ollamaApiKey);
       if (res.is_online && res.models.length > 0) {
         setLocalDiscoveredModels(res.models);
         setSelectedOllamaFamilies([]);
@@ -1550,6 +1551,25 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                   )}
                 </Button>
               </div>
+              {!activeLocalProfile?.is_shared && (
+                <div className="space-y-1 pt-1">
+                  <Label htmlFor="ollama-api-key-input" className="text-[11px] font-medium text-muted-foreground">
+                    API Key / Bearer Token (opcional)
+                  </Label>
+                  <Input
+                    id="ollama-api-key-input"
+                    type="password"
+                    autoComplete="off"
+                    value={ollamaApiKey}
+                    onChange={(e) => setOllamaApiKey(e.target.value)}
+                    placeholder="Token Bearer (RFC 6750) — dejar vacío si no requiere auth"
+                    className="font-mono text-xs bg-background/80 h-8"
+                  />
+                  <p className="text-[10px] text-muted-foreground">
+                    Si se indica, se enviará como cabecera <code className="font-mono">Authorization: Bearer &lt;token&gt;</code>. Si se deja vacío, no se envía la cabecera.
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* VRAM & CONTEXT SMART ESTIMATOR CONTROL PANEL */}
@@ -2306,6 +2326,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                   }
                 } else {
                   setOllamaUrl(profile.ollama_url);
+                  setOllamaApiKey(profile.api_key || "");
                   const profVram = profile.vram_gb ?? systemVramGb;
                   if (profVram !== null && profVram > 0) setSystemVramGb(profVram);
                   const updatedKeys = {

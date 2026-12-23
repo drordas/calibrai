@@ -148,6 +148,7 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
 
     if (newProvider === "ollama") {
       payloadUrl = newUrl.trim();
+      payloadKey = newApiKey.trim();
       if (!payloadUrl) {
         setCreateError("La URL de Ollama es obligatoria.");
         return;
@@ -364,6 +365,7 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
       }
       parsedVram = v;
       payloadUrl = editUrl.trim();
+      payloadKey = editApiKey.trim();
       const prevCfg =
         editTarget.config_json && typeof editTarget.config_json === "object"
           ? { ...editTarget.config_json }
@@ -777,6 +779,24 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
                   />
                 </div>
                 <div className="space-y-1">
+                  <Label htmlFor="new-conn-ollama-key" className="text-xs">
+                    API Key / Bearer Token (opcional)
+                  </Label>
+                  <Input
+                    id="new-conn-ollama-key"
+                    type="password"
+                    autoComplete="off"
+                    value={newApiKey}
+                    onChange={(e) => setNewApiKey(e.target.value)}
+                    placeholder="Token Bearer (RFC 6750)"
+                    className="h-9 sm:h-8 text-xs font-mono"
+                    disabled={isCreating}
+                  />
+                  <p className="text-[10px] text-muted-foreground">
+                    Si se indica, se enviará en la cabecera <code className="font-mono">Authorization: Bearer &lt;token&gt;</code>. Si se deja vacío, no se envía cabecera.
+                  </p>
+                </div>
+                <div className="space-y-1">
                   <Label htmlFor="new-conn-vram" className="text-xs">
                     VRAM disponible (GB, opcional)
                   </Label>
@@ -1129,6 +1149,23 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
                     placeholder="http://localhost:11434"
                     className="text-xs font-mono h-9"
                   />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="edit-conn-ollama-key" className="text-xs font-semibold">
+                    API Key / Bearer Token (opcional)
+                  </Label>
+                  <Input
+                    id="edit-conn-ollama-key"
+                    type="password"
+                    autoComplete="off"
+                    value={editApiKey}
+                    onChange={(e) => setEditApiKey(e.target.value)}
+                    placeholder="Token Bearer (RFC 6750)"
+                    className="text-xs font-mono h-9"
+                  />
+                  <p className="text-[10px] text-muted-foreground">
+                    Opcional. Si se indica, se enviará como cabecera <code className="font-mono">Authorization: Bearer &lt;token&gt;</code>. Déjalo vacío o sin cambios si no requiere autenticación.
+                  </p>
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="edit-conn-vram" className="text-xs font-semibold">

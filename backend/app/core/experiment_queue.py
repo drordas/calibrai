@@ -266,6 +266,8 @@ class ExperimentQueueManager:
                         if has_access:
                             if prof.provider == "ollama":
                                 api_keys[prov_target] = prof.ollama_url
+                                if prof.api_key:
+                                    api_keys["ollama_api_key"] = decrypt_secret(prof.api_key)
                             elif prof.provider == "openai_compatible":
                                 api_keys["openai_compatible"] = decrypt_secret(prof.api_key) if prof.api_key else ""
                                 api_keys["openai_compatible_url"] = (prof.ollama_url or "").rstrip("/")
@@ -663,6 +665,7 @@ class ExperimentQueueManager:
                     ollama_extra_options = None
 
                 custom_ollama = api_keys.get("ollama_url") or api_keys.get("ollama")
+                ollama_api_key = api_keys.get("ollama_api_key") or None
                 try:
                     await asyncio.wait_for(
                         llm_manager.load_model(
@@ -671,6 +674,7 @@ class ExperimentQueueManager:
                             repeat_penalty=assigned_repeat_penalty,
                             custom_url=custom_ollama,
                             extra_options=ollama_extra_options,
+                            api_key=ollama_api_key,
                         ),
                         timeout=60.0,
                     )
@@ -1380,12 +1384,14 @@ class ExperimentQueueManager:
 
                 # Load model into memory in Ollama with assigned parameters (executed ONCE at model load time)
                 custom_ollama = api_keys.get("ollama_url") or api_keys.get("ollama")
+                ollama_api_key = api_keys.get("ollama_api_key") or None
                 await llm_manager.load_model(
                     model_id,
                     temperature=assigned_temp,
                     repeat_penalty=assigned_repeat_penalty,
                     custom_url=custom_ollama,
                     extra_options=ollama_extra_options,
+                    api_key=ollama_api_key,
                 )
 
                 eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}

@@ -639,13 +639,19 @@ export async function checkOllama(url?: string): Promise<{ is_online: boolean; m
   return res.json();
 }
 
-export async function discoverLocalModels(url?: string, profileId?: number): Promise<DiscoverLocalResponse> {
+export async function discoverLocalModels(
+  url?: string,
+  profileId?: number,
+  apiKey?: string
+): Promise<DiscoverLocalResponse> {
+  const cleanKey = (apiKey || "").trim();
   const res = await fetch(`${API_BASE}/models/discover-local`, {
     method: "POST",
     headers: getAuthHeaders(),
     body: JSON.stringify({
       url: url || (profileId ? "" : "http://localhost:11434"),
       profile_id: profileId ?? null,
+      ...(cleanKey ? { api_key: cleanKey } : {}),
     }),
   });
   if (!res.ok) throw new Error("Error al consultar servidor local");
