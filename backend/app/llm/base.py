@@ -458,6 +458,74 @@ def parse_schema_structured_blocks(
                 continue
         dimensions[canonical_key] = section_obj
 
+    # Fallback: fill still-"blank" scalar/enum fields from trailing summary blocks
+    # (e.g. "**Sentiment Summary:**\n- **BRAND_AWARENESS:** Neutral (...)"
+    #   or "### Sentiment Analysis\n- **BRAND_AWARENESS SENTIMENT:** Positive").
+    # Never overwrites any value already extracted inside its section block.
+    for canonical_key, sub_schema in output_schema.items():
+        if not isinstance(sub_schema, dict) or canonical_key not in dimensions:
+            continue
+        sec = dimensions[canonical_key]
+        hdr_aliases = [canonical_key]
+        sec_map = field_mappings.get(canonical_key) if isinstance(field_mappings.get(canonical_key), dict) else None
+        if sec_map and sec_map.get("section_header"):
+            hdr_aliases.append(str(sec_map["section_header"]).strip())
+        hdr_pat = "|".join(re.escape(h) for h in sorted(set(hdr_aliases), key=len, reverse=True))
+
+        for sub_k, sub_def in sub_schema.items():
+            if isinstance(sub_def, (list, bool, int, float, dict)):
+                continue
+            current_val = str(sec.get(sub_k) or "blank").strip().lower()
+            if current_val not in ("", "blank"):
+                continue
+
+            full_path = f"{canonical_key}.{sub_k}"
+            fmap = field_mappings.get(full_path) or field_mappings.get(sub_k) or {}
+            if not isinstance(fmap, dict):
+                fmap = {}
+            target_label = str(fmap.get("label") or sub_k).strip()
+            opts = _extract_enum_options(sub_def)
+
+            # Pattern A: "- **HEADER <label>:** <value>"
+            pat_with_label = (
+                rf"(?im)^[ \t]*(?:[-*+•][ \t]+)?(?:\*\*|__|\*|`)?(?:{hdr_pat})[ \t]+{re.escape(target_label)}"
+                rf"(?:\*\*|__|\*|`)?[ \t]*(?:{kv_union})[ \t]*(?:\*\*|__|\*|`)?[ \t]*([^\n\r]+)"
+            )
+            # Pattern B: "- **HEADER:** <value>" (only when inside a section mentioning target_label, e.g. "Sentiment Summary")
+            pat_hdr_only = (
+                rf"(?im)^[ \t]*[-*+•][ \t]+(?:\*\*|__|\*|`)?(?:{hdr_pat})"
+                rf"(?:\*\*|__|\*|`)?[ \t]*(?:{kv_union})[ \t]*(?:\*\*|__|\*|`)?[ \t]*([^\n\r]+)"
+            )
+
+            cand_match = re.search(pat_with_label, text)
+            if not cand_match:
+                sum_hdr = re.search(
+                    rf"(?im)^[ \t]*(?:#{{1,6}}[ \t]+|\*\*|\b)[^\n\r]*\b{re.escape(target_label)}\b[^\n\r]*(?:summary|analysis|resumen|an[aá]lisis|\*\*:?|:)[ \t]*$",
+                    text,
+                )
+                if sum_hdr:
+                    cand_match = re.search(pat_hdr_only, text[sum_hdr.end():])
+
+            if not cand_match:
+                continue
+
+            raw_cand = _strip_value_wrappers(cand_match.group(1))
+            # Strip trailing explanatory parenthetical e.g. "Neutral (Presence of both...)" -> "Neutral"
+            raw_cand_base = re.sub(r"\s*\([^)]*\)\s*$", "", raw_cand).strip()
+            cleaned = raw_cand_base or raw_cand
+            if cleaned.lower() in null_set:
+                continue
+            if opts:
+                norm_val, err = _validate_against_enum(cleaned, opts, null_set)
+                if not err:
+                    sec[sub_k] = norm_val
+            elif format_types:
+                norm_val, err = _validate_against_custom_type(cleaned, sub_def, format_types, null_set)
+                if not err:
+                    sec[sub_k] = norm_val
+            else:
+                sec[sub_k] = cleaned
+
     return {"format": "structured_blocks", "dimensions": dimensions}
 
 
