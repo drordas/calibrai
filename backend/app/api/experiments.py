@@ -819,6 +819,7 @@ class AddModelsRequest(BaseModel):
     model_temperatures: Optional[Dict[str, float]] = None
     model_repeat_penalties: Optional[Dict[str, float]] = None
     model_thinking: Optional[Dict[str, Any]] = None
+    ollama_model_options: Optional[Dict[str, Dict[str, Any]]] = None
 
 
 class AddGroundTruthsRequest(BaseModel):
@@ -889,6 +890,16 @@ async def add_experiment_models(
             if v is not None:
                 thinks[k] = v
         eval_spec_dict["model_thinking"] = thinks
+        exp.eval_spec = eval_spec_dict
+        flag_modified(exp, "eval_spec")
+
+    if req_body.ollama_model_options:
+        eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+        per_model_opts = dict(eval_spec_dict.get("ollama_model_options") or {})
+        for k, v in req_body.ollama_model_options.items():
+            if isinstance(v, dict) and len(v) > 0:
+                per_model_opts[k] = v
+        eval_spec_dict["ollama_model_options"] = per_model_opts
         exp.eval_spec = eval_spec_dict
         flag_modified(exp, "eval_spec")
 

@@ -1075,7 +1075,8 @@ export async function addExperimentModels(
   modelIds: string[],
   modelTemperatures?: Record<string, number>,
   modelRepeatPenalties?: Record<string, number>,
-  modelThinking?: Record<string, string | boolean>
+  modelThinking?: Record<string, string | boolean>,
+  ollamaModelOptions?: Record<string, Record<string, unknown>>
 ): Promise<ExperimentDetail> {
   const res = await fetch(`${API_BASE}/experiments/${id}/models/add`, {
     method: "POST",
@@ -1088,6 +1089,7 @@ export async function addExperimentModels(
       model_temperatures: modelTemperatures || undefined,
       model_repeat_penalties: modelRepeatPenalties || undefined,
       model_thinking: modelThinking || undefined,
+      ollama_model_options: ollamaModelOptions || undefined,
     }),
   });
   if (!res.ok) {
