@@ -484,11 +484,17 @@ class LLMManager:
             return "omnimodales"
         return "texto"
 
-    async def discover_remote_models(self, provider: str, api_key: str) -> tuple[bool, List[ModelCatalogItem], Optional[str]]:
+    async def discover_remote_models(
+        self,
+        provider: str,
+        api_key: str,
+        base_url: Optional[str] = None,
+        config_json: Optional[Dict[str, Any]] = None,
+    ) -> tuple[bool, List[ModelCatalogItem], Optional[str]]:
         """Validate API Key and discover available models from cloud providers on-demand."""
         prov = provider.lower().strip()
-        key = api_key.strip()
-        if not key:
+        key = (api_key or "").strip()
+        if prov != "openai_compatible" and not key:
             return False, [], "Debes introducir una clave de API."
 
         # 1. OPENAI
@@ -705,82 +711,206 @@ class LLMManager:
             except Exception as e:
                 return False, [], f"Error al conectar con Anthropic: {str(e)}"
 
-        # 4. GROQ
-        elif prov == "groq":
+        # 4. OPENAI-COMPATIBLE (NVIDIA NIM, OpenRouter, DeepSeek, Groq, vLLM, LM Studio, LiteLLM, etc.)
+        elif prov == "openai_compatible":
+            root_url = (base_url or "").strip().rstrip("/")
+            if not root_url:
+                return False, [], "Debes configurar la Base URL del conector OpenAI-compatible."
+            cfg = config_json if isinstance(config_json, dict) else {}
+            headers: Dict[str, str] = {}
+            if key:
+                headers["Authorization"] = f"Bearer {key}"
+            if cfg.get("organization"):
+                headers["OpenAI-Organization"] = str(cfg["organization"]).strip()
+            if cfg.get("project"):
+                headers["OpenAI-Project"] = str(cfg["project"]).strip()
+            if isinstance(cfg.get("extra_headers"), dict):
+                for hk, hv in cfg["extra_headers"].items():
+                    if hk and hv is not None:
+                        headers[str(hk)] = str(hv)
+
+            timeout_s = float(cfg.get("timeout_seconds") or 15.0)
+            fallback_models = [
+                m.strip()
+                for m in str(cfg.get("default_model") or "").split(",")
+                if m.strip()
+            ]
             try:
-                async with httpx.AsyncClient(timeout=12.0) as client:
-                    res = await client.get(
-                        "https://api.groq.com/openai/v1/models",
-                        headers={"Authorization": f"Bearer {key}"}
-                    )
+                async with httpx.AsyncClient(timeout=timeout_s) as client:
+                    res = await client.get(f"{root_url}/models", headers=headers)
                     if res.status_code == 401:
-                        return False, [], "Clave de API de Groq no válida (401 Unauthorized)."
+                        return False, [], "Clave de API no válida (401 Unauthorized)."
                     if res.status_code != 200:
-                        return False, [], f"Error de Groq ({res.status_code}): {res.text}"
+                        if fallback_models:
+                            items = [
+                                ModelCatalogItem(
+                                    id=f"openai_compatible/{mid}",
+                                    name=mid,
+                                    provider="openai_compatible",
+                                    is_local=False,
+                                    is_available=True,
+                                    context_window=int(cfg.get("max_tokens") or 32768),
+                                    cost_per_million_input=0.0,
+                                    cost_per_million_output=0.0,
+                                    category=self._classify_cloud_model(mid),
+                                    description=f"Endpoint OpenAI-compatible ({root_url}).",
+                                )
+                                for mid in fallback_models
+                            ]
+                            return True, items, None
+                        return False, [], f"Error al consultar {root_url}/models ({res.status_code}): {res.text}"
 
                     data = res.json().get("data", [])
-                    skip_groq = ["whisper", "guard", "tts", "orpheus"]
-                    candidates = [
-                        m for m in data
-                        if not any(k in m["id"].lower() for k in skip_groq)
-                    ]
-
-                    sem = asyncio.Semaphore(5)
-
-                    async def _probe_groq_model(m_obj: dict) -> tuple[dict, bool, Optional[int], Optional[int]]:
-                        mid = m_obj["id"]
-                        async with sem:
-                            try:
-                                probe_res = await client.post(
-                                    "https://api.groq.com/openai/v1/chat/completions",
-                                    headers={"Authorization": f"Bearer {key}"},
-                                    json={
-                                        "model": mid,
-                                        "messages": [{"role": "user", "content": "ok"}],
-                                        "max_tokens": 1,
-                                    },
-                                    timeout=6.0,
-                                )
-                                rpm = self._parse_int_header(probe_res.headers, "x-ratelimit-limit-requests")
-                                tpm = self._parse_int_header(probe_res.headers, "x-ratelimit-limit-tokens")
-                                if probe_res.status_code == 200:
-                                    return m_obj, True, rpm, tpm
-                                if probe_res.status_code == 429:
-                                    body_low = probe_res.text.lower()
-                                    if "insufficient_quota" in body_low:
-                                        return m_obj, False, None, None
-                                    return m_obj, True, rpm, tpm
-                                return m_obj, False, None, None
-                            except Exception:
-                                return m_obj, False, None, None
-
-                    probed = await asyncio.gather(*[_probe_groq_model(m) for m in candidates])
-
+                    skip_compat_tokens = (
+                        "embed", "rerank", "retriever", "nvclip", "clip",
+                        "guard", "safety", "detector", "synthetic-video",
+                        "gliner", "pii", "decider", "decision", "tts",
+                        "whisper", "translate", "riva-", "ocr", "asr", "stt",
+                    )
                     items: List[ModelCatalogItem] = []
-                    for m, ok, rpm, tpm in probed:
-                        if not ok:
+                    seen_ids = set()
+                    for m in data:
+                        mid = str(m.get("id") or "").strip()
+                        if not mid or mid in seen_ids:
                             continue
-                        mid = m["id"]
+                        mid_low = mid.lower()
+                        # Respect explicit provider metadata when present (e.g. OpenRouter architecture/modality)
+                        arch = m.get("architecture") if isinstance(m.get("architecture"), dict) else {}
+                        output_mods = arch.get("output_modalities") if isinstance(arch.get("output_modalities"), list) else []
+                        if output_mods and "text" not in [str(x).lower() for x in output_mods]:
+                            continue
+                        if any(tok in mid_low for tok in skip_compat_tokens):
+                            continue
+                        seen_ids.add(mid)
+                        owner = str(m.get("owned_by") or mid.split("/")[0] if "/" in mid else "").strip()
+                        cat = self._classify_cloud_model(mid)
+                        ctx = int(m.get("context_window") or m.get("context_length") or cfg.get("max_tokens") or 32768)
+
+                        # Detect real pricing & free tier if the provider exposes it (e.g. OpenRouter)
+                        pricing = m.get("pricing") if isinstance(m.get("pricing"), dict) else None
+                        cost_in = 0.0
+                        cost_out = 0.0
+                        billing_tier: Optional[str] = None
+                        if pricing:
+                            try:
+                                p_in = float(pricing.get("prompt", 0) or 0)
+                                p_out = float(pricing.get("completion", 0) or 0)
+                                cost_in = p_in * 1_000_000
+                                cost_out = p_out * 1_000_000
+                                if p_in == 0 and p_out == 0:
+                                    billing_tier = "free"
+                            except (TypeError, ValueError):
+                                pass
+                        elif mid_low.endswith(":free"):
+                            billing_tier = "free"
+
+                        cat_label = {
+                            "coding": "programación",
+                            "reasoning": "razonamiento",
+                            "multimodal": "multimodal",
+                            "omnimodal": "omnimodal",
+                        }.get(cat, "texto y generación")
+                        prov_desc = str(m.get("description") or "").strip()
+                        if not prov_desc:
+                            owner_part = f"Modelo de {owner}" if owner else "Modelo LLM"
+                            prov_desc = f"{owner_part} · {cat_label} · contexto ~{ctx:,} tok."
+
                         items.append(
                             ModelCatalogItem(
-                                id=f"groq/{mid}",
-                                name=f"Groq {mid}",
-                                provider="groq",
+                                id=f"openai_compatible/{mid}",
+                                name=str(m.get("name") or mid),
+                                provider="openai_compatible",
                                 is_local=False,
                                 is_available=True,
-                                context_window=m.get("context_window", 32768) or 32768,
-                                cost_per_million_input=0.05,
-                                cost_per_million_output=0.08,
-                                category=self._classify_cloud_model(mid),
-                                billing_tier="free" if (rpm is not None and rpm <= 60) else None,
-                                rpm_limit=rpm,
-                                tpm_limit=tpm,
-                                description="Inferencia ultrarrápida accesible en chips LPU de Groq."
+                                context_window=ctx,
+                                cost_per_million_input=cost_in,
+                                cost_per_million_output=cost_out,
+                                category=cat,
+                                billing_tier=billing_tier,
+                                description=prov_desc,
                             )
                         )
+                    for mid in fallback_models:
+                        if mid not in seen_ids:
+                            seen_ids.add(mid)
+                            items.append(
+                                ModelCatalogItem(
+                                    id=f"openai_compatible/{mid}",
+                                    name=mid,
+                                    provider="openai_compatible",
+                                    is_local=False,
+                                    is_available=True,
+                                    context_window=int(cfg.get("max_tokens") or 32768),
+                                    cost_per_million_input=0.0,
+                                    cost_per_million_output=0.0,
+                                    category=self._classify_cloud_model(mid),
+                                    description=f"Modelo configurado manualmente · contexto ~{int(cfg.get('max_tokens') or 32768):,} tok.",
+                                )
+                            )
+
+                    # Concurrent 1-token availability probe so dead/unauthorized models are hidden automatically
+                    if 0 < len(items) <= 60:
+                        sem = asyncio.Semaphore(6)
+
+                        async def _probe_compat(item: ModelCatalogItem) -> Optional[ModelCatalogItem]:
+                            clean_mid = item.id.split("/", 1)[1] if item.id.startswith("openai_compatible/") else item.id
+                            async with sem:
+                                try:
+                                    p_res = await client.post(
+                                        f"{root_url}/chat/completions",
+                                        headers={**headers, "Content-Type": "application/json"},
+                                        json={
+                                            "model": clean_mid,
+                                            "messages": [{"role": "user", "content": "ok"}],
+                                            "max_tokens": 1,
+                                            "stream": False,
+                                        },
+                                        timeout=8.0,
+                                    )
+                                    if p_res.status_code == 200:
+                                        item.rpm_limit = self._parse_int_header(p_res.headers, "x-ratelimit-limit-requests")
+                                        item.tpm_limit = self._parse_int_header(p_res.headers, "x-ratelimit-limit-tokens")
+                                        return item
+                                    if p_res.status_code == 429:
+                                        if "insufficient_quota" in p_res.text.lower():
+                                            return None
+                                        item.rpm_limit = self._parse_int_header(p_res.headers, "x-ratelimit-limit-requests")
+                                        item.tpm_limit = self._parse_int_header(p_res.headers, "x-ratelimit-limit-tokens")
+                                        return item
+                                    return None
+                                except Exception:
+                                    return None
+
+                        candidate_count = len(items)
+                        probed_results = await asyncio.gather(*[_probe_compat(it) for it in items])
+                        items = [it for it in probed_results if it is not None]
+                        if not items and candidate_count > 0:
+                            return (
+                                False,
+                                [],
+                                f"Se encontraron {candidate_count} modelos en {root_url}/models, pero ninguno respondió correctamente en la prueba de disponibilidad (verifica créditos, permisos de tu API Key o timeout).",
+                            )
+
                     return True, items, None
             except Exception as e:
-                return False, [], f"Error al conectar con Groq: {str(e)}"
+                if fallback_models:
+                    items = [
+                        ModelCatalogItem(
+                            id=f"openai_compatible/{mid}",
+                            name=mid,
+                            provider="openai_compatible",
+                            is_local=False,
+                            is_available=True,
+                            context_window=int(cfg.get("max_tokens") or 32768),
+                            cost_per_million_input=0.0,
+                            cost_per_million_output=0.0,
+                            category=self._classify_cloud_model(mid),
+                            description=f"Endpoint OpenAI-compatible ({root_url}).",
+                        )
+                        for mid in fallback_models
+                    ]
+                    return True, items, None
+                return False, [], f"Error al conectar con {root_url}: {str(e)}"
 
         return False, [], f"Proveedor '{provider}' no soportado."
 
@@ -950,7 +1080,11 @@ class LLMManager:
     ) -> LLMResponse:
         t0 = time.perf_counter()
         provider = model_id.split("/")[0] if "/" in model_id else "unknown"
-        clean_model = model_id.split("/")[-1]
+        clean_model = (
+            model_id.split("/", 1)[1]
+            if model_id.startswith(f"{provider}/")
+            else model_id.split("/")[-1]
+        )
         keys = api_keys or {}
         
         if not output_schema and eval_spec:
@@ -1229,13 +1363,26 @@ class LLMManager:
             except Exception as exc:
                 return self._api_error_response(model_id, "anthropic", t0, f"{type(exc).__name__}: {exc}")
 
-        # 5. Real Groq invocation
-        groq_key = keys.get("groq") or os.getenv("GROQ_API_KEY")
-        if provider == "groq":
-            if not groq_key:
+        # 5. Real OpenAI-compatible invocation (NVIDIA NIM, OpenRouter, DeepSeek, Groq, vLLM, LM Studio, LiteLLM, etc.)
+        if provider == "openai_compatible":
+            compat_url = (keys.get("openai_compatible_url") or os.getenv("OPENAI_COMPATIBLE_BASE_URL") or "").strip().rstrip("/")
+            compat_key = (keys.get("openai_compatible") or os.getenv("OPENAI_COMPATIBLE_API_KEY") or "").strip()
+            raw_cfg = keys.get("openai_compatible_config")
+            compat_cfg: Dict[str, Any] = {}
+            if isinstance(raw_cfg, dict):
+                compat_cfg = raw_cfg
+            elif isinstance(raw_cfg, str) and raw_cfg.strip():
+                try:
+                    parsed_cfg = json.loads(raw_cfg)
+                    if isinstance(parsed_cfg, dict):
+                        compat_cfg = parsed_cfg
+                except Exception:
+                    compat_cfg = {}
+
+            if not compat_url:
                 return LLMResponse(
                     model_id=model_id,
-                    provider="groq",
+                    provider="openai_compatible",
                     raw_response="",
                     parsed_json=None,
                     is_valid_json=False,
@@ -1244,51 +1391,78 @@ class LLMManager:
                     completion_tokens=0,
                     estimated_cost_usd=0.0,
                     success=False,
-                    error_message="API key de groq no configurada. Añade una clave válida en tus perfiles de conexión.",
-                    http_status=401,
+                    error_message="Base URL de OpenAI-compatible no configurada. Añade un perfil en Gestionar Conexiones.",
+                    http_status=400,
                     is_permanent_error=True,
                 )
-            try:
-                async with httpx.AsyncClient(timeout=30.0) as client:
-                    messages = []
-                    if system_prompt:
-                        messages.append({"role": "system", "content": system_prompt})
-                    messages.append({"role": "user", "content": prompt})
 
+            req_headers: Dict[str, str] = {"Content-Type": "application/json"}
+            if compat_key:
+                req_headers["Authorization"] = f"Bearer {compat_key}"
+            if compat_cfg.get("organization"):
+                req_headers["OpenAI-Organization"] = str(compat_cfg["organization"]).strip()
+            if compat_cfg.get("project"):
+                req_headers["OpenAI-Project"] = str(compat_cfg["project"]).strip()
+            if isinstance(compat_cfg.get("extra_headers"), dict):
+                for hk, hv in compat_cfg["extra_headers"].items():
+                    if hk and hv is not None:
+                        req_headers[str(hk)] = str(hv)
+
+            req_timeout = float(compat_cfg.get("timeout_seconds") or 90.0)
+            messages = []
+            if system_prompt:
+                messages.append({"role": "system", "content": system_prompt})
+            messages.append({"role": "user", "content": prompt})
+
+            req_body: Dict[str, Any] = {
+                "model": clean_model,
+                "messages": messages,
+                "stream": False,
+            }
+            if compat_cfg.get("temperature") is not None and compat_cfg.get("temperature") != "":
+                req_body["temperature"] = float(compat_cfg["temperature"])
+            else:
+                req_body["temperature"] = 0.1
+            if compat_cfg.get("top_p") is not None and compat_cfg.get("top_p") != "":
+                req_body["top_p"] = float(compat_cfg["top_p"])
+            if compat_cfg.get("max_tokens") is not None and compat_cfg.get("max_tokens") != "":
+                req_body["max_tokens"] = int(compat_cfg["max_tokens"])
+            if isinstance(compat_cfg.get("extra_body"), dict):
+                req_body.update(compat_cfg["extra_body"])
+
+            try:
+                async with httpx.AsyncClient(timeout=req_timeout) as client:
                     resp = await self._post_with_retry(
                         client,
-                        "https://api.groq.com/openai/v1/chat/completions",
-                        headers={"Authorization": f"Bearer {groq_key}"},
-                        json={
-                            "model": clean_model,
-                            "messages": messages,
-                            "temperature": 0.1
-                        }
+                        f"{compat_url}/chat/completions",
+                        headers=req_headers,
+                        json=req_body,
                     )
                     if resp.status_code == 200:
                         data = resp.json()
-                        content = data["choices"][0]["message"]["content"]
+                        choice_msg = (data.get("choices") or [{}])[0].get("message") or {}
+                        content = choice_msg.get("content") or ""
                         latency = (time.perf_counter() - t0) * 1000
                         parsed, valid, err_msg = _parse_and_check(content)
-                        usage = data.get("usage", {})
+                        usage = data.get("usage", {}) or {}
                         pt = usage.get("prompt_tokens", int(len(prompt) / 4))
                         ct = usage.get("completion_tokens", int(len(content) / 4))
                         return LLMResponse(
                             model_id=model_id,
-                            provider="groq",
+                            provider="openai_compatible",
                             raw_response=content,
                             parsed_json=parsed,
                             is_valid_json=valid,
                             latency_ms=latency,
                             prompt_tokens=pt,
                             completion_tokens=ct,
-                            estimated_cost_usd=(pt * 0.05 + ct * 0.08) / 1_000_000,
+                            estimated_cost_usd=0.0,
                             success=True,
                             error_message=err_msg,
                         )
-                    return self._api_error_response(model_id, "groq", t0, self._extract_http_error(resp), resp=resp)
+                    return self._api_error_response(model_id, "openai_compatible", t0, self._extract_http_error(resp), resp=resp)
             except Exception as exc:
-                return self._api_error_response(model_id, "groq", t0, f"{type(exc).__name__}: {exc}")
+                return self._api_error_response(model_id, "openai_compatible", t0, self._format_http_exception(exc, int(req_timeout)))
 
         # 6. Realistic Simulation Fallback (for unkeyed test models)
         await asyncio.sleep(0.12 + (0.08 if "7b" in model_id or "sonnet" in model_id else 0.04))

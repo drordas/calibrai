@@ -97,6 +97,7 @@ import {
   Download,
   Upload,
   HelpCircle,
+  AlertTriangle,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -349,6 +350,7 @@ export function App() {
   const [showAddModelsModal, setShowAddModelsModal] = useState<boolean>(false);
   const [showAddGtModal, setShowAddGtModal] = useState<boolean>(false);
   const [isRecalculating, setIsRecalculating] = useState<boolean>(false);
+  const [recalculateErrorMsg, setRecalculateErrorMsg] = useState<string | null>(null);
   const [wizardLoadKey, setWizardLoadKey] = useState<number>(0);
   const [initialLaunchConfig, setInitialLaunchConfig] = useState<{
     name?: string;
@@ -1009,7 +1011,7 @@ export function App() {
       handleInspectExperimentResults(updated);
     } catch (err) {
       console.error("Error al recalcular métricas:", err);
-      alert("Error al recalcular métricas del experimento.");
+      setRecalculateErrorMsg("Error al recalcular métricas del experimento.");
     } finally {
       setIsRecalculating(false);
     }
@@ -2646,6 +2648,36 @@ export function App() {
         onSelectVideo={setActiveVideoId}
         onClose={() => setActiveVideoId(null)}
       />
+
+      <Dialog
+        open={Boolean(recalculateErrorMsg)}
+        onOpenChange={(open) => {
+          if (!open) setRecalculateErrorMsg(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md bg-card border-border rounded-sm shadow-none">
+          <DialogHeader>
+            <DialogTitle className="font-serif text-base font-bold text-foreground flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-destructive" />
+              <span>{t("common.error")}</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground leading-relaxed pt-1">
+              {recalculateErrorMsg}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex items-center justify-end pt-3 border-t border-border">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setRecalculateErrorMsg(null)}
+              className="h-9 sm:h-8 text-xs rounded-sm border-border"
+            >
+              {t("common.close")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
     </div>
   );

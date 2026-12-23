@@ -55,7 +55,7 @@ export const LiveBenchmarkView: React.FC<LiveBenchmarkViewProps> = ({
             <CardDescription className="text-xs text-muted-foreground font-mono mt-0.5">
               {t("live.modelCounter", { current: modelIndex, total: totalModels })}{" "}
               <strong className="text-foreground">
-                {currentModel.split("/")[1] || currentModel}
+                {currentModel.split("/").pop() || currentModel}
               </strong>
             </CardDescription>
           </div>
@@ -82,13 +82,13 @@ export const LiveBenchmarkView: React.FC<LiveBenchmarkViewProps> = ({
         <div className="space-y-1">
           <div className="flex justify-between text-xs font-mono">
             <span className="text-muted-foreground">
-              {t("live.modelProgress", { model: currentModel.split("/")[1] || currentModel })}
+              {t("live.modelProgress", { model: currentModel.split("/").pop() || currentModel })}
             </span>
             <span className="font-semibold text-foreground">{modelProgress.toFixed(0)}%</span>
           </div>
           <Progress
             value={modelProgress}
-            aria-label={t("live.modelProgress", { model: currentModel.split("/")[1] || currentModel })}
+            aria-label={t("live.modelProgress", { model: currentModel.split("/").pop() || currentModel })}
             className="h-1.5 bg-muted [&>div]:bg-foreground"
           />
         </div>

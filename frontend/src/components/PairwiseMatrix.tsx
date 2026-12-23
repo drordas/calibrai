@@ -74,7 +74,7 @@ export const PairwiseMatrix: React.FC<PairwiseMatrixProps> = ({
       }
       return t("results.humanExpert");
     }
-    return m.split("/")[1] || m;
+    return m.split("/").pop() || m;
   };
 
   const getPair = (m1: string, m2: string): PairwiseComparison | undefined => {
@@ -160,7 +160,7 @@ export const PairwiseMatrix: React.FC<PairwiseMatrixProps> = ({
                     </Badge>
                   ) : (
                     <span className="block truncate max-w-[110px] mx-auto font-mono text-xs">
-                      {m.split("/")[1] || m}
+                      {m.split("/").pop() || m}
                     </span>
                   )}
                 </th>
@@ -177,7 +177,7 @@ export const PairwiseMatrix: React.FC<PairwiseMatrixProps> = ({
                       <span>{formatModelDisplayName(rowModel)}</span>
                     </Badge>
                   ) : (
-                    <span className="font-mono text-xs">{rowModel.split("/")[1] || rowModel}</span>
+                    <span className="font-mono text-xs">{rowModel.split("/").pop() || rowModel}</span>
                   )}
                 </th>
                 {allModels.map((colModel) => {

@@ -68,7 +68,7 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
         const profiles = await fetchConnectionProfiles().catch(() => []);
         const ollamaProfiles = profiles.filter((p) => p.provider?.toLowerCase() === "ollama");
         const cloudProfiles = profiles.filter((p) =>
-          ["openai", "gemini", "anthropic", "groq"].includes((p.provider || "").toLowerCase())
+          ["openai", "gemini", "anthropic", "openai_compatible"].includes((p.provider || "").toLowerCase())
         );
 
         const discoveryTasks: Promise<unknown>[] = [];

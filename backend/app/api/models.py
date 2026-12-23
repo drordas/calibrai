@@ -41,6 +41,8 @@ class DiscoverRemoteRequest(BaseModel):
     provider: str
     api_key: str = ""
     profile_id: Optional[int] = None
+    base_url: Optional[str] = None
+    config_json: Optional[dict] = None
 
 class DiscoverRemoteResponse(BaseModel):
     is_valid: bool
@@ -221,10 +223,14 @@ async def discover_remote(
 ):
     target_provider = req.provider
     target_key = req.api_key
+    target_base_url: Optional[str] = req.base_url
+    target_config: Optional[dict] = req.config_json
     if req.profile_id is not None:
         profile, _ = _resolve_profile_access(db, req.profile_id, current_user.id)
         target_provider = profile.provider
         target_key = decrypt_secret(profile.api_key or "")
+        target_base_url = (profile.ollama_url or "").strip() or None
+        target_config = profile.config_json if isinstance(profile.config_json, dict) else {}
     elif is_masked_secret(target_key):
         from backend.app.db.models import UserConfiguration
         from backend.app.core.security import decrypt_api_keys_dict
@@ -232,7 +238,9 @@ async def discover_remote(
         decrypted_keys = decrypt_api_keys_dict(uc.api_keys if uc else None)
         target_key = decrypted_keys.get(target_provider.strip().lower(), "")
 
-    is_valid, models, err = await llm_manager.discover_remote_models(target_provider, target_key)
+    is_valid, models, err = await llm_manager.discover_remote_models(
+        target_provider, target_key, base_url=target_base_url, config_json=target_config
+    )
     return DiscoverRemoteResponse(
         is_valid=is_valid,
         provider=target_provider,
@@ -247,6 +255,7 @@ class SaveConnectionProfileRequest(BaseModel):
     ollama_url: str = ""
     api_key: str = ""
     vram_gb: Optional[float] = None
+    config_json: Optional[dict] = None
 
 
 class ShareConnectionProfileRequest(BaseModel):
@@ -270,6 +279,7 @@ class ConnectionProfileOut(BaseModel):
     ollama_url: str
     api_key: str
     vram_gb: Optional[float] = None
+    config_json: Optional[dict] = None
     is_shared: bool = False
     is_shared_by_owner: bool = False
     owner_username: Optional[str] = None
@@ -292,6 +302,7 @@ def _serialize_profile(
         ollama_url="" if is_shared else (row.ollama_url or ""),
         api_key="" if is_shared else mask_secret(row.api_key or ""),
         vram_gb=max_vram_gb if is_shared else row.vram_gb,
+        config_json={} if is_shared else (row.config_json if isinstance(row.config_json, dict) else {}),
         is_shared=is_shared,
         is_shared_by_owner=is_shared_by_owner,
         owner_username=owner_username,
@@ -381,6 +392,9 @@ def create_connection_profile(
             raise HTTPException(status_code=400, detail="La URL de Ollama es obligatoria para este perfil.")
         if req.vram_gb is None or req.vram_gb <= 0:
             raise HTTPException(status_code=400, detail="Debes seleccionar la VRAM del sistema antes de guardar un perfil local.")
+    elif clean_provider == "openai_compatible":
+        if not clean_url:
+            raise HTTPException(status_code=400, detail="La Base URL es obligatoria para un conector OpenAI-compatible.")
     else:
         if not clean_key:
             raise HTTPException(status_code=400, detail="La API-Key es obligatoria para un perfil en la nube.")
@@ -389,9 +403,10 @@ def create_connection_profile(
         user_id=current_user.id,
         name=clean_name,
         provider=clean_provider,
-        ollama_url=clean_url if clean_provider == "ollama" else "",
-        api_key="" if clean_provider == "ollama" else encrypt_secret(clean_key),
+        ollama_url=clean_url.rstrip("/") if clean_provider in ("ollama", "openai_compatible") else "",
+        api_key="" if clean_provider == "ollama" else (encrypt_secret(clean_key) if clean_key else ""),
         vram_gb=float(req.vram_gb) if clean_provider == "ollama" and req.vram_gb is not None else None,
+        config_json=(req.config_json if isinstance(req.config_json, dict) else {}) if clean_provider == "openai_compatible" else {},
     )
     db.add(row)
     db.commit()
@@ -574,6 +589,14 @@ def update_connection_profile(
             ConnectionProfileShare.profile_id == profile_id,
             ConnectionProfileShare.max_vram_gb > float(req.vram_gb),
         ).update({ConnectionProfileShare.max_vram_gb: float(req.vram_gb)}, synchronize_session=False)
+    elif row.provider == "openai_compatible":
+        if not clean_url:
+            raise HTTPException(status_code=400, detail="La Base URL es obligatoria para un conector OpenAI-compatible.")
+        row.ollama_url = clean_url.rstrip("/")
+        if clean_key and not is_masked_secret(clean_key):
+            row.api_key = encrypt_secret(clean_key)
+        if req.config_json is not None and isinstance(req.config_json, dict):
+            row.config_json = req.config_json
     else:
         if not clean_key and not row.api_key:
             raise HTTPException(status_code=400, detail="La API-Key es obligatoria para un perfil en la nube.")

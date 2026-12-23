@@ -320,7 +320,7 @@
     "openai": "OpenAI",
     "gemini": "Google Gemini",
     "anthropic": "Anthropic",
-    "groq": "Groq",
+    "openai_compatible": "OpenAI-compatible",
     "ollamaUrl": "Ollama Server URL",
     "selectedCount": "{count} models selected",
     "noModelsSelected": "Select at least one model to proceed",

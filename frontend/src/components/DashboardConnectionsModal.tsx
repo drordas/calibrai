@@ -6,6 +6,7 @@ import {
   fetchConnectionProfiles,
   fetchProfileShares,
   revokeProfileShare,
+  saveConnectionProfile,
   shareConnectionProfile,
   updateConnectionProfile,
 } from "../services/api";
@@ -39,6 +40,7 @@ import {
   Lock,
   Pencil,
   Plug,
+  Plus,
   Server,
   Share2,
   Trash2,
@@ -67,6 +69,13 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
   const [editUrl, setEditUrl] = useState("");
   const [editApiKey, setEditApiKey] = useState("");
   const [editVramGb, setEditVramGb] = useState("");
+  const [editOrgId, setEditOrgId] = useState("");
+  const [editProjectId, setEditProjectId] = useState("");
+  const [editTimeout, setEditTimeout] = useState("90");
+  const [editTemperature, setEditTemperature] = useState("0.1");
+  const [editTopP, setEditTopP] = useState("1.0");
+  const [editExtraHeaders, setEditExtraHeaders] = useState("");
+  const [editExtraBody, setEditExtraBody] = useState("");
   const [showEditKey, setShowEditKey] = useState(false);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
@@ -78,6 +87,144 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
   const [isSharing, setIsSharing] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
   const [sharedAccessTarget, setSharedAccessTarget] = useState<ConnectionProfileItem | null>(null);
+
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newProvider, setNewProvider] = useState("ollama");
+  const [newUrl, setNewUrl] = useState("http://localhost:11434");
+  const [newApiKey, setNewApiKey] = useState("");
+  const [newVramGb, setNewVramGb] = useState("");
+  const [newOrgId, setNewOrgId] = useState("");
+  const [newProjectId, setNewProjectId] = useState("");
+  const [newTimeout, setNewTimeout] = useState("90");
+  const [newTemperature, setNewTemperature] = useState("0.1");
+  const [newTopP, setNewTopP] = useState("1.0");
+  const [newExtraHeaders, setNewExtraHeaders] = useState("");
+  const [newExtraBody, setNewExtraBody] = useState("");
+  const [showNewKey, setShowNewKey] = useState(false);
+  const [isCreating, setIsCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+
+  const handleOpenCreate = () => {
+    setNewName("");
+    setNewProvider("ollama");
+    setNewUrl("http://localhost:11434");
+    setNewApiKey("");
+    setNewVramGb("");
+    setNewOrgId("");
+    setNewProjectId("");
+    setNewTimeout("90");
+    setNewTemperature("0.1");
+    setNewTopP("1.0");
+    setNewExtraHeaders("");
+    setNewExtraBody("");
+    setShowNewKey(false);
+    setCreateError(null);
+    setShowCreateModal(true);
+  };
+
+  const handleConfirmCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreateError(null);
+
+    const cleanName = newName.trim();
+    if (!cleanName) {
+      setCreateError("El nombre del perfil no puede estar vacío.");
+      return;
+    }
+
+    let payloadUrl = "";
+    let payloadKey = "";
+    let payloadVram: number | null = null;
+    let payloadConfig: Record<string, any> | null = null;
+
+    if (newProvider === "ollama") {
+      payloadUrl = newUrl.trim();
+      if (!payloadUrl) {
+        setCreateError("La URL de Ollama es obligatoria.");
+        return;
+      }
+      if (newVramGb.trim()) {
+        const parsed = parseFloat(newVramGb);
+        if (isNaN(parsed) || parsed <= 0) {
+          setCreateError("La VRAM debe ser un número positivo.");
+          return;
+        }
+        payloadVram = parsed;
+      }
+    } else if (newProvider === "openai_compatible") {
+      payloadUrl = newUrl.trim().replace(/\/+$/, "");
+      if (!payloadUrl) {
+        setCreateError("La Base URL es obligatoria para OpenAI-compatible (ej. https://integrate.api.nvidia.com/v1).");
+        return;
+      }
+      payloadKey = newApiKey.trim();
+
+      let parsedHeaders: Record<string, string> | undefined;
+      if (newExtraHeaders.trim()) {
+        try {
+          const obj = JSON.parse(newExtraHeaders);
+          if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+            setCreateError("Cabeceras HTTP extra debe ser un objeto JSON válido.");
+            return;
+          }
+          parsedHeaders = obj;
+        } catch {
+          setCreateError("Cabeceras HTTP extra no tiene formato JSON válido.");
+          return;
+        }
+      }
+
+      let parsedBody: Record<string, any> | undefined;
+      if (newExtraBody.trim()) {
+        try {
+          const obj = JSON.parse(newExtraBody);
+          if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+            setCreateError("Parámetros extra body debe ser un objeto JSON válido.");
+            return;
+          }
+          parsedBody = obj;
+        } catch {
+          setCreateError("Parámetros extra body no tiene formato JSON válido.");
+          return;
+        }
+      }
+
+      payloadConfig = {
+        ...(newOrgId.trim() ? { organization: newOrgId.trim() } : {}),
+        ...(newProjectId.trim() ? { project: newProjectId.trim() } : {}),
+        ...(newTimeout.trim() && !isNaN(Number(newTimeout)) ? { timeout_seconds: Number(newTimeout) } : {}),
+        ...(newTemperature.trim() && !isNaN(Number(newTemperature)) ? { temperature: Number(newTemperature) } : {}),
+        ...(newTopP.trim() && !isNaN(Number(newTopP)) ? { top_p: Number(newTopP) } : {}),
+        ...(parsedHeaders ? { extra_headers: parsedHeaders } : {}),
+        ...(parsedBody ? { extra_body: parsedBody } : {}),
+      };
+    } else {
+      payloadKey = newApiKey.trim();
+      if (!payloadKey) {
+        setCreateError("La API Key es obligatoria para este proveedor.");
+        return;
+      }
+    }
+
+    setIsCreating(true);
+    try {
+      await saveConnectionProfile({
+        name: cleanName,
+        provider: newProvider,
+        ollama_url: payloadUrl,
+        api_key: payloadKey,
+        vram_gb: payloadVram,
+        config_json: payloadConfig,
+      });
+      setShowCreateModal(false);
+      await loadProfiles();
+    } catch (err: any) {
+      setCreateError(err?.message || "Error al guardar el nuevo perfil de conexión.");
+    } finally {
+      setIsCreating(false);
+    }
+  };
 
   const loadProfiles = useCallback(async () => {
     setLoading(true);
@@ -163,6 +310,14 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
     setEditUrl(profile.ollama_url || "");
     setEditApiKey(profile.api_key || "");
     setEditVramGb(profile.vram_gb != null ? String(profile.vram_gb) : "");
+    const cfg = profile.config_json && typeof profile.config_json === "object" ? profile.config_json : {};
+    setEditOrgId(cfg.organization ? String(cfg.organization) : "");
+    setEditProjectId(cfg.project ? String(cfg.project) : "");
+    setEditTimeout(cfg.timeout_seconds != null ? String(cfg.timeout_seconds) : "90");
+    setEditTemperature(cfg.temperature != null ? String(cfg.temperature) : "0.1");
+    setEditTopP(cfg.top_p != null ? String(cfg.top_p) : "1.0");
+    setEditExtraHeaders(cfg.extra_headers ? JSON.stringify(cfg.extra_headers, null, 2) : "");
+    setEditExtraBody(cfg.extra_body ? JSON.stringify(cfg.extra_body, null, 2) : "");
     setShowEditKey(false);
     setEditError(null);
   };
@@ -179,6 +334,10 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
     }
 
     let parsedVram: number | null = null;
+    let payloadUrl = "";
+    let payloadKey = "";
+    let payloadConfig: Record<string, any> | null = null;
+
     if (editTarget.provider === "ollama") {
       if (!editUrl.trim()) {
         setEditError("La URL de Ollama es obligatoria.");
@@ -190,9 +349,56 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
         return;
       }
       parsedVram = v;
-    } else if (!editApiKey.trim()) {
-      setEditError("La API-Key es obligatoria.");
-      return;
+      payloadUrl = editUrl.trim();
+    } else if (editTarget.provider === "openai_compatible") {
+      payloadUrl = editUrl.trim().replace(/\/+$/, "");
+      if (!payloadUrl) {
+        setEditError("La Base URL es obligatoria para OpenAI-compatible.");
+        return;
+      }
+      payloadKey = editApiKey.trim();
+
+      let parsedHeaders: Record<string, string> | undefined;
+      if (editExtraHeaders.trim()) {
+        try {
+          const obj = JSON.parse(editExtraHeaders);
+          if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+            setEditError("Cabeceras HTTP extra debe ser un objeto JSON válido.");
+            return;
+          }
+          parsedHeaders = obj;
+        } catch {
+          setEditError("Cabeceras HTTP extra no tiene formato JSON válido.");
+          return;
+        }
+      }
+
+      let parsedBody: Record<string, any> | undefined;
+      if (editExtraBody.trim()) {
+        try {
+          const obj = JSON.parse(editExtraBody);
+          if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+            setEditError("Parámetros extra body debe ser un objeto JSON válido.");
+            return;
+          }
+          parsedBody = obj;
+        } catch {
+          setEditError("Parámetros extra body no tiene formato JSON válido.");
+          return;
+        }
+      }
+
+      payloadConfig = {
+        ...(editOrgId.trim() ? { organization: editOrgId.trim() } : {}),
+        ...(editProjectId.trim() ? { project: editProjectId.trim() } : {}),
+        ...(editTimeout.trim() && !isNaN(Number(editTimeout)) ? { timeout_seconds: Number(editTimeout) } : {}),
+        ...(editTemperature.trim() && !isNaN(Number(editTemperature)) ? { temperature: Number(editTemperature) } : {}),
+        ...(editTopP.trim() && !isNaN(Number(editTopP)) ? { top_p: Number(editTopP) } : {}),
+        ...(parsedHeaders ? { extra_headers: parsedHeaders } : {}),
+        ...(parsedBody ? { extra_body: parsedBody } : {}),
+      };
+    } else {
+      payloadKey = editApiKey.trim();
     }
 
     setIsSavingEdit(true);
@@ -200,9 +406,10 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
       const updated = await updateConnectionProfile(editTarget.id, {
         name: cleanName,
         provider: editTarget.provider,
-        ollama_url: editTarget.provider === "ollama" ? editUrl.trim() : "",
-        api_key: editTarget.provider === "ollama" ? "" : editApiKey.trim(),
+        ollama_url: payloadUrl,
+        api_key: payloadKey,
         vram_gb: parsedVram,
+        config_json: payloadConfig,
       });
       setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
       setEditTarget(null);
@@ -240,7 +447,7 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
         }`}
       >
         {isOllama ? <Server className="w-3 h-3" /> : <Cloud className="w-3 h-3" />}
-        <span>{isOllama ? "Ollama" : provider.toUpperCase()}</span>
+        <span>{isOllama ? "Ollama" : provider === "openai_compatible" ? "OPENAI-COMPAT" : provider.toUpperCase()}</span>
       </Badge>
     );
   };
@@ -319,7 +526,7 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
                             </TableCell>
                             <TableCell>{renderProviderBadge(p.provider)}</TableCell>
                             <TableCell className="text-[11px] font-mono text-muted-foreground max-w-[240px] truncate">
-                              {p.provider === "ollama"
+                              {p.provider === "ollama" || p.provider === "openai_compatible"
                                 ? p.ollama_url
                                 : p.api_key.includes("••••")
                                 ? p.api_key
@@ -429,6 +636,328 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
               </TabsContent>
             </Tabs>
           )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-border">
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleOpenCreate}
+              className="h-9 sm:h-8 text-xs rounded-sm bg-primary text-primary-foreground hover:bg-primary/90 gap-1.5"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Nueva Conexión</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onClose}
+              className="h-9 sm:h-8 text-xs rounded-sm border-border"
+            >
+              Cerrar
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Create New Connection Sub-Modal */}
+      <Dialog
+        open={showCreateModal}
+        onOpenChange={(open) => {
+          if (!open && !isCreating) setShowCreateModal(false);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg max-h-[88vh] overflow-y-auto bg-card border-border">
+          <DialogHeader>
+            <DialogTitle className="text-sm font-serif font-bold flex items-center gap-2">
+              <Plus className="w-4 h-4 text-primary" />
+              <span>Nueva Conexión</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Añade un perfil local (Ollama), en la nube (OpenAI, Gemini, Anthropic) o cualquier endpoint OpenAI-compatible (NVIDIA NIM, OpenRouter, vLLM, Groq, etc.).
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleConfirmCreate} className="space-y-3">
+            {createError && (
+              <div className="p-2 rounded-sm border border-destructive/40 bg-destructive/10 text-destructive text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{createError}</span>
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <Label htmlFor="new-conn-name" className="text-xs">
+                Nombre del perfil
+              </Label>
+              <Input
+                id="new-conn-name"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Ej. Mi Ollama Local / OpenAI Equipo"
+                className="h-9 sm:h-8 text-xs"
+                disabled={isCreating}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="new-conn-provider" className="text-xs">
+                Proveedor
+              </Label>
+              <select
+                id="new-conn-provider"
+                value={newProvider}
+                onChange={(e) => {
+                  const nextProv = e.target.value;
+                  setNewProvider(nextProv);
+                  setCreateError(null);
+                  if (nextProv === "ollama") {
+                    setNewUrl("http://localhost:11434");
+                  } else if (nextProv === "openai_compatible") {
+                    setNewUrl("");
+                  }
+                }}
+                disabled={isCreating}
+                className="flex h-9 sm:h-8 w-full rounded-sm border border-input bg-background px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                <option value="ollama">Ollama (local)</option>
+                <option value="openai">OpenAI</option>
+                <option value="gemini">Google Gemini</option>
+                <option value="anthropic">Anthropic (Claude)</option>
+                <option value="openai_compatible">OpenAI-compatible (NVIDIA NIM, OpenRouter, vLLM, Groq...)</option>
+              </select>
+            </div>
+
+            {newProvider === "ollama" ? (
+              <>
+                <div className="space-y-1">
+                  <Label htmlFor="new-conn-url" className="text-xs">
+                    URL de Ollama
+                  </Label>
+                  <Input
+                    id="new-conn-url"
+                    value={newUrl}
+                    onChange={(e) => setNewUrl(e.target.value)}
+                    placeholder="http://localhost:11434"
+                    className="h-9 sm:h-8 text-xs font-mono"
+                    disabled={isCreating}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="new-conn-vram" className="text-xs">
+                    VRAM disponible (GB, opcional)
+                  </Label>
+                  <Input
+                    id="new-conn-vram"
+                    type="number"
+                    step="0.5"
+                    min="0.5"
+                    value={newVramGb}
+                    onChange={(e) => setNewVramGb(e.target.value)}
+                    placeholder="Ej. 24"
+                    className="h-9 sm:h-8 text-xs font-mono"
+                    disabled={isCreating}
+                  />
+                </div>
+              </>
+            ) : newProvider === "openai_compatible" ? (
+              <div className="space-y-3 pt-1">
+                <div className="space-y-1">
+                  <Label htmlFor="new-conn-base-url" className="text-xs">
+                    Base URL
+                  </Label>
+                  <Input
+                    id="new-conn-base-url"
+                    value={newUrl}
+                    onChange={(e) => setNewUrl(e.target.value)}
+                    placeholder="https://integrate.api.nvidia.com/v1"
+                    className="h-9 sm:h-8 text-xs font-mono"
+                    disabled={isCreating}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <Label htmlFor="new-conn-compat-key" className="text-xs">
+                    API Key (opcional para servidores locales)
+                  </Label>
+                  <div className="relative">
+                    <Input
+                      id="new-conn-compat-key"
+                      type={showNewKey ? "text" : "password"}
+                      value={newApiKey}
+                      onChange={(e) => setNewApiKey(e.target.value)}
+                      placeholder="nvapi-... / sk-..."
+                      className="h-9 sm:h-8 text-xs font-mono pr-9"
+                      disabled={isCreating}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewKey((prev) => !prev)}
+                      aria-label={showNewKey ? "Ocultar API Key" : "Mostrar API Key"}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    >
+                      {showNewKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <Label htmlFor="new-conn-org" className="text-xs">
+                      Organization ID (opcional)
+                    </Label>
+                    <Input
+                      id="new-conn-org"
+                      value={newOrgId}
+                      onChange={(e) => setNewOrgId(e.target.value)}
+                      placeholder="org-..."
+                      className="h-9 sm:h-8 text-xs font-mono"
+                      disabled={isCreating}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="new-conn-project" className="text-xs">
+                      Project ID (opcional)
+                    </Label>
+                    <Input
+                      id="new-conn-project"
+                      value={newProjectId}
+                      onChange={(e) => setNewProjectId(e.target.value)}
+                      placeholder="proj_..."
+                      className="h-9 sm:h-8 text-xs font-mono"
+                      disabled={isCreating}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="space-y-1">
+                    <Label htmlFor="new-conn-timeout" className="text-xs">
+                      Timeout (s)
+                    </Label>
+                    <Input
+                      id="new-conn-timeout"
+                      type="number"
+                      min="5"
+                      value={newTimeout}
+                      onChange={(e) => setNewTimeout(e.target.value)}
+                      className="h-9 sm:h-8 text-xs font-mono"
+                      disabled={isCreating}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="new-conn-temp" className="text-xs">
+                      Temperature
+                    </Label>
+                    <Input
+                      id="new-conn-temp"
+                      type="number"
+                      step="0.05"
+                      min="0"
+                      max="2"
+                      value={newTemperature}
+                      onChange={(e) => setNewTemperature(e.target.value)}
+                      className="h-9 sm:h-8 text-xs font-mono"
+                      disabled={isCreating}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="new-conn-top-p" className="text-xs">
+                      Top P
+                    </Label>
+                    <Input
+                      id="new-conn-top-p"
+                      type="number"
+                      step="0.05"
+                      min="0"
+                      max="1"
+                      value={newTopP}
+                      onChange={(e) => setNewTopP(e.target.value)}
+                      className="h-9 sm:h-8 text-xs font-mono"
+                      disabled={isCreating}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <Label htmlFor="new-conn-headers" className="text-xs">
+                    Cabeceras HTTP extra (JSON, opcional)
+                  </Label>
+                  <textarea
+                    id="new-conn-headers"
+                    rows={2}
+                    value={newExtraHeaders}
+                    onChange={(e) => setNewExtraHeaders(e.target.value)}
+                    placeholder='{"HTTP-Referer": "https://tu-app.com", "X-Title": "CalibrAI"}'
+                    disabled={isCreating}
+                    className="flex w-full rounded-sm border border-input bg-background px-2.5 py-1.5 text-xs font-mono text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <Label htmlFor="new-conn-extra-body" className="text-xs">
+                    Parámetros extra body (JSON, opcional)
+                  </Label>
+                  <textarea
+                    id="new-conn-extra-body"
+                    rows={2}
+                    value={newExtraBody}
+                    onChange={(e) => setNewExtraBody(e.target.value)}
+                    placeholder='{"chat_template_kwargs": {"enable_thinking": false}}'
+                    disabled={isCreating}
+                    className="flex w-full rounded-sm border border-input bg-background px-2.5 py-1.5 text-xs font-mono text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <Label htmlFor="new-conn-key" className="text-xs">
+                  API Key
+                </Label>
+                <div className="relative">
+                  <Input
+                    id="new-conn-key"
+                    type={showNewKey ? "text" : "password"}
+                    value={newApiKey}
+                    onChange={(e) => setNewApiKey(e.target.value)}
+                    placeholder="Pega tu API Key"
+                    className="h-9 sm:h-8 text-xs font-mono pr-9"
+                    disabled={isCreating}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewKey((prev) => !prev)}
+                    aria-label={showNewKey ? "Ocultar API Key" : "Mostrar API Key"}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    {showNewKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-border">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isCreating}
+                onClick={() => setShowCreateModal(false)}
+                className="h-9 sm:h-8 text-xs"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={isCreating}
+                className="h-9 sm:h-8 text-xs gap-1.5"
+              >
+                {isCreating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                <span>{isCreating ? "Guardando..." : "Guardar conexión"}</span>
+              </Button>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
 
@@ -524,14 +1053,20 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
 
       {/* Edit Connection Profile Dialog (Owner Only) */}
       <Dialog open={Boolean(editTarget)} onOpenChange={(open) => !open && setEditTarget(null)}>
-        <DialogContent className="sm:max-w-md bg-card border-border">
+        <DialogContent className="sm:max-w-lg max-h-[88vh] overflow-y-auto bg-card border-border">
           <DialogHeader>
             <DialogTitle className="text-sm font-bold flex items-center gap-2">
               <Pencil className="w-4 h-4 text-primary" />
               <span>Editar perfil de conexión</span>
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Actualiza los datos de tu perfil {editTarget?.provider === "ollama" ? "Ollama" : editTarget?.provider.toUpperCase()}.
+              Actualiza todos los datos de tu perfil{" "}
+              {editTarget?.provider === "ollama"
+                ? "Ollama"
+                : editTarget?.provider === "openai_compatible"
+                ? "OpenAI-compatible"
+                : editTarget?.provider.toUpperCase()}
+              .
             </DialogDescription>
           </DialogHeader>
 
@@ -579,6 +1114,139 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
                   />
                 </div>
               </>
+            ) : editTarget?.provider === "openai_compatible" ? (
+              <div className="space-y-3">
+                <div className="space-y-1">
+                  <Label htmlFor="edit-conn-base-url" className="text-xs font-semibold">
+                    Base URL
+                  </Label>
+                  <Input
+                    id="edit-conn-base-url"
+                    value={editUrl}
+                    onChange={(e) => setEditUrl(e.target.value)}
+                    placeholder="https://integrate.api.nvidia.com/v1"
+                    className="text-xs font-mono h-9 sm:h-8"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="edit-conn-compat-key" className="text-xs font-semibold">
+                    API-Key (opcional para servidores locales)
+                  </Label>
+                  <div className="relative">
+                    <Input
+                      id="edit-conn-compat-key"
+                      type={showEditKey ? "text" : "password"}
+                      value={editApiKey}
+                      onChange={(e) => setEditApiKey(e.target.value)}
+                      className="text-xs font-mono h-9 sm:h-8 pr-9"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowEditKey((prev) => !prev)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    >
+                      {showEditKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <Label htmlFor="edit-conn-org" className="text-xs">
+                      Organization ID (opcional)
+                    </Label>
+                    <Input
+                      id="edit-conn-org"
+                      value={editOrgId}
+                      onChange={(e) => setEditOrgId(e.target.value)}
+                      placeholder="org-..."
+                      className="text-xs font-mono h-9 sm:h-8"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="edit-conn-project" className="text-xs">
+                      Project ID (opcional)
+                    </Label>
+                    <Input
+                      id="edit-conn-project"
+                      value={editProjectId}
+                      onChange={(e) => setEditProjectId(e.target.value)}
+                      placeholder="proj_..."
+                      className="text-xs font-mono h-9 sm:h-8"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="space-y-1">
+                    <Label htmlFor="edit-conn-timeout" className="text-xs">
+                      Timeout (s)
+                    </Label>
+                    <Input
+                      id="edit-conn-timeout"
+                      type="number"
+                      min="5"
+                      value={editTimeout}
+                      onChange={(e) => setEditTimeout(e.target.value)}
+                      className="text-xs font-mono h-9 sm:h-8"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="edit-conn-temp" className="text-xs">
+                      Temperature
+                    </Label>
+                    <Input
+                      id="edit-conn-temp"
+                      type="number"
+                      step="0.05"
+                      min="0"
+                      max="2"
+                      value={editTemperature}
+                      onChange={(e) => setEditTemperature(e.target.value)}
+                      className="text-xs font-mono h-9 sm:h-8"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="edit-conn-top-p" className="text-xs">
+                      Top P
+                    </Label>
+                    <Input
+                      id="edit-conn-top-p"
+                      type="number"
+                      step="0.05"
+                      min="0"
+                      max="1"
+                      value={editTopP}
+                      onChange={(e) => setEditTopP(e.target.value)}
+                      className="text-xs font-mono h-9 sm:h-8"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="edit-conn-headers" className="text-xs">
+                    Cabeceras HTTP extra (JSON, opcional)
+                  </Label>
+                  <textarea
+                    id="edit-conn-headers"
+                    rows={2}
+                    value={editExtraHeaders}
+                    onChange={(e) => setEditExtraHeaders(e.target.value)}
+                    placeholder='{"HTTP-Referer": "https://tu-app.com", "X-Title": "CalibrAI"}'
+                    className="flex w-full rounded-sm border border-input bg-background px-2.5 py-1.5 text-xs font-mono text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="edit-conn-extra-body" className="text-xs">
+                    Parámetros extra body (JSON, opcional)
+                  </Label>
+                  <textarea
+                    id="edit-conn-extra-body"
+                    rows={2}
+                    value={editExtraBody}
+                    onChange={(e) => setEditExtraBody(e.target.value)}
+                    placeholder='{"chat_template_kwargs": {"enable_thinking": false}}'
+                    className="flex w-full rounded-sm border border-input bg-background px-2.5 py-1.5 text-xs font-mono text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  />
+                </div>
+              </div>
             ) : (
               <div className="space-y-1.5">
                 <Label htmlFor="edit-conn-key" className="text-xs font-semibold">
@@ -590,6 +1258,7 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
                     type={showEditKey ? "text" : "password"}
                     value={editApiKey}
                     onChange={(e) => setEditApiKey(e.target.value)}
+                    placeholder="Pega una nueva API-Key para reemplazar la actual"
                     className="text-xs font-mono h-9 pr-9"
                   />
                   <button
@@ -600,6 +1269,9 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
                     {showEditKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                   </button>
                 </div>
+                <p className="text-[10px] text-muted-foreground">
+                  Pega una nueva clave para sustituirla o déjala como está para conservar la actual.
+                </p>
               </div>
             )}
 

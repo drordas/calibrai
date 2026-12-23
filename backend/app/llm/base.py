@@ -24,7 +24,7 @@ class LLMResponse(BaseModel):
 class ModelCatalogItem(BaseModel):
     id: str
     name: str
-    provider: str  # "ollama", "openai", "gemini", "anthropic", "groq", "sim"
+    provider: str  # "ollama", "openai", "gemini", "anthropic", "openai_compatible", "sim"
     is_local: bool
     context_window: int = 8192
     cost_per_million_input: float = 0.0

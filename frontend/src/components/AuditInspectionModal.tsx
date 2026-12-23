@@ -136,7 +136,7 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
     let filename = `auditoria_${config.experimentId}.csv`;
 
     if (config.type === "model" && modelAudit) {
-      const modelLabel = config.modelName || config.modelId.split("/")[1] || config.modelId;
+      const modelLabel = config.modelName || config.modelId.split("/").pop() || config.modelId;
       const safeModelSlug = modelLabel.replace(/[^a-zA-Z0-9_-]/g, "_");
       const defaultIdCol = modelAudit.id_column || "ID";
 
@@ -222,8 +222,8 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
         }
       }
     } else if (config.type === "pairwise" && pairwiseAudit) {
-      const modelALabel = config.modelAName || config.modelA.split("/")[1] || config.modelA;
-      const modelBLabel = config.modelBName || config.modelB.split("/")[1] || config.modelB;
+      const modelALabel = config.modelAName || config.modelA.split("/").pop() || config.modelA;
+      const modelBLabel = config.modelBName || config.modelB.split("/").pop() || config.modelB;
       const safeASlug = modelALabel.replace(/[^a-zA-Z0-9_-]/g, "_");
       const safeBSlug = modelBLabel.replace(/[^a-zA-Z0-9_-]/g, "_");
       const defaultIdCol = pairwiseAudit.id_column || "ID";
@@ -335,8 +335,8 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
               <div>
                 <DialogTitle className="text-base font-bold text-foreground">
                   {isModelMode
-                    ? `Auditoría de Errores: ${config.modelName || config.modelId.split("/")[1] || config.modelId}`
-                    : `Discrepancias: ${config.modelAName || config.modelA.split("/")[1] || config.modelA} vs ${config.modelBName || config.modelB.split("/")[1] || config.modelB}`}
+                    ? `Auditoría de Errores: ${config.modelName || config.modelId.split("/").pop() || config.modelId}`
+                    : `Discrepancias: ${config.modelAName || config.modelA.split("/").pop() || config.modelA} vs ${config.modelBName || config.modelB.split("/").pop() || config.modelB}`}
                 </DialogTitle>
                 <DialogDescription className="text-xs text-muted-foreground mt-0.5">
                   {isModelMode
@@ -1118,13 +1118,13 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
 
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 {renderRaterBox(
-                                  config.modelAName || config.modelA.split("/")[1] || config.modelA,
+                                  config.modelAName || config.modelA.split("/").pop() || config.modelA,
                                   isHumanA,
                                   diff.model_a_val,
                                   typedA
                                 )}
                                 {renderRaterBox(
-                                  config.modelBName || config.modelB.split("/")[1] || config.modelB,
+                                  config.modelBName || config.modelB.split("/").pop() || config.modelB,
                                   isHumanB,
                                   diff.model_b_val,
                                   typedB

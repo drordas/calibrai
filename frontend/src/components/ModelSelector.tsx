@@ -64,6 +64,7 @@ import {
   calculateContextSize,
   fetchConnectionProfiles,
   saveConnectionProfile,
+  updateConnectionProfile,
   deleteConnectionProfile,
   fetchProfileShares,
   shareConnectionProfile,
@@ -218,7 +219,9 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     open: boolean;
     provider: string;
     value: string;
+    existingProfile?: ConnectionProfileItem | null;
   } | null>(null);
+  const [saveProfileMode, setSaveProfileMode] = useState<"new" | "overwrite">("new");
   const [profileNameInput, setProfileNameInput] = useState<string>("");
   const [isSavingProfile, setIsSavingProfile] = useState<boolean>(false);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -240,9 +243,20 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
   }, []);
 
   const handleOpenSaveProfile = (provider: string, value: string) => {
-    setProfileNameInput("");
+    const candidate =
+      provider === "ollama"
+        ? activeLocalProfile
+        : activeCloudProfiles[provider] || null;
+    const editableExisting = candidate && !candidate.is_shared ? candidate : null;
+    setSaveProfileMode(editableExisting ? "overwrite" : "new");
+    setProfileNameInput(editableExisting ? editableExisting.name : "");
     setProfileError(null);
-    setSaveProfileModal({ open: true, provider, value: value.trim() });
+    setSaveProfileModal({
+      open: true,
+      provider,
+      value: value.trim(),
+      existingProfile: editableExisting,
+    });
   };
 
   const handleConfirmSaveProfile = async (e: React.FormEvent) => {
@@ -260,14 +274,63 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     setIsSavingProfile(true);
     setProfileError(null);
     try {
-      const created = await saveConnectionProfile({
+      const payload = {
         name: cleanName,
         provider: saveProfileModal.provider,
-        ollama_url: saveProfileModal.provider === "ollama" ? saveProfileModal.value : "",
+        ollama_url:
+          saveProfileModal.provider === "ollama"
+            ? saveProfileModal.value
+            : saveProfileModal.provider === "openai_compatible"
+            ? compatBaseUrl.trim().replace(/\/+$/, "")
+            : "",
         api_key: saveProfileModal.provider === "ollama" ? "" : saveProfileModal.value,
         vram_gb: saveProfileModal.provider === "ollama" ? systemVramGb : null,
-      });
-      setConnectionProfiles((prev) => [created, ...prev]);
+        config_json: (() => {
+          if (saveProfileModal.provider !== "openai_compatible") return null;
+          const prevCfg =
+            saveProfileMode === "overwrite" &&
+            saveProfileModal.existingProfile?.config_json &&
+            typeof saveProfileModal.existingProfile.config_json === "object"
+              ? { ...saveProfileModal.existingProfile.config_json }
+              : {};
+          if (!compatExtraBody.trim()) {
+            delete prevCfg.extra_body;
+            return Object.keys(prevCfg).length > 0 ? prevCfg : null;
+          }
+          try {
+            const parsed = JSON.parse(compatExtraBody);
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+              prevCfg.extra_body = parsed;
+            }
+            return prevCfg;
+          } catch {
+            return Object.keys(prevCfg).length > 0 ? prevCfg : null;
+          }
+        })(),
+      };
+
+      if (saveProfileMode === "overwrite" && saveProfileModal.existingProfile) {
+        const updated = await updateConnectionProfile(
+          saveProfileModal.existingProfile.id,
+          payload
+        );
+        setConnectionProfiles((prev) =>
+          prev.map((p) => (p.id === updated.id ? updated : p))
+        );
+        if (updated.provider === "ollama") {
+          setActiveLocalProfile(updated);
+        } else {
+          setActiveCloudProfiles((prev) => ({ ...prev, [updated.provider]: updated }));
+        }
+      } else {
+        const created = await saveConnectionProfile(payload);
+        setConnectionProfiles((prev) => [created, ...prev]);
+        if (created.provider === "ollama") {
+          setActiveLocalProfile(created);
+        } else {
+          setActiveCloudProfiles((prev) => ({ ...prev, [created.provider]: created }));
+        }
+      }
       setSaveProfileModal(null);
       setProfileNameInput("");
     } catch (err: any) {
@@ -604,7 +667,9 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
   }, []);
 
   // Cloud API discovery states (never auto-load saved connections; user loads profile manually)
-  const [selectedCloudProvider, setSelectedCloudProvider] = useState<"openai" | "gemini" | "anthropic" | "groq">("openai");
+  const [selectedCloudProvider, setSelectedCloudProvider] = useState<"openai" | "gemini" | "anthropic" | "openai_compatible">("openai");
+  const [compatBaseUrl, setCompatBaseUrl] = useState<string>("");
+  const [compatExtraBody, setCompatExtraBody] = useState<string>("");
   const [currentKeyInput, setCurrentKeyInput] = useState<string>("");
   const [showKeyText, setShowKeyText] = useState<boolean>(false);
   const [discoveringRemote, setDiscoveringRemote] = useState<boolean>(false);
@@ -621,10 +686,18 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
   }, [selectedModelIds, setSelectedModelIds]);
 
   // When switching cloud provider, clear key input unless user explicitly loads a profile
-  const handleSelectCloudProvider = (provider: "openai" | "gemini" | "anthropic" | "groq") => {
+  const handleSelectCloudProvider = (provider: "openai" | "gemini" | "anthropic" | "openai_compatible") => {
     setSelectedCloudProvider(provider);
     const loadedProfile = activeCloudProfiles[provider];
     setCurrentKeyInput(loadedProfile && !loadedProfile.is_shared ? loadedProfile.api_key || "" : "");
+    if (provider === "openai_compatible") {
+      setCompatBaseUrl(loadedProfile && !loadedProfile.is_shared ? loadedProfile.ollama_url || "" : "");
+      setCompatExtraBody(
+        loadedProfile && !loadedProfile.is_shared && loadedProfile.config_json?.extra_body
+          ? JSON.stringify(loadedProfile.config_json.extra_body, null, 2)
+          : ""
+      );
+    }
     setRemoteError(null);
     setRemoteSuccessMsg(null);
     setRemoteDiscoveredModels([]);
@@ -707,8 +780,21 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
       overrideProfile && !overrideProfile.is_shared
         ? overrideProfile.api_key || ""
         : currentKeyInput;
-    if (!isSharedCloud && !keyToUse.trim()) {
+    const isCompat = selectedCloudProvider === "openai_compatible";
+    const baseUrlToUse =
+      overrideProfile && !overrideProfile.is_shared
+        ? overrideProfile.ollama_url || ""
+        : compatBaseUrl;
+    const cfgToUse =
+      overrideProfile && !overrideProfile.is_shared
+        ? overrideProfile.config_json || null
+        : null;
+    if (!isSharedCloud && !isCompat && !keyToUse.trim()) {
       setRemoteError(t("models.enterApiKeyPrompt", { provider: selectedCloudProvider.toUpperCase() }));
+      return;
+    }
+    if (!isSharedCloud && isCompat && !baseUrlToUse.trim()) {
+      setRemoteError("Debes configurar la Base URL del conector OpenAI-compatible (ej. https://integrate.api.nvidia.com/v1).");
       return;
     }
 
@@ -716,9 +802,17 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     setRemoteError(null);
     setRemoteSuccessMsg(null);
     try {
-      const res = isSharedCloud && sharedCloud
+      const res = overrideProfile && !overrideProfile.is_shared && overrideProfile.id
+        ? await discoverRemoteModels(selectedCloudProvider, "", overrideProfile.id)
+        : isSharedCloud && sharedCloud
         ? await discoverRemoteModels(selectedCloudProvider, "", sharedCloud.id)
-        : await discoverRemoteModels(selectedCloudProvider, keyToUse.trim());
+        : await discoverRemoteModels(
+            selectedCloudProvider,
+            keyToUse.trim(),
+            undefined,
+            isCompat ? baseUrlToUse.trim().replace(/\/+$/, "") : undefined,
+            isCompat ? cfgToUse : undefined
+          );
       if (res.is_valid && res.models.length > 0) {
         setRemoteDiscoveredModels(res.models);
         setRemoteCategoryFilter("all");
@@ -836,7 +930,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     // Fallback if not found yet
     const isLocal = id.startsWith("ollama/");
     const provider = id.split("/")[0] || (isLocal ? "ollama" : "cloud");
-    const name = id.split("/")[1] || id;
+    const name = id.split("/").pop() || id;
     return {
       id,
       name,
@@ -956,8 +1050,16 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
         </Badge>
       );
     }
+    if (provider === "openai_compatible") {
+      return (
+        <Badge variant="outline" className="bg-orange-500/15 text-orange-800 dark:text-orange-200 border-orange-500/40 text-[10px] font-mono gap-1">
+          <Cloud className="w-3 h-3" />
+          <span>OpenAI-compatible</span>
+        </Badge>
+      );
+    }
     return (
-      <Badge variant="outline" className="bg-orange-500/15 text-orange-300 border-orange-500/30 text-[10px] font-mono gap-1">
+      <Badge variant="outline" className="bg-orange-500/15 text-orange-800 dark:text-orange-200 border-orange-500/40 text-[10px] font-mono gap-1">
         <Cloud className="w-3 h-3" />
         <span className="capitalize">{provider}</span>
       </Badge>
@@ -1052,6 +1154,36 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                   {t("models.ollamaServerDesc")}
                 </p>
               </div>
+
+              {selectedCloudProvider === "openai_compatible" && !activeCloudProfiles[selectedCloudProvider]?.is_shared && (
+                <div className="space-y-2.5">
+                  <div className="space-y-1">
+                    <Label htmlFor="compat-base-url-input" className="text-xs font-semibold text-foreground">
+                      Base URL
+                    </Label>
+                    <Input
+                      id="compat-base-url-input"
+                      value={compatBaseUrl}
+                      onChange={(e) => setCompatBaseUrl(e.target.value)}
+                      placeholder="https://integrate.api.nvidia.com/v1"
+                      className="font-mono text-xs bg-background/80 h-9"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="compat-extra-body-input" className="text-xs font-semibold text-foreground">
+                      Parámetros extra body (JSON, opcional)
+                    </Label>
+                    <textarea
+                      id="compat-extra-body-input"
+                      rows={2}
+                      value={compatExtraBody}
+                      onChange={(e) => setCompatExtraBody(e.target.value)}
+                      placeholder='{"chat_template_kwargs": {"enable_thinking": false}}'
+                      className="flex w-full rounded-md border border-input bg-background/80 px-3 py-1.5 font-mono text-xs text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    />
+                  </div>
+                </div>
+              )}
 
               <div className="flex flex-col sm:flex-row items-center gap-2.5">
                 {activeLocalProfile?.is_shared ? (
@@ -1485,7 +1617,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                   { id: "openai", name: "OpenAI", desc: "GPT-4o, Mini, o1" },
                   { id: "gemini", name: "Google Gemini", desc: "Flash, Pro 1.5/2.5" },
                   { id: "anthropic", name: "Anthropic Claude", desc: "Sonnet, Haiku" },
-                  { id: "groq", name: "Groq LPU", desc: "Llama 3.3, Mixtral" },
+                  { id: "openai_compatible", name: "OpenAI-compatible", desc: "NVIDIA NIM, OpenRouter, vLLM..." },
                 ].map((prov) => {
                   const isSelected = selectedCloudProvider === prov.id;
                   const matchingCount = connectionProfiles.filter(
@@ -1537,6 +1669,36 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                 </p>
               </div>
 
+              {selectedCloudProvider === "openai_compatible" && !activeCloudProfiles[selectedCloudProvider]?.is_shared && (
+                <div className="space-y-2.5">
+                  <div className="space-y-1">
+                    <Label htmlFor="compat-base-url-input" className="text-xs font-semibold text-foreground">
+                      Base URL
+                    </Label>
+                    <Input
+                      id="compat-base-url-input"
+                      value={compatBaseUrl}
+                      onChange={(e) => setCompatBaseUrl(e.target.value)}
+                      placeholder="https://integrate.api.nvidia.com/v1"
+                      className="font-mono text-xs bg-background/80 h-9"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="compat-extra-body-input" className="text-xs font-semibold text-foreground">
+                      Parámetros extra body (JSON, opcional)
+                    </Label>
+                    <textarea
+                      id="compat-extra-body-input"
+                      rows={2}
+                      value={compatExtraBody}
+                      onChange={(e) => setCompatExtraBody(e.target.value)}
+                      placeholder='{"chat_template_kwargs": {"enable_thinking": false}}'
+                      className="flex w-full rounded-md border border-input bg-background/80 px-3 py-1.5 font-mono text-xs text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    />
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-col sm:flex-row items-center gap-2.5">
                 {activeCloudProfiles[selectedCloudProvider]?.is_shared ? (
                   <div className="w-full h-9 px-3 rounded-md border border-primary/30 bg-primary/10 flex items-center justify-between gap-2 text-xs">
@@ -1569,9 +1731,6 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                       value={currentKeyInput}
                       onChange={(e) => {
                         setCurrentKeyInput(e.target.value);
-                        if (activeCloudProfiles[selectedCloudProvider]) {
-                          setActiveCloudProfiles((prev) => ({ ...prev, [selectedCloudProvider]: null }));
-                        }
                       }}
                       placeholder={
                         selectedCloudProvider === "openai"
@@ -1580,7 +1739,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                           ? "AIzaSy..."
                           : selectedCloudProvider === "anthropic"
                           ? "sk-ant-..."
-                          : "gsk_..."
+                          : "nvapi-... / sk-... (opcional para servidores locales)"
                       }
                       className="font-mono text-xs bg-background/80 h-9 pr-9"
                     />
@@ -1630,6 +1789,14 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                     updateUserConfig({ api_keys: updatedKeys }).catch(() => {});
                   } else {
                     setCurrentKeyInput(profile.api_key);
+                    if (selectedCloudProvider === "openai_compatible") {
+                      setCompatBaseUrl(profile.ollama_url || "");
+                      setCompatExtraBody(
+                        profile.config_json?.extra_body
+                          ? JSON.stringify(profile.config_json.extra_body, null, 2)
+                          : ""
+                      );
+                    }
                     const updatedKeys = {
                       ...apiKeys,
                       [selectedCloudProvider]: profile.api_key,
@@ -1778,6 +1945,8 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                                   Free Tier
                                 </Badge>
                               </>
+                            ) : m.provider === "openai_compatible" && (m.cost_per_million_input ?? 0) === 0 ? (
+                              <span>Precio según proveedor</span>
                             ) : (
                               <span>${(m.cost_per_million_input ?? 0).toFixed(2)} / M tokens</span>
                             )}
@@ -2494,6 +2663,40 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
           </DialogHeader>
 
           <form onSubmit={handleConfirmSaveProfile} className="space-y-3">
+            {saveProfileModal?.existingProfile && (
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-md border border-border bg-muted/40">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSaveProfileMode("overwrite");
+                    setProfileNameInput(saveProfileModal.existingProfile?.name || "");
+                    setProfileError(null);
+                  }}
+                  className={`px-2 py-1.5 rounded text-xs font-medium transition-colors cursor-pointer ${
+                    saveProfileMode === "overwrite"
+                      ? "bg-primary text-primary-foreground font-semibold"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Sobrescribir actual
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSaveProfileMode("new");
+                    setProfileNameInput("");
+                    setProfileError(null);
+                  }}
+                  className={`px-2 py-1.5 rounded text-xs font-medium transition-colors cursor-pointer ${
+                    saveProfileMode === "new"
+                      ? "bg-primary text-primary-foreground font-semibold"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Guardar como nuevo
+                </button>
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label htmlFor="connection-profile-name" className="text-xs font-semibold">
                 Nombre del perfil

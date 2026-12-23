@@ -72,6 +72,8 @@ export const SavedBenchmarksModal: React.FC<SavedBenchmarksModalProps> = ({
   const [saving, setSaving] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<string>(canSaveCurrent ? "save" : "list");
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<boolean>(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -139,18 +141,27 @@ export const SavedBenchmarksModal: React.FC<SavedBenchmarksModalProps> = ({
     }
   };
 
-  const handleDelete = async (id: string, e: React.MouseEvent) => {
+  const handleDelete = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!confirm(t("saved.confirmDelete"))) return;
+    setDeleteTargetId(id);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTargetId) return;
+    setDeleting(true);
     try {
-      await deleteSavedBenchmark(id);
-      setBenchmarks(benchmarks.filter((b) => b.id !== id));
+      await deleteSavedBenchmark(deleteTargetId);
+      setBenchmarks(benchmarks.filter((b) => b.id !== deleteTargetId));
+      setDeleteTargetId(null);
     } catch (err) {
       console.error("Error deleting benchmark:", err);
+    } finally {
+      setDeleting(false);
     }
   };
 
   return (
+    <>
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-2xl bg-card border border-border p-0 overflow-hidden flex flex-col max-h-[85vh] rounded-lg shadow-none">
         <DialogHeader className="p-4 border-b border-border bg-muted/10">
@@ -314,6 +325,49 @@ export const SavedBenchmarksModal: React.FC<SavedBenchmarksModalProps> = ({
         </Tabs>
       </DialogContent>
     </Dialog>
+
+    <Dialog
+      open={Boolean(deleteTargetId)}
+      onOpenChange={(open) => {
+        if (!open && !deleting) setDeleteTargetId(null);
+      }}
+    >
+      <DialogContent className="sm:max-w-md bg-card border-border rounded-sm shadow-none">
+        <DialogHeader>
+          <DialogTitle className="font-serif text-base font-bold text-foreground flex items-center gap-2">
+            <Trash2 className="w-4 h-4 text-destructive" />
+            <span>{t("common.delete")}</span>
+          </DialogTitle>
+          <DialogDescription className="text-xs text-muted-foreground leading-relaxed pt-1">
+            {t("saved.confirmDelete")}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={deleting}
+            onClick={() => setDeleteTargetId(null)}
+            className="h-9 sm:h-8 text-xs rounded-sm border-border"
+          >
+            {t("common.cancel")}
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            disabled={deleting}
+            onClick={confirmDelete}
+            className="h-9 sm:h-8 text-xs rounded-sm gap-1.5"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>{deleting ? "Eliminando..." : t("common.delete")}</span>
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 };
 

@@ -652,7 +652,9 @@ export async function discoverLocalModels(url?: string, profileId?: number): Pro
 export async function discoverRemoteModels(
   provider: string,
   apiKey: string,
-  profileId?: number
+  profileId?: number,
+  baseUrl?: string,
+  configJson?: Record<string, any> | null
 ): Promise<DiscoverRemoteResponse> {
   const res = await fetch(`${API_BASE}/models/discover-remote`, {
     method: "POST",
@@ -661,6 +663,8 @@ export async function discoverRemoteModels(
       provider,
       api_key: apiKey,
       profile_id: profileId ?? null,
+      base_url: baseUrl ?? null,
+      config_json: configJson ?? null,
     }),
   });
   if (!res.ok) throw new Error("Error al validar clave de API con el proveedor");
@@ -1160,6 +1164,7 @@ export interface ConnectionProfileItem {
   ollama_url: string;
   api_key: string;
   vram_gb?: number | null;
+  config_json?: Record<string, any> | null;
   is_shared?: boolean;
   is_shared_by_owner?: boolean;
   owner_username?: string | null;
@@ -1192,6 +1197,7 @@ export async function saveConnectionProfile(payload: {
   ollama_url?: string;
   api_key?: string;
   vram_gb?: number | null;
+  config_json?: Record<string, any> | null;
 }): Promise<ConnectionProfileItem> {
   const res = await fetch(`${API_BASE}/models/profiles`, {
     method: "POST",
@@ -1202,6 +1208,7 @@ export async function saveConnectionProfile(payload: {
       ollama_url: payload.ollama_url || "",
       api_key: payload.api_key || "",
       vram_gb: payload.vram_gb ?? null,
+      config_json: payload.config_json ?? null,
     }),
   });
   if (!res.ok) {
@@ -1219,6 +1226,7 @@ export async function updateConnectionProfile(
     ollama_url?: string;
     api_key?: string;
     vram_gb?: number | null;
+    config_json?: Record<string, any> | null;
   }
 ): Promise<ConnectionProfileItem> {
   const res = await fetch(`${API_BASE}/models/profiles/${profileId}`, {
@@ -1230,6 +1238,7 @@ export async function updateConnectionProfile(
       ollama_url: payload.ollama_url || "",
       api_key: payload.api_key || "",
       vram_gb: payload.vram_gb ?? null,
+      config_json: payload.config_json ?? null,
     }),
   });
   if (!res.ok) {

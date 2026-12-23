@@ -195,10 +195,11 @@ class ConnectionProfile(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     name = Column(String(255), nullable=False)
-    provider = Column(String(50), nullable=False, index=True)  # "ollama" | "openai" | "gemini" | "anthropic" | "groq"
+    provider = Column(String(50), nullable=False, index=True)  # "ollama" | "openai" | "gemini" | "anthropic" | "openai_compatible"
     ollama_url = Column(String(255), default="", nullable=False)
     api_key = Column(Text, default="", nullable=False)
     vram_gb = Column(Float, nullable=True)
+    config_json = Column(JSONB, nullable=True, default=dict)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
 

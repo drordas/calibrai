@@ -66,7 +66,7 @@ export interface PaginatedRowsResponse {
 export interface ModelCatalogItem {
   id: string;
   name: string;
-  provider: "ollama" | "openai" | "gemini" | "anthropic" | "groq" | string;
+  provider: "ollama" | "openai" | "gemini" | "anthropic" | "openai_compatible" | string;
   is_local: boolean;
   context_window: number;
   cost_per_million_input: number;

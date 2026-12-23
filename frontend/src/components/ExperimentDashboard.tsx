@@ -136,6 +136,8 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
     shortName: string;
   } | null>(null);
   const [deletingModel, setDeletingModel] = useState<boolean>(false);
+  const [deleteExpTarget, setDeleteExpTarget] = useState<ExperimentSummary | null>(null);
+  const [deletingExp, setDeletingExp] = useState<boolean>(false);
   const [shareExpMode, setShareExpMode] = useState<"view" | "edit" | "copy">("view");
   const [selectedShareExpUser, setSelectedShareExpUser] = useState<ShareableUserItem | null>(null);
   const [activeExpShares, setActiveExpShares] = useState<ShareEntry[]>([]);
@@ -244,7 +246,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
     e: React.MouseEvent
   ) => {
     e.stopPropagation();
-    const shortName = modelId.split("/")[1] || modelId;
+    const shortName = modelId.split("/").pop() || modelId;
     setDeleteModelTarget({ expId, modelId, shortName });
   };
 
@@ -285,14 +287,21 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
   };
 
   // Handle Delete
-  const handleDelete = async (id: string, e: React.MouseEvent) => {
+  const handleDelete = (exp: ExperimentSummary, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!window.confirm(t("dashboard.confirmDeleteExp"))) return;
+    setDeleteExpTarget(exp);
+  };
+
+  const confirmDeleteExp = async () => {
+    if (!deleteExpTarget) return;
+    const id = deleteExpTarget.id;
+    setDeletingExp(true);
     setActionLoadingId(id);
     setDashboardError(null);
     setDashboardFeedback(null);
     try {
       await deleteExperiment(id);
+      setDeleteExpTarget(null);
       await loadExperimentsList();
       if (activeExpDetail?.id === id) {
         setShowDetailModal(false);
@@ -300,6 +309,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
     } catch (err: any) {
       setDashboardError(err?.message || t("common.error"));
     } finally {
+      setDeletingExp(false);
       setActionLoadingId(null);
     }
   };
@@ -427,7 +437,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
         return (
           <Badge variant="outline" className="border-border bg-muted/40 text-foreground text-[11px] font-medium gap-1.5 py-0.5 rounded-md">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            <span>{t("dashboard.statusRunning", { progress: progress.toFixed(0) })}</span>
+            <span>{t("dashboard.statusRunning", { progress: Math.min(99, Math.floor(progress)) })}</span>
           </Badge>
         );
       case "queued":
@@ -832,13 +842,14 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
           let completedModelsCount = 0;
           let doneRowsTotal = 0;
           for (const m of modelIds) {
-            if (omittedList.includes(m) || permList.includes(m)) {
-              completedModelsCount += 1;
-              doneRowsTotal += totalRows;
+            const s = exp.summaries?.[m];
+            const isClosedModel = omittedList.includes(m) || permList.includes(m);
+            if (!s) {
+              if (isClosedModel && exp.status !== "running") {
+                completedModelsCount += 1;
+              }
               continue;
             }
-            const s = exp.summaries?.[m];
-            if (!s) continue;
             const summarySamples = Math.min(totalRows, Math.max(0, s.total_samples ?? 0));
             const okRate = Math.min(s.success_rate ?? 100, s.json_validity_rate ?? 100);
             const failedCount =
@@ -849,7 +860,9 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                 : 0;
             const validSamples = Math.max(0, Math.min(totalRows, summarySamples - failedCount));
             doneRowsTotal += validSamples;
-            if (summarySamples >= totalRows && failedCount === 0 && okRate >= 100) {
+            if (isClosedModel && exp.status !== "running") {
+              completedModelsCount += 1;
+            } else if (summarySamples >= totalRows && failedCount === 0 && okRate >= 100) {
               completedModelsCount += 1;
             }
           }
@@ -1038,7 +1051,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                                 {isCurrentPaused && (
                                   <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block mr-0.5" />
                                 )}
-                                <span>{m.split("/")[1] || m}</span>
+                                <span>{m.split("/").pop() || m}</span>
                                 {isModelDone && !hasModelErrors && (
                                   <span className="text-[8px] text-emerald-600 dark:text-emerald-400 font-sans font-bold">✓</span>
                                 )}
@@ -1161,7 +1174,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                                       title="Seleccionar modelo para reintentar"
                                     />
                                     <div>
-                                      <span className="font-mono font-semibold">{em.modelId.split("/")[1] || em.modelId}</span>
+                                      <span className="font-mono font-semibold">{em.modelId.split("/").pop() || em.modelId}</span>
                                       {": "}
                                       <span>
                                         {em.failedCount}/{em.total} fallidas ({em.okRate.toFixed(0)}% válidas)
@@ -1218,7 +1231,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                         Math.max(0, (exp.model_ids?.length || 1) - 1)
                       );
                       const currentModelName =
-                        exp.model_ids?.[safeModelIdx]?.split("/")[1] ||
+                        exp.model_ids?.[safeModelIdx]?.split("/").pop() ||
                         exp.model_ids?.[safeModelIdx] ||
                         "Modelo";
                       const isLoadingVram =
@@ -1516,7 +1529,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                       variant="ghost"
                       size="icon"
                       disabled={isActionLoading}
-                      onClick={(e) => handleDelete(exp.id, e)}
+                      onClick={(e) => handleDelete(exp, e)}
                       className="h-9 w-9 sm:h-7 sm:w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md transition-all duration-150"
                       title={t("dashboard.deleteExpTitle")}
                     >
@@ -1639,7 +1652,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                   <span>
                     {(() => {
                       const modalModelName =
-                        activeExpDetail.model_ids?.[activeExpDetail.current_model_index ?? 0]?.split("/")[1] ||
+                        activeExpDetail.model_ids?.[activeExpDetail.current_model_index ?? 0]?.split("/").pop() ||
                         activeExpDetail.model_ids?.[activeExpDetail.current_model_index ?? 0] ||
                         "Modelo";
                       const modalLoadingVram =
@@ -2012,6 +2025,62 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                 <Trash2 className="w-3.5 h-3.5" />
               )}
               <span>{deletingModel ? "Eliminando..." : "Eliminar modelo"}</span>
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Confirm Delete Experiment Modal */}
+      <Dialog
+        open={Boolean(deleteExpTarget)}
+        onOpenChange={(open) => {
+          if (!open && !deletingExp) setDeleteExpTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md bg-card border-border rounded-sm shadow-none">
+          <DialogHeader>
+            <DialogTitle className="font-serif text-base font-bold text-foreground flex items-center gap-2">
+              <Trash2 className="w-4 h-4 text-destructive" />
+              <span>{t("dashboard.deleteExperiment")}</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground leading-relaxed pt-1">
+              {deleteExpTarget?.name ? (
+                <>
+                  {t("dashboard.confirmDeleteExp")}{" "}
+                  <span className="font-mono font-semibold text-foreground">
+                    ({deleteExpTarget.name})
+                  </span>
+                </>
+              ) : (
+                t("dashboard.confirmDeleteExp")
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={deletingExp}
+              onClick={() => setDeleteExpTarget(null)}
+              className="h-9 sm:h-8 text-xs rounded-sm border-border"
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={deletingExp}
+              onClick={confirmDeleteExp}
+              className="h-9 sm:h-8 text-xs rounded-sm gap-1.5"
+            >
+              {deletingExp ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="w-3.5 h-3.5" />
+              )}
+              <span>{deletingExp ? "Eliminando..." : t("common.delete")}</span>
             </Button>
           </div>
         </DialogContent>

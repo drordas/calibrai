@@ -179,7 +179,7 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
       }
       return "Experto Humano";
     }
-    return m.split("/")[1] || m;
+    return m.split("/").pop() || m;
   };
 
   const rawModelList = Object.values(summaries);

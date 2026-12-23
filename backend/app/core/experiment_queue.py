@@ -246,7 +246,7 @@ class ExperimentQueueManager:
             ("openai_profile_id", "openai"),
             ("gemini_profile_id", "gemini"),
             ("anthropic_profile_id", "anthropic"),
-            ("groq_profile_id", "groq"),
+            ("openai_compatible_profile_id", "openai_compatible"),
         ]:
             pid_raw = api_keys.get(key_name)
             if pid_raw and not api_keys.get(prov_target):
@@ -264,11 +264,33 @@ class ExperimentQueueManager:
                             is not None
                         )
                         if has_access:
-                            api_keys[prov_target] = (
-                                prof.ollama_url if prof.provider == "ollama" else decrypt_secret(prof.api_key)
-                            )
+                            if prof.provider == "ollama":
+                                api_keys[prov_target] = prof.ollama_url
+                            elif prof.provider == "openai_compatible":
+                                api_keys["openai_compatible"] = decrypt_secret(prof.api_key) if prof.api_key else ""
+                                api_keys["openai_compatible_url"] = (prof.ollama_url or "").rstrip("/")
+                                api_keys["openai_compatible_config"] = json.dumps(prof.config_json or {})
+                            else:
+                                api_keys[prov_target] = decrypt_secret(prof.api_key)
                 except (TypeError, ValueError):
                     pass
+
+        # Fallback: if user has an openai_compatible profile saved without explicit profile_id mapping, use the latest one
+        if not api_keys.get("openai_compatible_url"):
+            latest_compat = (
+                db.query(ConnectionProfile)
+                .filter(
+                    ConnectionProfile.user_id == user_id,
+                    ConnectionProfile.provider == "openai_compatible",
+                )
+                .order_by(ConnectionProfile.updated_at.desc(), ConnectionProfile.id.desc())
+                .first()
+            )
+            if latest_compat and latest_compat.ollama_url:
+                api_keys["openai_compatible"] = decrypt_secret(latest_compat.api_key) if latest_compat.api_key else ""
+                api_keys["openai_compatible_url"] = latest_compat.ollama_url.rstrip("/")
+                api_keys["openai_compatible_config"] = json.dumps(latest_compat.config_json or {})
+
         return api_keys
 
     def _load_experiment_context(self, db: Session, exp: Experiment) -> Dict[str, Any]:
@@ -820,9 +842,6 @@ class ExperimentQueueManager:
         perm_failed = set(es.get("permanent_failed_models") or [])
         done_work = 0
         for mid in model_ids:
-            if mid in omitted or mid in perm_failed:
-                done_work += n_rows
-                continue
             rows = raw_results.get(mid) or []
             seen_ok = set()
             for r in rows:

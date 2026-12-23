@@ -267,7 +267,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                 <h2 className="font-serif text-xl font-bold text-foreground">
                   {winner && (winner.is_human_baseline || winner.model_id.startsWith("human_expert"))
                     ? (winner.model_name || t("results.humanExpert"))
-                    : (winner?.model_id.split("/")[1] || winner?.model_id)}
+                    : (winner?.model_id.split("/").pop() || winner?.model_id)}
                 </h2>
                 <Badge variant="outline" className="border-primary/40 text-primary text-[10px] font-mono font-bold py-0 px-1.5 bg-primary/10 rounded-sm">
                   RANK #1 &middot; {activeTaskType === "numeric_math"
@@ -316,7 +316,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
 
             const renderChip = (m: ModelBenchmarkSummary) => {
               const isHuman = isHumanEntry(m);
-              const label = isHuman ? (m.model_name || t("results.humanExpert")) : (m.model_id.split("/")[1] || m.model_id);
+              const label = isHuman ? (m.model_name || t("results.humanExpert")) : (m.model_id.split("/").pop() || m.model_id);
               const isHidden = hiddenSet.has(m.model_id);
               const disableHide = !isHidden && visibleCount <= 1;
               return (
@@ -541,7 +541,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                     <TableCell className="py-3 px-4 text-xs whitespace-nowrap">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-semibold text-foreground">
-                          {isHuman ? (m.model_name || t("results.humanExpert")) : (m.model_id.split("/")[1] || m.model_id)}
+                          {isHuman ? (m.model_name || t("results.humanExpert")) : (m.model_id.split("/").pop() || m.model_id)}
                         </span>
                         {isHuman ? (
                           <Badge
@@ -725,7 +725,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                     {modelsWithSpecs.map((m) => {
                       const modelLabel = m.is_human_baseline
                         ? (m.model_name || t("results.humanExpert"))
-                        : (m.model_id.split("/")[1] || m.model_id);
+                        : (m.model_id.split("/").pop() || m.model_id);
   return (
                         <TableHead key={m.model_id} className="py-2.5 px-4 text-xs font-semibold text-foreground whitespace-nowrap">
                           {modelLabel}
@@ -955,7 +955,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
             if (!leftModel || !rightModel) return null;
 
             const formatModelName = (m: ModelBenchmarkSummary) =>
-              m.is_human_baseline ? (m.model_name || t("results.humanExpert")) : (m.model_id.split("/")[1] || m.model_id);
+              m.is_human_baseline ? (m.model_name || t("results.humanExpert")) : (m.model_id.split("/").pop() || m.model_id);
 
             const leftCats = leftModel.computed_specs_summary?.[mirrorSpecKey]?.categories || {};
             const rightCats = rightModel.computed_specs_summary?.[mirrorSpecKey]?.categories || {};
