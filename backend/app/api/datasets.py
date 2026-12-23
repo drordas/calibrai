@@ -81,13 +81,10 @@ def _assert_dataset_access(dataset_id: str, current_user: User, db: Session):
 
 @router.get("", response_model=List[DatasetSummary])
 def list_datasets(
-    current_user: Optional[User] = Depends(get_optional_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     datasets = dataset_engine.list_datasets()
-    if not current_user:
-        return datasets
-
     records = _ensure_dataset_ownership(datasets, db)
 
     incoming_shares = (
