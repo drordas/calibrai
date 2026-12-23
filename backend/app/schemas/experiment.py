@@ -22,6 +22,8 @@ class ExperimentCreate(BaseModel):
     sample_size: int = Field(default=25, ge=1)
     execution_mode: str = Field(default="sequential") # "sequential" or "parallel"
     model_temperatures: Dict[str, float] = Field(default_factory=dict)
+    model_repeat_penalties: Dict[str, float] = Field(default_factory=dict)
+    model_thinking: Dict[str, Any] = Field(default_factory=dict)
 
 class ExperimentSummary(BaseModel):
     id: str
@@ -77,6 +79,8 @@ class ExperimentResponse(BaseModel):
     sample_size: int = 25
     execution_mode: str = "sequential"
     model_temperatures: Dict[str, float] = Field(default_factory=dict)
+    model_repeat_penalties: Dict[str, float] = Field(default_factory=dict)
+    model_thinking: Dict[str, Any] = Field(default_factory=dict)
     status: str = "draft"
     current_model_index: int = 0
     current_sample_index: int = 0

@@ -136,6 +136,8 @@ class Experiment(Base):
     sample_size = Column(Integer, default=25)
     execution_mode = Column(String(50), default="sequential") # "sequential" or "parallel"
     model_temperatures = Column(JSONB, default=dict)
+    model_repeat_penalties = Column(JSONB, default=dict)
+    model_thinking = Column(JSONB, default=dict)
     
     # Status and checkpoint state
     status = Column(String(50), default="draft", index=True) # "draft", "queued", "running", "paused", "completed", "failed", "cancelled"

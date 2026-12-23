@@ -10,6 +10,7 @@ import {
   ExperimentSummary,
   AppNotification,
   RetryConfig,
+  OllamaAdvancedOptions,
 } from "./types";
 import {
   fetchDatasets,
@@ -154,6 +155,10 @@ export function App() {
   const [availableModels, setAvailableModels] = useState<ModelCatalogItem[]>([]);
   const [selectedModelIds, setSelectedModelIds] = useState<string[]>([]);
   const [modelTemperatures, setModelTemperatures] = useState<Record<string, number>>({});
+  const [modelRepeatPenalties, setModelRepeatPenalties] = useState<Record<string, number>>({});
+  const [modelThinking, setModelThinking] = useState<Record<string, string | boolean>>({});
+  const [ollamaOptions, setOllamaOptions] = useState<OllamaAdvancedOptions>({});
+  const [ollamaModelOptions, setOllamaModelOptions] = useState<Record<string, OllamaAdvancedOptions>>({});
   const [sampleSize, setSampleSize] = useState<number>(25);
   const [batchSize, setBatchSize] = useState<number>(1);
   const [retryConfig, setRetryConfig] = useState<RetryConfig>({
@@ -523,6 +528,10 @@ export function App() {
     setSystemPrompt("");
     setSelectedModelIds([]);
     setModelTemperatures({});
+    setModelRepeatPenalties({});
+    setModelThinking({});
+    setOllamaOptions({});
+    setOllamaModelOptions({});
     setGroundTruthDatasetId(null);
     setGroundTruthDatasetIds([]);
     setGroundTruthName(t("results.humanExpert"));
@@ -582,6 +591,8 @@ export function App() {
         ...(initialLaunchConfig?.evalSpec || {}),
         ...(promptEvalSpecPatch || {}),
         spec_columns: specColumns,
+        ...(Object.keys(ollamaOptions || {}).length > 0 ? { ollama_options: ollamaOptions } : {}),
+        ...(Object.keys(ollamaModelOptions || {}).length > 0 ? { ollama_model_options: ollamaModelOptions } : {}),
       };
       const payload = {
         name: cleanName,
@@ -603,6 +614,8 @@ export function App() {
         sample_size: sampleSize,
         execution_mode: initialLaunchConfig?.executionMode || "sequential",
         model_temperatures: modelTemperatures || {},
+        model_repeat_penalties: modelRepeatPenalties || {},
+        model_thinking: modelThinking || {},
       };
       const targetOverwriteId = selectedOverwriteTemplateId;
       if (targetOverwriteId) {
@@ -675,6 +688,10 @@ export function App() {
       setTaskType(detail.task_type || "numeric_math");
       setSelectedModelIds(detail.model_ids || []);
       setModelTemperatures(detail.model_temperatures || {});
+      setModelRepeatPenalties(detail.model_repeat_penalties || {});
+      setModelThinking(detail.model_thinking || {});
+      setOllamaOptions((detail.eval_spec?.ollama_options as OllamaAdvancedOptions) || {});
+      setOllamaModelOptions((detail.eval_spec?.ollama_model_options as Record<string, OllamaAdvancedOptions>) || {});
       setSampleSize(detail.sample_size || matchedDataset?.total_rows || 25);
       setInitialLaunchConfig({
         name: detail.status === "draft" ? detail.name : `${detail.name} (Copia)`,
@@ -1912,6 +1929,14 @@ export function App() {
                       setSelectedModelIds={setSelectedModelIds}
                       modelTemperatures={modelTemperatures}
                       setModelTemperatures={setModelTemperatures}
+                      modelRepeatPenalties={modelRepeatPenalties}
+                      setModelRepeatPenalties={setModelRepeatPenalties}
+                      modelThinking={modelThinking}
+                      setModelThinking={setModelThinking}
+                      ollamaOptions={ollamaOptions}
+                      setOllamaOptions={setOllamaOptions}
+                      ollamaModelOptions={ollamaModelOptions}
+                      setOllamaModelOptions={setOllamaModelOptions}
                       sampleSize={sampleSize}
                       setSampleSize={setSampleSize}
                       maxSamples={selectedDataset.total_rows}
@@ -2007,6 +2032,10 @@ export function App() {
                   idColumn={idColumn}
                   selectedModelIds={selectedModelIds}
                   modelTemperatures={modelTemperatures}
+                  modelRepeatPenalties={modelRepeatPenalties}
+                  modelThinking={modelThinking}
+                  ollamaOptions={ollamaOptions}
+                  ollamaModelOptions={ollamaModelOptions}
                   availableModels={activeTour ? TOUR_DEMO_MODELS : availableModels}
                   template={template}
                   systemPrompt={systemPrompt}

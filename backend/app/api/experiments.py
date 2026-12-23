@@ -170,6 +170,8 @@ async def create_experiment(
         sample_size=req.sample_size,
         execution_mode=req.execution_mode,
         model_temperatures=req.model_temperatures or {},
+        model_repeat_penalties=req.model_repeat_penalties or {},
+        model_thinking=req.model_thinking or {},
         status="draft",
         current_model_index=0,
         current_sample_index=0,
@@ -229,6 +231,8 @@ def update_experiment_template(
     exp.total_samples = req.sample_size
     exp.execution_mode = req.execution_mode
     exp.model_temperatures = req.model_temperatures or {}
+    exp.model_repeat_penalties = req.model_repeat_penalties or {}
+    exp.model_thinking = req.model_thinking or {}
 
     db.commit()
     db.refresh(exp)
@@ -457,6 +461,8 @@ def share_experiment(
             sample_size=exp.sample_size,
             execution_mode=exp.execution_mode,
             model_temperatures=dict(exp.model_temperatures or {}),
+            model_repeat_penalties=dict(exp.model_repeat_penalties or {}),
+            model_thinking=dict(exp.model_thinking or {}),
             status=exp.status,
             current_model_index=exp.current_model_index,
             current_sample_index=exp.current_sample_index,
@@ -778,6 +784,8 @@ async def update_retry_config(
 class AddModelsRequest(BaseModel):
     model_ids: List[str]
     model_temperatures: Optional[Dict[str, float]] = None
+    model_repeat_penalties: Optional[Dict[str, float]] = None
+    model_thinking: Optional[Dict[str, Any]] = None
 
 
 class AddGroundTruthsRequest(BaseModel):
@@ -828,6 +836,26 @@ async def add_experiment_models(
             if v is not None:
                 temps[k] = float(v)
         eval_spec_dict["model_temperatures"] = temps
+        exp.eval_spec = eval_spec_dict
+        flag_modified(exp, "eval_spec")
+
+    if req_body.model_repeat_penalties:
+        eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+        penalties = dict(eval_spec_dict.get("model_repeat_penalties") or {})
+        for k, v in req_body.model_repeat_penalties.items():
+            if v is not None:
+                penalties[k] = float(v)
+        eval_spec_dict["model_repeat_penalties"] = penalties
+        exp.eval_spec = eval_spec_dict
+        flag_modified(exp, "eval_spec")
+
+    if req_body.model_thinking:
+        eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+        thinks = dict(eval_spec_dict.get("model_thinking") or {})
+        for k, v in req_body.model_thinking.items():
+            if v is not None:
+                thinks[k] = v
+        eval_spec_dict["model_thinking"] = thinks
         exp.eval_spec = eval_spec_dict
         flag_modified(exp, "eval_spec")
 

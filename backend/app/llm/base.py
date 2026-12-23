@@ -39,6 +39,9 @@ class ModelCatalogItem(BaseModel):
     billing_tier: Optional[str] = None  # "free" | "paid" | None
     rpm_limit: Optional[int] = None
     tpm_limit: Optional[int] = None
+    thinking_values: Optional[List[Any]] = None
+    thinking_default: Optional[Any] = None
+    family: Optional[str] = None
 
 DEFAULT_NULL_TOKENS = {"blank", "none", "null", "n/a", "[]", '""', "['-']", "-", ""}
 

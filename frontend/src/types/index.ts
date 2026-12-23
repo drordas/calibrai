@@ -81,6 +81,9 @@ export interface ModelCatalogItem {
   billing_tier?: "free" | "paid" | string | null;
   rpm_limit?: number | null;
   tpm_limit?: number | null;
+  thinking_values?: (string | boolean)[] | null;
+  thinking_default?: string | boolean | null;
+  family?: string | null;
 }
 
 export interface DiscoverLocalResponse {
@@ -549,7 +552,17 @@ export interface ExperimentDetail extends ExperimentSummary {
   pairwise_matrix: PairwiseComparison[];
   best_performers: Record<string, string>;
   model_temperatures?: Record<string, number>;
+  model_repeat_penalties?: Record<string, number>;
+  model_thinking?: Record<string, string | boolean>;
   updated_at?: string;
+}
+
+export interface OllamaAdvancedOptions {
+  seed?: number | null;
+  num_predict?: number | null;
+  top_k?: number | null;
+  top_p?: number | null;
+  stop?: string[] | null;
 }
 
 export interface ExperimentCreateRequest {
@@ -574,4 +587,6 @@ export interface ExperimentCreateRequest {
   sample_size: number;
   execution_mode: "sequential" | "parallel";
   model_temperatures?: Record<string, number>;
+  model_repeat_penalties?: Record<string, number>;
+  model_thinking?: Record<string, string | boolean>;
 }

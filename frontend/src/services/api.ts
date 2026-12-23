@@ -1051,7 +1051,9 @@ export async function recalculateExperimentMetrics(id: string, evalSpec?: Record
 export async function addExperimentModels(
   id: string,
   modelIds: string[],
-  modelTemperatures?: Record<string, number>
+  modelTemperatures?: Record<string, number>,
+  modelRepeatPenalties?: Record<string, number>,
+  modelThinking?: Record<string, string | boolean>
 ): Promise<ExperimentDetail> {
   const res = await fetch(`${API_BASE}/experiments/${id}/models/add`, {
     method: "POST",
@@ -1062,6 +1064,8 @@ export async function addExperimentModels(
     body: JSON.stringify({
       model_ids: modelIds,
       model_temperatures: modelTemperatures || undefined,
+      model_repeat_penalties: modelRepeatPenalties || undefined,
+      model_thinking: modelThinking || undefined,
     }),
   });
   if (!res.ok) {

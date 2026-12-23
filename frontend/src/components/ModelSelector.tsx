@@ -5,6 +5,7 @@ import {
   ContextCalculationResponse,
   DetectVramResponse,
   RetryConfig,
+  OllamaAdvancedOptions,
 } from "../types";
 import { useTranslation } from "../i18n";
 import {
@@ -29,6 +30,8 @@ import {
   AlertTriangle,
   Zap,
   Thermometer,
+  Repeat2,
+  Brain,
   Save,
   FolderOpen,
   Share2,
@@ -36,6 +39,10 @@ import {
   Plug,
   Users,
   X,
+  Sliders,
+  Settings2,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 
 const PlugOffIcon: React.FC<{ className?: string; title?: string }> = ({
@@ -112,6 +119,14 @@ interface ModelSelectorProps {
   setSelectedModelIds: (ids: string[]) => void;
   modelTemperatures?: Record<string, number>;
   setModelTemperatures?: React.Dispatch<React.SetStateAction<Record<string, number>>>;
+  modelRepeatPenalties?: Record<string, number>;
+  setModelRepeatPenalties?: React.Dispatch<React.SetStateAction<Record<string, number>>>;
+  modelThinking?: Record<string, string | boolean>;
+  setModelThinking?: React.Dispatch<React.SetStateAction<Record<string, string | boolean>>>;
+  ollamaOptions?: OllamaAdvancedOptions;
+  setOllamaOptions?: React.Dispatch<React.SetStateAction<OllamaAdvancedOptions>>;
+  ollamaModelOptions?: Record<string, OllamaAdvancedOptions>;
+  setOllamaModelOptions?: React.Dispatch<React.SetStateAction<Record<string, OllamaAdvancedOptions>>>;
   sampleSize: number;
   setSampleSize: (size: number) => void;
   maxSamples: number;
@@ -138,6 +153,14 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
   setSelectedModelIds,
   modelTemperatures,
   setModelTemperatures,
+  modelRepeatPenalties,
+  setModelRepeatPenalties,
+  modelThinking,
+  setModelThinking,
+  ollamaOptions,
+  setOllamaOptions,
+  ollamaModelOptions,
+  setOllamaModelOptions,
   sampleSize,
   setSampleSize,
   maxSamples,
@@ -164,6 +187,27 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
   // Ollama Temperature state (bulk vs individual)
   const [isSameOllamaTemp, setIsSameOllamaTemp] = useState<boolean>(true);
   const [commonOllamaTemp, setCommonOllamaTemp] = useState<number>(0.8);
+  // Ollama repeat_penalty state (bulk vs individual)
+  const [isSameOllamaRepeatPenalty, setIsSameOllamaRepeatPenalty] = useState<boolean>(true);
+  const [commonOllamaRepeatPenalty, setCommonOllamaRepeatPenalty] = useState<number>(1.1);
+  // Selected thinking value per discovered Ollama model (pre-selection)
+  const [pendingThinking, setPendingThinking] = useState<Record<string, string | boolean>>({});
+  // Disable thinking globally by default across all Ollama models
+  const [disableThinkingAll, setDisableThinkingAll] = useState<boolean>(true);
+  // Collapsible toggle for advanced Ollama sampling options
+  const [showAdvancedOllamaOpts, setShowAdvancedOllamaOpts] = useState<boolean>(false);
+  const [autoSyncTopKTopP, setAutoSyncTopKTopP] = useState<boolean>(true);
+  const [stopSeqDraft, setStopSeqDraft] = useState<string>(() =>
+    Array.isArray(ollamaOptions?.stop) ? ollamaOptions.stop.join(", ") : ""
+  );
+  // Per-model individual Ollama config modal state
+  const [configModelTarget, setConfigModelTarget] = useState<ModelCatalogItem | null>(null);
+  const [cfgTemp, setCfgTemp] = useState<string>("");
+  const [cfgRepeat, setCfgRepeat] = useState<string>("");
+  const [cfgNumPredict, setCfgNumPredict] = useState<string>("");
+  const [cfgTopK, setCfgTopK] = useState<string>("");
+  const [cfgTopP, setCfgTopP] = useState<string>("");
+  const [cfgStop, setCfgStop] = useState<string>("");
 
   // Mode for adding models on demand: "local" | "cloud" | "simulated"
   const [activeAddTab, setActiveAddTab] = useState<"local" | "cloud" | "simulated">("local");
@@ -208,6 +252,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
   const [ollamaUrl, setOllamaUrl] = useState<string>("");
   const [discoveringLocal, setDiscoveringLocal] = useState<boolean>(false);
   const [localDiscoveredModels, setLocalDiscoveredModels] = useState<ModelCatalogItem[]>([]);
+  const [selectedOllamaFamilies, setSelectedOllamaFamilies] = useState<string[]>([]);
   const [localError, setLocalError] = useState<string | null>(null);
   const [localSuccessMsg, setLocalSuccessMsg] = useState<string | null>(null);
 
@@ -286,13 +331,29 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
         api_key: saveProfileModal.provider === "ollama" ? "" : saveProfileModal.value,
         vram_gb: saveProfileModal.provider === "ollama" ? systemVramGb : null,
         config_json: (() => {
-          if (saveProfileModal.provider !== "openai_compatible") return null;
           const prevCfg =
             saveProfileMode === "overwrite" &&
             saveProfileModal.existingProfile?.config_json &&
             typeof saveProfileModal.existingProfile.config_json === "object"
               ? { ...saveProfileModal.existingProfile.config_json }
               : {};
+          if (saveProfileModal.provider === "ollama") {
+            return {
+              ...prevCfg,
+              temperature: commonOllamaTemp,
+              apply_same_temp: isSameOllamaTemp,
+              repeat_penalty: commonOllamaRepeatPenalty,
+              apply_same_repeat_penalty: isSameOllamaRepeatPenalty,
+              disable_thinking_all: disableThinkingAll,
+              auto_sync_top_k_top_p: autoSyncTopKTopP,
+              seed: ollamaOptions?.seed ?? null,
+              num_predict: ollamaOptions?.num_predict ?? null,
+              top_k: ollamaOptions?.top_k ?? null,
+              top_p: ollamaOptions?.top_p ?? null,
+              stop: ollamaOptions?.stop ?? null,
+            };
+          }
+          if (saveProfileModal.provider !== "openai_compatible") return null;
           if (!compatExtraBody.trim()) {
             delete prevCfg.extra_body;
             return Object.keys(prevCfg).length > 0 ? prevCfg : null;
@@ -722,6 +783,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
         : await discoverLocalModels(targetUrl);
       if (res.is_online && res.models.length > 0) {
         setLocalDiscoveredModels(res.models);
+        setSelectedOllamaFamilies([]);
         const excludedNote = (res.excluded_remote_models && res.excluded_remote_models > 0)
           ? ` (${res.excluded_remote_models} modelos remotos/cloud tipo proxy fueron excluidos para asegurar ejecución estrictamente local)`
           : "";
@@ -843,9 +905,22 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     }
   };
 
+  // Helper to compute recommended top_k / top_p from temperature
+  const getRecommendedTopKTopP = (temp: number): { top_k: number; top_p: number } => {
+    if (temp <= 0) return { top_k: 1, top_p: 1.0 };
+    if (temp <= 0.15) return { top_k: 10, top_p: 0.9 };
+    if (temp <= 0.4) return { top_k: 20, top_p: 0.85 };
+    if (temp <= 0.8) return { top_k: 40, top_p: 0.9 };
+    return { top_k: 60, top_p: 0.95 };
+  };
+
   // Ollama Temperature helpers
   const handleCommonTempChange = (temp: number) => {
     setCommonOllamaTemp(temp);
+    if (autoSyncTopKTopP && setOllamaOptions) {
+      const rec = getRecommendedTopKTopP(temp);
+      setOllamaOptions((prev) => ({ ...(prev || {}), top_k: rec.top_k, top_p: rec.top_p }));
+    }
     if (!setModelTemperatures) return;
     setModelTemperatures((prev) => {
       const updated = { ...prev };
@@ -883,6 +958,207 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     }
   };
 
+  // Ollama repeat_penalty helpers
+  const handleCommonRepeatPenaltyChange = (penalty: number) => {
+    setCommonOllamaRepeatPenalty(penalty);
+    if (!setModelRepeatPenalties) return;
+    setModelRepeatPenalties((prev) => {
+      const updated = { ...prev };
+      selectedModelIds.forEach((id) => {
+        const details = getModelDetails(id);
+        if (details.provider === "ollama") {
+          updated[id] = penalty;
+        }
+      });
+      return updated;
+    });
+  };
+
+  const handleModelRepeatPenaltyChange = (modelId: string, penalty: number) => {
+    if (!setModelRepeatPenalties) return;
+    setModelRepeatPenalties((prev) => ({
+      ...prev,
+      [modelId]: penalty,
+    }));
+  };
+
+  const handleToggleSameRepeatPenalty = (same: boolean) => {
+    setIsSameOllamaRepeatPenalty(same);
+    if (same && setModelRepeatPenalties) {
+      setModelRepeatPenalties((prev) => {
+        const updated = { ...prev };
+        selectedModelIds.forEach((id) => {
+          const details = getModelDetails(id);
+          if (details.provider === "ollama") {
+            updated[id] = commonOllamaRepeatPenalty;
+          }
+        });
+        return updated;
+      });
+    }
+  };
+
+  const updateOllamaOption = (patch: Partial<OllamaAdvancedOptions>) => {
+    if (!setOllamaOptions) return;
+    setOllamaOptions((prev) => {
+      const next: OllamaAdvancedOptions = { ...(prev || {}), ...patch };
+      (Object.keys(next) as (keyof OllamaAdvancedOptions)[]).forEach((k) => {
+        const v = next[k];
+        if (v === undefined || v === null || (Array.isArray(v) && v.length === 0)) {
+          delete next[k];
+        }
+      });
+      return next;
+    });
+  };
+
+  const suggestTopKTopPFromTemp = () => {
+    setAutoSyncTopKTopP(true);
+    updateOllamaOption(getRecommendedTopKTopP(commonOllamaTemp));
+  };
+
+  const hasModelCustomConfig = (modelId: string): boolean => {
+    const perModel = ollamaModelOptions?.[modelId];
+    const hasPerOpts = Boolean(perModel && Object.keys(perModel).length > 0);
+    const hasCustomTemp = modelTemperatures?.[modelId] !== undefined && modelTemperatures[modelId] !== commonOllamaTemp;
+    const hasCustomRepeat = modelRepeatPenalties?.[modelId] !== undefined && modelRepeatPenalties[modelId] !== commonOllamaRepeatPenalty;
+    return hasPerOpts || hasCustomTemp || hasCustomRepeat;
+  };
+
+  const openModelConfigModal = (model: ModelCatalogItem) => {
+    const perModel = ollamaModelOptions?.[model.id] || {};
+    setConfigModelTarget(model);
+    setCfgTemp(modelTemperatures?.[model.id] !== undefined ? String(modelTemperatures[model.id]) : "");
+    setCfgRepeat(modelRepeatPenalties?.[model.id] !== undefined ? String(modelRepeatPenalties[model.id]) : "");
+    setCfgNumPredict(perModel.num_predict != null ? String(perModel.num_predict) : "");
+    setCfgTopK(perModel.top_k != null ? String(perModel.top_k) : "");
+    setCfgTopP(perModel.top_p != null ? String(perModel.top_p) : "");
+    setCfgStop(Array.isArray(perModel.stop) ? perModel.stop.join(", ") : "");
+  };
+
+  const handleSaveModelConfig = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!configModelTarget) return;
+    const mid = configModelTarget.id;
+
+    if (setModelTemperatures) {
+      setModelTemperatures((prev) => {
+        const next = { ...prev };
+        if (cfgTemp.trim() !== "" && Number.isFinite(Number(cfgTemp))) {
+          next[mid] = Number(cfgTemp);
+        } else {
+          delete next[mid];
+        }
+        return next;
+      });
+    }
+    if (setModelRepeatPenalties) {
+      setModelRepeatPenalties((prev) => {
+        const next = { ...prev };
+        if (cfgRepeat.trim() !== "" && Number.isFinite(Number(cfgRepeat))) {
+          next[mid] = Number(cfgRepeat);
+        } else {
+          delete next[mid];
+        }
+        return next;
+      });
+    }
+    if (setOllamaModelOptions) {
+      const nextOpts: OllamaAdvancedOptions = {};
+      if (cfgNumPredict.trim() !== "" && Number.isFinite(Number(cfgNumPredict))) {
+        nextOpts.num_predict = parseInt(cfgNumPredict, 10);
+      }
+      if (cfgTopK.trim() !== "" && Number.isFinite(Number(cfgTopK))) {
+        nextOpts.top_k = parseInt(cfgTopK, 10);
+      }
+      if (cfgTopP.trim() !== "" && Number.isFinite(Number(cfgTopP))) {
+        nextOpts.top_p = Number(cfgTopP);
+      }
+      const parsedStop = cfgStop
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
+      if (parsedStop.length > 0) {
+        nextOpts.stop = parsedStop;
+      }
+      setOllamaModelOptions((prev) => {
+        const next = { ...(prev || {}) };
+        if (Object.keys(nextOpts).length > 0) {
+          next[mid] = nextOpts;
+        } else {
+          delete next[mid];
+        }
+        return next;
+      });
+    }
+    setConfigModelTarget(null);
+  };
+
+  const handleResetModelConfig = () => {
+    if (!configModelTarget) return;
+    setCfgTemp("");
+    setCfgRepeat("");
+    setCfgNumPredict("");
+    setCfgTopK("");
+    setCfgTopP("");
+    setCfgStop("");
+  };
+
+  const handleStopSeqChange = (raw: string) => {
+    setStopSeqDraft(raw);
+    const parsed = raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    updateOllamaOption({ stop: parsed.length > 0 ? parsed : null });
+  };
+
+  const formatThinkingLabel = (val: string | boolean): string => {
+    if (val === true || val === "true") return "on";
+    if (val === false || val === "false") return "off";
+    return String(val);
+  };
+
+  const handleToggleDisableThinkingAll = (disabled: boolean) => {
+    setDisableThinkingAll(disabled);
+    if (disabled) {
+      setPendingThinking((prev) => {
+        const updated = { ...prev };
+        localDiscoveredModels.forEach((m) => {
+          if (m.thinking_values && m.thinking_values.length > 0) {
+            updated[m.id] = false;
+          }
+        });
+        return updated;
+      });
+      if (setModelThinking) {
+        setModelThinking((prev) => {
+          const updated = { ...prev };
+          selectedModelIds.forEach((id) => {
+            const details = getModelDetails(id);
+            if (details.provider === "ollama" && details.thinking_values && details.thinking_values.length > 0) {
+              updated[id] = false;
+            }
+          });
+          return updated;
+        });
+      }
+    }
+  };
+
+  const handleModelThinkingChange = (modelId: string, value: string | boolean) => {
+    if (value !== false && value !== "false" && disableThinkingAll) {
+      setDisableThinkingAll(false);
+    }
+    setPendingThinking((prev) => ({ ...prev, [modelId]: value }));
+    if (setModelThinking) {
+      setModelThinking((prev) => ({
+        ...prev,
+        [modelId]: value,
+      }));
+    }
+  };
+
   // Add a model to active experiment
   const addModelToExperiment = (model: ModelCatalogItem) => {
     if (!selectedModelIds.includes(model.id)) {
@@ -891,6 +1167,26 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
         setModelTemperatures((prev) => ({
           ...prev,
           [model.id]: isSameOllamaTemp ? commonOllamaTemp : (prev[model.id] ?? 0.8),
+        }));
+      }
+      if (model.provider === "ollama" && setModelRepeatPenalties) {
+        setModelRepeatPenalties((prev) => ({
+          ...prev,
+          [model.id]: isSameOllamaRepeatPenalty ? commonOllamaRepeatPenalty : (prev[model.id] ?? 1.1),
+        }));
+      }
+      if (
+        model.provider === "ollama" &&
+        model.thinking_values &&
+        model.thinking_values.length > 0 &&
+        setModelThinking
+      ) {
+        const chosen = disableThinkingAll
+          ? false
+          : (pendingThinking[model.id] ?? model.thinking_default ?? false);
+        setModelThinking((prev) => ({
+          ...prev,
+          [model.id]: chosen,
         }));
       }
     }
@@ -910,6 +1206,20 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     setSelectedModelIds(selectedModelIds.filter((m) => m !== id));
     if (setModelTemperatures) {
       setModelTemperatures((prev) => {
+        const copy = { ...prev };
+        delete copy[id];
+        return copy;
+      });
+    }
+    if (setModelRepeatPenalties) {
+      setModelRepeatPenalties((prev) => {
+        const copy = { ...prev };
+        delete copy[id];
+        return copy;
+      });
+    }
+    if (setModelThinking) {
+      setModelThinking((prev) => {
         const copy = { ...prev };
         delete copy[id];
         return copy;
@@ -1313,13 +1623,23 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
               </div>
 
               {/* Card 2: VRAM del Sistema */}
-              <div className="p-4 rounded-xl bg-card/60 border border-border/80 shadow-sm space-y-3">
+              <div
+                aria-disabled={!(localDiscoveredModels.length > 0 && !localError)}
+                className={`p-4 rounded-xl bg-card/60 border border-border/80 shadow-sm space-y-3 transition-opacity ${
+                  localDiscoveredModels.length > 0 && !localError ? "" : "opacity-55"
+                }`}
+              >
                 <div className="flex items-center justify-between pb-2 border-b border-border/40">
                   <div className="flex items-center gap-2">
                     <HardDrive className="w-4 h-4 text-emerald-400" />
                     <span className="font-bold text-xs text-foreground">
                       {t("models.vramCardHeader")}
                     </span>
+                    {!(localDiscoveredModels.length > 0 && !localError) && (
+                      <Badge variant="outline" className="text-[10px] text-muted-foreground">
+                        Conecta Ollama primero
+                      </Badge>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
                     {activeLocalProfile?.is_shared && activeLocalProfile.max_vram_gb != null && (
@@ -1359,6 +1679,12 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                   </div>
                 </div>
 
+                <fieldset
+                  disabled={!(localDiscoveredModels.length > 0 && !localError)}
+                  className={`space-y-3 min-w-0 border-0 p-0 m-0 ${
+                    localDiscoveredModels.length > 0 && !localError ? "" : "pointer-events-none select-none"
+                  }`}
+                >
                 {detectedVramInfo?.detected ? (
                   <div className="flex items-center gap-1.5 text-[11px] text-emerald-400">
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
@@ -1373,51 +1699,585 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                 )}
 
                 {/* Preset VRAM Buttons */}
-                <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                  {VRAM_PRESETS.map((vram) => {
-                    const maxCap =
-                      activeLocalProfile?.is_shared && activeLocalProfile.max_vram_gb != null
-                        ? activeLocalProfile.max_vram_gb
-                        : null;
-                    const disabledByCap = maxCap !== null && vram > maxCap;
-                    return (
-                      <Button
-                        key={vram}
-                        size="sm"
-                        type="button"
-                        disabled={disabledByCap}
-                        variant={systemVramGb === vram ? "default" : "secondary"}
-                        onClick={() => handleSetVram(vram)}
-                        title={disabledByCap ? `Límite compartido: ${maxCap} GB` : undefined}
-                        className={`h-7 px-2.5 text-[11px] font-mono font-bold transition-all ${
-                          systemVramGb === vram ? "shadow-md shadow-primary/20" : ""
-                        }`}
-                      >
-                        {vram} GB
-                      </Button>
-                    );
-                  })}
-                  <div className="flex items-center gap-1 ml-auto">
-                    <Input
-                      type="number"
-                      min={1}
-                      max={
+                <div className="space-y-1.5 pt-0.5">
+                  <div className="text-[11px] font-semibold text-foreground">
+                    {t("models.selectVramLabel")}
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {VRAM_PRESETS.map((vram) => {
+                      const maxCap =
                         activeLocalProfile?.is_shared && activeLocalProfile.max_vram_gb != null
                           ? activeLocalProfile.max_vram_gb
-                          : 512
-                      }
-                      value={systemVramGb ?? ""}
-                      onChange={(e) => {
-                        const val = parseFloat(e.target.value);
-                        if (!isNaN(val) && val > 0) handleSetVram(val);
-                      }}
-                      className="w-16 h-7 text-[11px] font-mono text-center px-1"
-                      placeholder="GB"
+                          : null;
+                      const disabledByCap = maxCap !== null && vram > maxCap;
+                      return (
+                        <Button
+                          key={vram}
+                          size="sm"
+                          type="button"
+                          disabled={disabledByCap}
+                          variant={systemVramGb === vram ? "default" : "secondary"}
+                          onClick={() => handleSetVram(vram)}
+                          title={disabledByCap ? `Límite compartido: ${maxCap} GB` : undefined}
+                          className={`h-7 px-2.5 text-[11px] font-mono font-bold transition-all ${
+                            systemVramGb === vram ? "shadow-md shadow-primary/20" : ""
+                          }`}
+                        >
+                          {vram} GB
+                        </Button>
+                      );
+                    })}
+                    <div className="flex items-center gap-1 ml-auto">
+                      <Input
+                        type="number"
+                        min={1}
+                        max={
+                          activeLocalProfile?.is_shared && activeLocalProfile.max_vram_gb != null
+                            ? activeLocalProfile.max_vram_gb
+                            : 512
+                        }
+                        value={systemVramGb ?? ""}
+                        onChange={(e) => {
+                          const val = parseFloat(e.target.value);
+                          if (!isNaN(val) && val > 0) handleSetVram(val);
+                        }}
+                        className="w-16 h-7 text-[11px] font-mono text-center px-1"
+                        placeholder="GB"
+                      />
+                      <span className="text-[11px] text-muted-foreground font-mono">GB</span>
+                    </div>
+                  </div>
+                </div>
+                </fieldset>
+              </div>
+            </div>
+
+            {/* Card 3: Generación y Parámetros Avanzados (Ollama) */}
+            <div
+              aria-disabled={!(localDiscoveredModels.length > 0 && !localError)}
+              className={`p-4 rounded-xl bg-card/60 border border-border/80 shadow-sm space-y-3 transition-opacity ${
+                localDiscoveredModels.length > 0 && !localError ? "" : "opacity-55"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/40">
+                <div className="flex items-center gap-2">
+                  <Sliders className="w-4 h-4 text-primary" />
+                  <span className="font-bold text-xs text-foreground">
+                    3. Generación y Parámetros Avanzados (Ollama)
+                  </span>
+                  {!(localDiscoveredModels.length > 0 && !localError) && (
+                    <Badge variant="outline" className="text-[10px] text-muted-foreground">
+                      Conecta Ollama primero
+                    </Badge>
+                  )}
+                </div>
+                <div className="flex items-center flex-wrap gap-1.5">
+                  <Badge variant="outline" className="text-[10px] font-mono bg-muted/40 text-muted-foreground">
+                    repeat {commonOllamaRepeatPenalty.toFixed(2)}
+                  </Badge>
+                  {ollamaOptions?.seed != null && (
+                    <Badge variant="outline" className="text-[10px] font-mono bg-primary/10 text-primary border-primary/30">
+                      {t("models.seedLabel")} {ollamaOptions.seed}
+                    </Badge>
+                  )}
+                  {ollamaOptions?.num_predict != null && (
+                    <Badge variant="outline" className="text-[10px] font-mono bg-primary/10 text-primary border-primary/30">
+                      num_predict {ollamaOptions.num_predict}
+                    </Badge>
+                  )}
+                  {ollamaOptions?.top_k != null && (
+                    <Badge variant="outline" className="text-[10px] font-mono bg-primary/10 text-primary border-primary/30">
+                      top_k {ollamaOptions.top_k}
+                    </Badge>
+                  )}
+                  {ollamaOptions?.top_p != null && (
+                    <Badge variant="outline" className="text-[10px] font-mono bg-primary/10 text-primary border-primary/30">
+                      top_p {ollamaOptions.top_p}
+                    </Badge>
+                  )}
+                  {ollamaOptions?.stop && ollamaOptions.stop.length > 0 && (
+                    <Badge variant="outline" className="text-[10px] font-mono bg-primary/10 text-primary border-primary/30">
+                      stop ({ollamaOptions.stop.length})
+                    </Badge>
+                  )}
+                </div>
+              </div>
+
+              {/* Row 1: temperature & repeat_penalty */}
+              <fieldset
+                disabled={!(localDiscoveredModels.length > 0 && !localError)}
+                className={`space-y-3 min-w-0 border-0 p-0 m-0 ${
+                  localDiscoveredModels.length > 0 && !localError ? "" : "pointer-events-none select-none"
+                }`}
+              >
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* temperature */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label
+                      htmlFor="toggle-same-temp-top"
+                      className="text-[11px] font-semibold text-foreground flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Thermometer className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                      <span>{t("models.applySameTempToAll")}</span>
+                      <TooltipProvider delayDuration={120}>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <button
+                              type="button"
+                              className="inline-flex items-center justify-center text-muted-foreground hover:text-primary cursor-help"
+                              aria-label="¿Qué es la temperatura?"
+                            >
+                              <Info className="w-3 h-3" />
+                            </button>
+                          </TooltipTrigger>
+                          <TooltipContent
+                            side="top"
+                            align="start"
+                            className="w-72 p-2.5 bg-card text-foreground border border-border shadow-lg rounded-sm text-[11px] space-y-1 z-50"
+                          >
+                            <div className="font-serif font-bold border-b border-border pb-1">
+                              ¿Qué es la temperatura?
+                            </div>
+                            <p className="text-muted-foreground">
+                              Controla el grado de aleatoriedad en la generación de respuestas del modelo:
+                            </p>
+                            <ul className="space-y-0.5 text-[10px] font-mono">
+                              <li>&bull; <strong>0.0 – 0.2:</strong> Respuestas deterministas y precisas (ideal para evaluación y JSON estricto).</li>
+                              <li>&bull; <strong>0.4 – 0.8:</strong> Equilibrio entre consistencia y variedad (0.8 por defecto en Ollama).</li>
+                              <li>&bull; <strong>&gt; 1.0:</strong> Mayor creatividad, con más riesgo de variaciones o errores de formato.</li>
+                            </ul>
+                          </TooltipContent>
+                        </Tooltip>
+                      </TooltipProvider>
+                    </Label>
+                    <Switch
+                      id="toggle-same-temp-top"
+                      checked={isSameOllamaTemp}
+                      onCheckedChange={handleToggleSameTemp}
                     />
-                    <span className="text-[11px] text-muted-foreground font-mono">GB</span>
+                  </div>
+                  <div
+                    className={`flex items-center gap-2.5 transition-opacity ${
+                      isSameOllamaTemp ? "" : "opacity-50 pointer-events-none select-none"
+                    }`}
+                    aria-disabled={!isSameOllamaTemp}
+                  >
+                    <span className="font-mono text-xs font-bold text-primary w-9 shrink-0">
+                      {commonOllamaTemp.toFixed(2)}
+                    </span>
+                    <Slider
+                      disabled={!isSameOllamaTemp}
+                      min={0}
+                      max={1.5}
+                      step={0.05}
+                      value={[commonOllamaTemp]}
+                      onValueChange={([val]) => handleCommonTempChange(val)}
+                      className="flex-1"
+                    />
+                    <Input
+                      disabled={!isSameOllamaTemp}
+                      type="number"
+                      min={0}
+                      max={2.0}
+                      step={0.05}
+                      value={commonOllamaTemp}
+                      onChange={(e) => handleCommonTempChange(parseFloat(e.target.value) || 0.0)}
+                      className="w-14 h-7 text-[11px] font-mono p-1 text-center bg-background border-border/80"
+                    />
+                    <Button
+                      disabled={!isSameOllamaTemp}
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleCommonTempChange(0.8)}
+                      className="h-7 px-2 text-[10px] text-muted-foreground hover:text-foreground border border-border/40 shrink-0"
+                      title={t("models.resetDefault")}
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                    </Button>
+                  </div>
+                </div>
+
+                {/* repeat_penalty */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label
+                      htmlFor="toggle-same-repeat-top"
+                      className="text-[11px] font-semibold text-foreground flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Repeat2 className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                      <span>repeat_penalty</span>
+                      <TooltipProvider delayDuration={120}>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <button
+                              type="button"
+                              className="inline-flex items-center justify-center text-muted-foreground hover:text-primary cursor-help"
+                              aria-label={t("models.repeatPenaltyHelpTitle")}
+                            >
+                              <Info className="w-3 h-3" />
+                            </button>
+                          </TooltipTrigger>
+                          <TooltipContent
+                            side="top"
+                            align="start"
+                            className="w-72 p-2.5 bg-card text-foreground border border-border shadow-lg rounded-sm text-[11px] space-y-1 z-50"
+                          >
+                            <div className="font-serif font-bold border-b border-border pb-1">
+                              {t("models.repeatPenaltyHelpTitle")}
+                            </div>
+                            <p className="text-muted-foreground">{t("models.repeatPenaltyHelpIntro")}</p>
+                            <ul className="space-y-0.5 text-[10px] font-mono">
+                              <li>&bull; {t("models.repeatPenaltyHelpLow")}</li>
+                              <li>&bull; {t("models.repeatPenaltyHelpDefault")}</li>
+                              <li>&bull; {t("models.repeatPenaltyHelpHigh")}</li>
+                            </ul>
+                          </TooltipContent>
+                        </Tooltip>
+                      </TooltipProvider>
+                    </Label>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] text-muted-foreground">Todos</span>
+                      <Switch
+                        id="toggle-same-repeat-top"
+                        checked={isSameOllamaRepeatPenalty}
+                        onCheckedChange={handleToggleSameRepeatPenalty}
+                      />
+                    </div>
+                  </div>
+                  <div
+                    className={`flex items-center gap-2.5 transition-opacity ${
+                      isSameOllamaRepeatPenalty ? "" : "opacity-50 pointer-events-none select-none"
+                    }`}
+                    aria-disabled={!isSameOllamaRepeatPenalty}
+                  >
+                    <span className="font-mono text-xs font-bold text-primary w-9 shrink-0">
+                      {commonOllamaRepeatPenalty.toFixed(2)}
+                    </span>
+                    <Slider
+                      disabled={!isSameOllamaRepeatPenalty}
+                      min={0.5}
+                      max={2.0}
+                      step={0.05}
+                      value={[commonOllamaRepeatPenalty]}
+                      onValueChange={([val]) => handleCommonRepeatPenaltyChange(val)}
+                      className="flex-1"
+                    />
+                    <Input
+                      disabled={!isSameOllamaRepeatPenalty}
+                      type="number"
+                      min={0}
+                      max={2.0}
+                      step={0.05}
+                      value={commonOllamaRepeatPenalty}
+                      onChange={(e) => {
+                        const parsed = parseFloat(e.target.value);
+                        handleCommonRepeatPenaltyChange(Number.isFinite(parsed) ? parsed : 1.1);
+                      }}
+                      className="w-14 h-7 text-[11px] font-mono p-1 text-center bg-background border-border/80"
+                    />
+                    <Button
+                      disabled={!isSameOllamaRepeatPenalty}
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleCommonRepeatPenaltyChange(1.1)}
+                      className="h-7 px-2 text-[10px] text-muted-foreground hover:text-foreground border border-border/40 shrink-0"
+                      title={t("models.resetDefaultRepeatPenalty")}
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                    </Button>
                   </div>
                 </div>
               </div>
+
+              {/* Row 2: disable thinking & seed */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-border/30">
+                {/* disable thinking */}
+                <div className="flex items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <Label
+                      htmlFor="toggle-disable-thinking-all"
+                      className="text-[11px] font-semibold text-foreground flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Brain className="w-3.5 h-3.5 text-purple-500 shrink-0" />
+                      <span>{t("models.disableThinkingAll")}</span>
+                      <TooltipProvider delayDuration={120}>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <button
+                              type="button"
+                              className="inline-flex items-center justify-center text-muted-foreground hover:text-primary cursor-help"
+                              aria-label="¿Qué es thinking?"
+                            >
+                              <Info className="w-3 h-3" />
+                            </button>
+                          </TooltipTrigger>
+                          <TooltipContent
+                            side="top"
+                            align="start"
+                            className="w-72 p-2.5 bg-card text-foreground border border-border shadow-lg rounded-sm text-[11px] space-y-1 z-50"
+                          >
+                            <div className="font-serif font-bold border-b border-border pb-1">
+                              ¿Qué es thinking (razonamiento)?
+                            </div>
+                            <p className="text-muted-foreground">
+                              Algunos modelos de Ollama (ej. Qwen 3, DeepSeek-R1, GPT-OSS) pueden generar un bloque interno de razonamiento antes de responder.
+                            </p>
+                            <ul className="space-y-0.5 text-[10px] font-mono">
+                              <li>&bull; <strong>Desactivado (off):</strong> Respuestas más rápidas, menor consumo de tokens y formato JSON más directo.</li>
+                              <li>&bull; <strong>Activado (on / low / medium / high):</strong> Permite razonar antes de contestar, útil en tareas complejas a costa de mayor latencia.</li>
+                            </ul>
+                          </TooltipContent>
+                        </Tooltip>
+                      </TooltipProvider>
+                    </Label>
+                    <p className="text-[10px] text-muted-foreground">
+                      {t("models.disableThinkingAllDesc")}
+                    </p>
+                  </div>
+                  <Switch
+                    id="toggle-disable-thinking-all"
+                    checked={disableThinkingAll}
+                    onCheckedChange={handleToggleDisableThinkingAll}
+                  />
+                </div>
+
+                {/* seed */}
+                <div className="space-y-2">
+                  <div className="flex items-center gap-1.5">
+                    <Label htmlFor="ollama-opt-seed" className="text-[11px] font-semibold text-foreground">
+                      {t("models.seedLabel")}
+                    </Label>
+                    <TooltipProvider delayDuration={120}>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            className="inline-flex items-center justify-center text-muted-foreground hover:text-primary cursor-help"
+                            aria-label={t("models.seedHelpAria")}
+                          >
+                            <Info className="w-3 h-3" />
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent
+                          side="top"
+                          align="start"
+                          className="w-64 p-2.5 bg-card text-foreground border border-border shadow-lg rounded-sm text-[11px] z-50"
+                        >
+                          {t("models.seedHelpText")}
+                        </TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                    <span className="text-[10px] text-muted-foreground ml-auto">Vacío = aleatorio</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id="ollama-opt-seed"
+                      type="number"
+                      step={1}
+                      placeholder="Auto (aleatorio)"
+                      value={ollamaOptions?.seed ?? ""}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        updateOllamaOption({ seed: raw === "" ? null : parseInt(raw, 10) });
+                      }}
+                      className="h-7 text-[11px] font-mono bg-background border-border/80"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => updateOllamaOption({ seed: 42 })}
+                      className="h-7 px-2 text-[10px] font-mono shrink-0"
+                    >
+                      42
+                    </Button>
+                    {ollamaOptions?.seed != null && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => updateOllamaOption({ seed: null })}
+                        className="h-7 px-2 text-[10px] text-muted-foreground hover:text-foreground border border-border/40 shrink-0"
+                        title={t("models.seedClearTitle")}
+                      >
+                        <X className="w-3 h-3" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Collapsible Advanced Sampling Parameters */}
+              <div className="pt-2 border-t border-border/30">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAdvancedOllamaOpts((v) => !v)}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-foreground hover:text-primary transition-colors cursor-pointer"
+                  >
+                    {showAdvancedOllamaOpts ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                    <span>Parámetros avanzados (num_predict, top_k, top_p, stop)</span>
+                  </button>
+                  {showAdvancedOllamaOpts && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={suggestTopKTopPFromTemp}
+                      className="h-6 px-2 text-[10px] gap-1"
+                    >
+                      <Sparkles className="w-3 h-3 text-primary" />
+                      <span>Sugerir top_k / top_p (temp {commonOllamaTemp.toFixed(2)})</span>
+                    </Button>
+                  )}
+                </div>
+
+                {showAdvancedOllamaOpts && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3">
+                    {/* num_predict */}
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1">
+                        <Label htmlFor="ollama-opt-num-predict" className="text-[11px] font-medium">
+                          num_predict
+                        </Label>
+                        <TooltipProvider delayDuration={120}>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <button type="button" className="text-muted-foreground hover:text-primary cursor-help">
+                                <Info className="w-3 h-3" />
+                              </button>
+                            </TooltipTrigger>
+                            <TooltipContent side="top" className="w-60 p-2 bg-card border border-border shadow-lg text-[11px] z-50">
+                              Número máximo de tokens a generar por respuesta. Usa <code>-1</code> para ilimitado o déjalo vacío para el valor por defecto de Ollama.
+                            </TooltipContent>
+                          </Tooltip>
+                        </TooltipProvider>
+                      </div>
+                      <Input
+                        id="ollama-opt-num-predict"
+                        type="number"
+                        step={1}
+                        placeholder="Por defecto"
+                        value={ollamaOptions?.num_predict ?? ""}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          updateOllamaOption({ num_predict: raw === "" ? null : parseInt(raw, 10) });
+                        }}
+                        className="h-7 text-[11px] font-mono bg-background"
+                      />
+                    </div>
+
+                    {/* top_k */}
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1">
+                        <Label htmlFor="ollama-opt-top-k" className="text-[11px] font-medium">
+                          top_k
+                        </Label>
+                        <TooltipProvider delayDuration={120}>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <button type="button" className="text-muted-foreground hover:text-primary cursor-help">
+                                <Info className="w-3 h-3" />
+                              </button>
+                            </TooltipTrigger>
+                            <TooltipContent side="top" className="w-60 p-2 bg-card border border-border shadow-lg text-[11px] z-50">
+                              Limita el muestreo a los <code>K</code> tokens más probables. Valores bajos reducen ruido; vacío usa el valor por defecto de Ollama (40).
+                            </TooltipContent>
+                          </Tooltip>
+                        </TooltipProvider>
+                      </div>
+                      <Input
+                        id="ollama-opt-top-k"
+                        type="number"
+                        min={1}
+                        max={200}
+                        step={1}
+                        placeholder="Auto (según temp)"
+                        value={ollamaOptions?.top_k ?? ""}
+                        onChange={(e) => {
+                          setAutoSyncTopKTopP(false);
+                          const raw = e.target.value.trim();
+                          updateOllamaOption({ top_k: raw === "" ? null : parseInt(raw, 10) });
+                        }}
+                        className="h-7 text-[11px] font-mono bg-background"
+                      />
+                    </div>
+
+                    {/* top_p */}
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1">
+                        <Label htmlFor="ollama-opt-top-p" className="text-[11px] font-medium">
+                          top_p
+                        </Label>
+                        <TooltipProvider delayDuration={120}>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <button type="button" className="text-muted-foreground hover:text-primary cursor-help">
+                                <Info className="w-3 h-3" />
+                              </button>
+                            </TooltipTrigger>
+                            <TooltipContent side="top" className="w-60 p-2 bg-card border border-border shadow-lg text-[11px] z-50">
+                              Muestreo de núcleo (0–1): conserva los tokens cuya probabilidad acumulada alcanza <code>top_p</code>. Vacío usa el valor por defecto (0.90).
+                            </TooltipContent>
+                          </Tooltip>
+                        </TooltipProvider>
+                      </div>
+                      <Input
+                        id="ollama-opt-top-p"
+                        type="number"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        placeholder="Auto (según temp)"
+                        value={ollamaOptions?.top_p ?? ""}
+                        onChange={(e) => {
+                          setAutoSyncTopKTopP(false);
+                          const raw = e.target.value.trim();
+                          updateOllamaOption({ top_p: raw === "" ? null : parseFloat(raw) });
+                        }}
+                        className="h-7 text-[11px] font-mono bg-background"
+                      />
+                    </div>
+
+                    {/* stop */}
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1">
+                        <Label htmlFor="ollama-opt-stop" className="text-[11px] font-medium">
+                          stop
+                        </Label>
+                        <TooltipProvider delayDuration={120}>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <button type="button" className="text-muted-foreground hover:text-primary cursor-help">
+                                <Info className="w-3 h-3" />
+                              </button>
+                            </TooltipTrigger>
+                            <TooltipContent side="top" className="w-60 p-2 bg-card border border-border shadow-lg text-[11px] z-50">
+                              Secuencias de parada separadas por coma. La generación se detendrá al encontrar cualquiera de ellas (ej: <code>###, &lt;/json&gt;</code>).
+                            </TooltipContent>
+                          </Tooltip>
+                        </TooltipProvider>
+                      </div>
+                      <Input
+                        id="ollama-opt-stop"
+                        type="text"
+                        placeholder="ej: ###, </think>"
+                        value={stopSeqDraft}
+                        onChange={(e) => handleStopSeqChange(e.target.value)}
+                        className="h-7 text-[11px] font-mono bg-background"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+              </fieldset>
             </div>
 
             {/* Connection Profiles Bar (below 2. VRAM del Sistema, right-aligned) */}
@@ -1457,6 +2317,39 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                   setApiKeys(updatedKeys);
                   updateUserConfig({ ollama_url: profile.ollama_url, api_keys: updatedKeys }).catch(() => {});
                 }
+                const profCfg = profile.config_json;
+                if (profCfg && typeof profCfg === "object") {
+                  if (typeof profCfg.disable_thinking_all === "boolean") {
+                    handleToggleDisableThinkingAll(profCfg.disable_thinking_all);
+                  }
+                  if (typeof profCfg.apply_same_temp === "boolean") {
+                    handleToggleSameTemp(profCfg.apply_same_temp);
+                  }
+                  if (typeof profCfg.temperature === "number" && Number.isFinite(profCfg.temperature)) {
+                    setCommonOllamaTemp(profCfg.temperature);
+                  }
+                  if (typeof profCfg.apply_same_repeat_penalty === "boolean") {
+                    handleToggleSameRepeatPenalty(profCfg.apply_same_repeat_penalty);
+                  }
+                  if (typeof profCfg.repeat_penalty === "number" && Number.isFinite(profCfg.repeat_penalty)) {
+                    setCommonOllamaRepeatPenalty(profCfg.repeat_penalty);
+                  }
+                  if (typeof profCfg.auto_sync_top_k_top_p === "boolean") {
+                    setAutoSyncTopKTopP(profCfg.auto_sync_top_k_top_p);
+                  }
+                  const restoredOpts: OllamaAdvancedOptions = {};
+                  if (profCfg.seed != null) restoredOpts.seed = Number(profCfg.seed);
+                  if (profCfg.num_predict != null) restoredOpts.num_predict = Number(profCfg.num_predict);
+                  if (profCfg.top_k != null) restoredOpts.top_k = Number(profCfg.top_k);
+                  if (profCfg.top_p != null) restoredOpts.top_p = Number(profCfg.top_p);
+                  if (Array.isArray(profCfg.stop) && profCfg.stop.length > 0) {
+                    restoredOpts.stop = profCfg.stop.map(String);
+                    setStopSeqDraft(restoredOpts.stop.join(", "));
+                  } else {
+                    setStopSeqDraft("");
+                  }
+                  if (setOllamaOptions) setOllamaOptions(restoredOpts);
+                }
                 handleDiscoverLocal(profile);
               })}
             </div>
@@ -1481,19 +2374,134 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
             )}
 
             {/* Discovered Local Models Grid */}
-            {localDiscoveredModels.length > 0 && (
-              <div className="space-y-2 pt-1">
-                <div className="text-xs font-bold text-foreground flex items-center justify-between">
-                  <span>{t("models.detectedLocalModels", { count: localDiscoveredModels.length })}</span>
-                  <span className="text-[11px] font-normal text-muted-foreground">
-                    {systemVramGb !== null
-                      ? t("models.compatibleWithVram", { vram: systemVramGb, tokens: requiredContextTokens.toLocaleString() })
-                      : "VRAM sin seleccionar"}
-                  </span>
+            {localDiscoveredModels.length > 0 && (() => {
+              const getModelFamily = (m: ModelCatalogItem): string => {
+                let raw = "";
+                if (m.family && m.family.trim()) {
+                  raw = m.family.trim().toLowerCase();
+                } else {
+                  const match = (m.description || "").match(/Modelo local \(([^\s)]+)/i);
+                  raw = match?.[1]?.toLowerCase() || "llm";
+                }
+                const knownPrefixes = [
+                  "qwen",
+                  "gemma",
+                  "llama",
+                  "mistral",
+                  "mixtral",
+                  "deepseek",
+                  "phi",
+                  "glm",
+                  "lfm",
+                  "granite",
+                  "command",
+                  "gpt-oss",
+                  "internlm",
+                  "yi",
+                  "codellama",
+                  "starcoder",
+                  "olmo",
+                  "falcon",
+                  "vicuna",
+                  "solar",
+                ];
+                for (const prefix of knownPrefixes) {
+                  if (raw === prefix || raw.startsWith(prefix)) {
+                    return prefix;
+                  }
+                }
+                const stripped = raw
+                  .replace(/(moelite|moe|lite|vl|omni|instruct|chat|coder|reasoning)+$/g, "")
+                  .replace(/[._-]*\d+[a-z0-9._-]*$/g, "")
+                  .trim();
+                return stripped || raw || "llm";
+              };
+              const familyCounts = new Map<string, number>();
+              localDiscoveredModels.forEach((m) => {
+                const fam = getModelFamily(m);
+                familyCounts.set(fam, (familyCounts.get(fam) || 0) + 1);
+              });
+              const familyOptions = Array.from(familyCounts.entries())
+                .map(([family, count]) => ({ family, count }))
+                .sort((a, b) => a.family.localeCompare(b.family));
+              const filteredLocalModels =
+                selectedOllamaFamilies.length === 0
+                  ? localDiscoveredModels
+                  : localDiscoveredModels.filter((m) => selectedOllamaFamilies.includes(getModelFamily(m)));
+              const toggleFamily = (family: string) => {
+                setSelectedOllamaFamilies((prev) =>
+                  prev.includes(family)
+                    ? prev.filter((f) => f !== family)
+                    : [...prev, family]
+                );
+              };
+
+              return (
+              <div className="space-y-2.5 pt-1">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-bold text-foreground">
+                      {t("models.detectedLocalModels", { count: filteredLocalModels.length })}
+                    </div>
+                    <div className="text-[11px] font-normal text-muted-foreground">
+                      {systemVramGb !== null
+                        ? t("models.compatibleWithVram", { vram: systemVramGb, tokens: requiredContextTokens.toLocaleString() })
+                        : "VRAM sin seleccionar"}
+                    </div>
+                  </div>
+
+                  {familyOptions.length > 0 && (
+                    <div className="flex flex-wrap items-center sm:justify-end gap-1.5" role="group" aria-label="Filtrar modelos Ollama por familia">
+                      <button
+                        type="button"
+                        aria-pressed={selectedOllamaFamilies.length === 0}
+                        onClick={() => setSelectedOllamaFamilies([])}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border text-[10px] font-medium transition-colors cursor-pointer ${
+                          selectedOllamaFamilies.length === 0
+                            ? "bg-primary text-primary-foreground border-primary hover:bg-primary/90"
+                            : "bg-background text-muted-foreground border-border hover:bg-muted/60 hover:text-foreground"
+                        }`}
+                      >
+                        <span>Todos</span>
+                        <span
+                          className={`font-mono tabular-nums ${
+                            selectedOllamaFamilies.length === 0 ? "text-primary-foreground/80" : "text-muted-foreground/80"
+                          }`}
+                        >
+                          {localDiscoveredModels.length}
+                        </span>
+                      </button>
+                      {familyOptions.map(({ family, count }) => {
+                        const active = selectedOllamaFamilies.includes(family);
+                        return (
+                          <button
+                            key={family}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => toggleFamily(family)}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border text-[10px] font-mono font-medium transition-colors cursor-pointer ${
+                              active
+                                ? "bg-primary text-primary-foreground border-primary hover:bg-primary/90"
+                                : "bg-background text-muted-foreground border-border hover:bg-muted/60 hover:text-foreground"
+                            }`}
+                          >
+                            <span>{family}</span>
+                            <span
+                              className={`tabular-nums ${
+                                active ? "text-primary-foreground/80" : "text-muted-foreground/80"
+                              }`}
+                            >
+                              {count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {localDiscoveredModels.map((m) => {
+                  {filteredLocalModels.map((m) => {
                     const isAdded = selectedModelIds.includes(m.id);
                     const vramReq = computeModelVramRequirement(m, requiredContextTokens);
                     const fitsInVram = vramReq.fitsInVram;
@@ -1557,50 +2565,105 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                             <span>•</span>
                             <span>KV: {vramReq.kvCacheGb} GB ({requiredContextTokens} tok)</span>
                           </div>
+
+                          {/* Ollama Thinking level selector */}
+                          {m.thinking_values && m.thinking_values.length > 0 && (() => {
+                            const currentThink = disableThinkingAll
+                              ? false
+                              : (isAdded ? modelThinking?.[m.id] : pendingThinking[m.id]) ??
+                                pendingThinking[m.id] ??
+                                m.thinking_default ??
+                                false;
+                            return (
+                              <div className="pt-1.5 flex items-center flex-wrap gap-1.5" title={t("models.thinkingTooltip")}>
+                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-purple-600 dark:text-purple-400">
+                                  <Brain className="w-3 h-3" />
+                                  <span>{t("models.thinkingLabel")}:</span>
+                                </span>
+                                {m.thinking_values.map((val) => {
+                                  const isSelected = String(currentThink) === String(val);
+                                  const label = formatThinkingLabel(val);
+                                  return (
+                                    <button
+                                      key={String(val)}
+                                      type="button"
+                                      aria-pressed={isSelected}
+                                      onClick={() => handleModelThinkingChange(m.id, val)}
+                                      className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-semibold transition-colors cursor-pointer ${
+                                        isSelected
+                                          ? "bg-purple-600 text-white border-purple-600"
+                                          : "bg-background text-muted-foreground border-border hover:border-purple-500/50 hover:text-foreground"
+                                      }`}
+                                    >
+                                      {label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            );
+                          })()}
                         </div>
 
-                        <div className="flex items-center justify-between pt-2 border-t border-border/40">
-                          <span className="text-[10px] font-mono text-muted-foreground">{t("models.freeCost")}</span>
-                          {isAdded ? (
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/40">
+                          <span className="text-[10px] font-mono text-muted-foreground shrink-0">{t("models.freeCost")}</span>
+                          <div className="flex items-center gap-1.5">
                             <Button
                               type="button"
                               size="sm"
-                              variant="outline"
-                              onClick={() => removeModelFromExperiment(m.id)}
-                              className="h-7 px-2.5 text-[11px] text-destructive hover:bg-destructive/10 border-destructive/30 rounded-lg"
+                              variant={hasModelCustomConfig(m.id) ? "secondary" : "outline"}
+                              onClick={() => openModelConfigModal(m)}
+                              className={`h-7 px-2 text-[11px] gap-1 rounded-lg ${
+                                hasModelCustomConfig(m.id)
+                                  ? "border-primary/40 text-primary bg-primary/10 hover:bg-primary/15"
+                                  : "text-muted-foreground hover:text-foreground"
+                              }`}
+                              title="Configuración individual del modelo"
                             >
-                              {t("models.removeButton")}
+                              <Settings2 className="w-3 h-3" />
+                              <span className="hidden sm:inline">Config.</span>
                             </Button>
-                          ) : !fitsInVram ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              disabled={true}
-                              variant="outline"
-                              className="h-7 px-2.5 text-[11px] font-semibold text-destructive/80 border-destructive/30 opacity-70 cursor-not-allowed gap-1.5"
-                              title={t("models.doesNotFitVramTooltip", { req: vramReq.totalVramGb, tokens: requiredContextTokens, avail: systemVramGb ?? 0 })}
-                            >
-                              <AlertTriangle className="w-3 h-3 text-destructive" />
-                              <span>{t("models.doesNotFitVram")}</span>
-                            </Button>
-                          ) : (
-                            <Button
-                              type="button"
-                              size="sm"
-                              onClick={() => addModelToExperiment(m)}
-                              className="h-7 px-2.5 text-[11px] font-bold bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg gap-1 shadow-sm"
-                            >
-                              <Plus className="w-3 h-3" />
-                              <span>{t("models.addToExperiment")}</span>
-                            </Button>
-                          )}
+                            {isAdded ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => removeModelFromExperiment(m.id)}
+                                className="h-7 px-2.5 text-[11px] text-destructive hover:bg-destructive/10 border-destructive/30 rounded-lg"
+                              >
+                                {t("models.removeButton")}
+                              </Button>
+                            ) : !fitsInVram ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={true}
+                                variant="outline"
+                                className="h-7 px-2.5 text-[11px] font-semibold text-destructive/80 border-destructive/30 opacity-70 cursor-not-allowed gap-1.5"
+                                title={t("models.doesNotFitVramTooltip", { req: vramReq.totalVramGb, tokens: requiredContextTokens, avail: systemVramGb ?? 0 })}
+                              >
+                                <AlertTriangle className="w-3 h-3 text-destructive" />
+                                <span>{t("models.doesNotFitVram")}</span>
+                              </Button>
+                            ) : (
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => addModelToExperiment(m)}
+                                className="h-7 px-2.5 text-[11px] font-bold bg-primary text-primary-foreground hover:bg-primary/90 rounded-lg gap-1 shadow-sm"
+                              >
+                                <Plus className="w-3 h-3" />
+                                <span>{t("models.addToExperiment")}</span>
+                              </Button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
                   })}
                 </div>
               </div>
-            )}
+              );
+            })()}
           </div>
         )}
 
@@ -2195,6 +3258,124 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                   </div>
                 </div>
               )}
+
+              {/* Global Ollama repeat_penalty Controls */}
+              <div className="pt-3 border-t border-primary/15 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <Repeat2 className="w-4 h-4 text-blue-500" />
+                      <span className="text-xs font-bold text-foreground">
+                        {t("models.ollamaRepeatPenaltyTitle")}
+                      </span>
+                      <TooltipProvider delayDuration={120}>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <button
+                              type="button"
+                              className="inline-flex items-center justify-center text-muted-foreground hover:text-primary transition-colors cursor-help focus:outline-none"
+                              aria-label={t("models.repeatPenaltyHelpTitle")}
+                            >
+                              <Info className="w-3.5 h-3.5" />
+                            </button>
+                          </TooltipTrigger>
+                          <TooltipContent
+                            side="top"
+                            align="start"
+                            collisionPadding={12}
+                            className="w-72 sm:w-80 max-w-[calc(100vw-24px)] p-3 bg-card text-foreground border border-border shadow-lg rounded-sm space-y-1.5 text-left font-sans normal-case whitespace-normal z-50"
+                          >
+                            <div className="text-xs font-serif font-bold text-foreground border-b border-border pb-1">
+                              {t("models.repeatPenaltyHelpTitle")}
+                            </div>
+                            <p className="text-[11px] text-muted-foreground leading-relaxed">
+                              {t("models.repeatPenaltyHelpIntro")}
+                            </p>
+                            <ul className="space-y-1 text-[10px] font-mono text-foreground/90">
+                              <li>&bull; {t("models.repeatPenaltyHelpLow")}</li>
+                              <li>&bull; {t("models.repeatPenaltyHelpDefault")}</li>
+                              <li>&bull; {t("models.repeatPenaltyHelpHigh")}</li>
+                            </ul>
+                          </TooltipContent>
+                        </Tooltip>
+                      </TooltipProvider>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      {t("models.ollamaRepeatPenaltyDesc")}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 bg-background/80 px-3 py-1.5 rounded-lg border border-border/60 shrink-0">
+                    <Switch
+                      id="toggle-same-repeat-penalty"
+                      checked={isSameOllamaRepeatPenalty}
+                      onCheckedChange={handleToggleSameRepeatPenalty}
+                    />
+                    <Label htmlFor="toggle-same-repeat-penalty" className="text-xs font-medium cursor-pointer">
+                      {t("models.applySameRepeatPenaltyToAll")}
+                    </Label>
+                  </div>
+                </div>
+
+                {isSameOllamaRepeatPenalty && (
+                  <div className="pt-2 border-t border-border/40 flex flex-col sm:flex-row sm:items-center gap-4">
+                    <div className="flex items-center gap-2 min-w-0 sm:min-w-[220px]">
+                      <span className="text-xs font-semibold text-foreground">
+                        {t("models.globalRepeatPenaltyLabel")}:
+                      </span>
+                      <span className="font-mono text-sm font-bold text-primary">
+                        {commonOllamaRepeatPenalty.toFixed(2)}
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className={`text-[9px] px-1.5 py-0 ${
+                          commonOllamaRepeatPenalty === 1.1
+                            ? "bg-muted text-muted-foreground"
+                            : "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30 font-bold"
+                        }`}
+                      >
+                        {commonOllamaRepeatPenalty === 1.1
+                          ? t("models.defaultRepeatPenaltyBadge")
+                          : t("models.customTempBadge")}
+                      </Badge>
+                    </div>
+
+                    <div className="flex-1 flex items-center gap-3">
+                      <Slider
+                        min={0.5}
+                        max={2.0}
+                        step={0.05}
+                        value={[commonOllamaRepeatPenalty]}
+                        onValueChange={([val]) => handleCommonRepeatPenaltyChange(val)}
+                        className="flex-1"
+                      />
+                      <Input
+                        type="number"
+                        min={0}
+                        max={2.0}
+                        step={0.05}
+                        value={commonOllamaRepeatPenalty}
+                        onChange={(e) => {
+                          const parsed = parseFloat(e.target.value);
+                          handleCommonRepeatPenaltyChange(Number.isFinite(parsed) ? parsed : 1.1);
+                        }}
+                        className="w-16 h-7 text-xs font-mono p-1 text-center bg-background border-border/80"
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleCommonRepeatPenaltyChange(1.1)}
+                        className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1 border border-border/40"
+                        title={t("models.resetDefaultRepeatPenalty")}
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>{t("models.resetDefaultRepeatPenalty")}</span>
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           );
         })()}
@@ -2340,6 +3521,146 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                           </Button>
                         </div>
                       )}
+
+                      {/* Individual Ollama repeat_penalty */}
+                      <div className="pt-2 mt-1.5 border-t border-border/30 space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-foreground flex items-center gap-1.5 text-[11px]">
+                            <Repeat2 className="w-3.5 h-3.5 text-blue-500" />
+                            <span>{t("models.modelRepeatPenaltyLabel")}</span>
+                            <TooltipProvider delayDuration={120}>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <button
+                                    type="button"
+                                    className="inline-flex items-center justify-center text-muted-foreground hover:text-primary transition-colors cursor-help focus:outline-none"
+                                    aria-label={t("models.repeatPenaltyHelpTitle")}
+                                  >
+                                    <Info className="w-3 h-3" />
+                                  </button>
+                                </TooltipTrigger>
+                                <TooltipContent
+                                  side="top"
+                                  align="start"
+                                  collisionPadding={12}
+                                  className="w-72 max-w-[calc(100vw-24px)] p-2.5 bg-card text-foreground border border-border shadow-lg rounded-sm space-y-1 text-left font-sans normal-case whitespace-normal z-50"
+                                >
+                                  <div className="text-[11px] font-serif font-bold text-foreground border-b border-border pb-1">
+                                    {t("models.repeatPenaltyHelpTitle")}
+                                  </div>
+                                  <p className="text-[10px] text-muted-foreground leading-relaxed">
+                                    {t("models.repeatPenaltyHelpIntro")}
+                                  </p>
+                                  <ul className="space-y-0.5 text-[10px] font-mono text-foreground/90">
+                                    <li>&bull; {t("models.repeatPenaltyHelpLow")}</li>
+                                    <li>&bull; {t("models.repeatPenaltyHelpDefault")}</li>
+                                    <li>&bull; {t("models.repeatPenaltyHelpHigh")}</li>
+                                  </ul>
+                                </TooltipContent>
+                              </Tooltip>
+                            </TooltipProvider>
+                          </span>
+                          {isSameOllamaRepeatPenalty ? (
+                            <Badge variant="outline" className="text-[10px] bg-muted/40 font-mono text-muted-foreground">
+                              {t("models.syncedRepeatPenalty", {
+                                val: ((modelRepeatPenalties && modelRepeatPenalties[id]) ?? commonOllamaRepeatPenalty).toFixed(2),
+                              })}
+                            </Badge>
+                          ) : (
+                            <div className="flex items-center gap-1.5">
+                              <Badge
+                                variant="outline"
+                                className={`text-[10px] font-mono ${
+                                  ((modelRepeatPenalties && modelRepeatPenalties[id]) ?? 1.1) === 1.1
+                                    ? "bg-muted/40 text-muted-foreground"
+                                    : "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30"
+                                }`}
+                              >
+                                {((modelRepeatPenalties && modelRepeatPenalties[id]) ?? 1.1) === 1.1
+                                  ? t("models.defaultRepeatPenaltyBadge")
+                                  : t("models.customTempBadge")}
+                              </Badge>
+                              <span className="font-mono font-bold text-xs text-foreground">
+                                {((modelRepeatPenalties && modelRepeatPenalties[id]) ?? 1.1).toFixed(2)}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+
+                        {!isSameOllamaRepeatPenalty && (
+                          <div className="flex items-center gap-2 pt-1">
+                            <Slider
+                              min={0.5}
+                              max={2.0}
+                              step={0.05}
+                              value={[((modelRepeatPenalties && modelRepeatPenalties[id]) ?? 1.1)]}
+                              onValueChange={([val]) => handleModelRepeatPenaltyChange(id, val)}
+                              className="flex-1"
+                            />
+                            <Input
+                              type="number"
+                              min={0}
+                              max={2.0}
+                              step={0.05}
+                              value={((modelRepeatPenalties && modelRepeatPenalties[id]) ?? 1.1)}
+                              onChange={(e) => {
+                                const parsed = parseFloat(e.target.value);
+                                handleModelRepeatPenaltyChange(id, Number.isFinite(parsed) ? parsed : 1.1);
+                              }}
+                              className="w-14 h-6 text-[11px] font-mono p-1 text-center bg-background border-border/80"
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => handleModelRepeatPenaltyChange(id, 1.1)}
+                              className="w-6 h-6 text-muted-foreground hover:text-foreground border border-border/40 rounded shrink-0"
+                              title={t("models.resetDefaultRepeatPenalty")}
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Individual Ollama thinking level selector */}
+                      {details.thinking_values && details.thinking_values.length > 0 && (() => {
+                        const currentThink = disableThinkingAll
+                          ? false
+                          : modelThinking?.[id] ??
+                            pendingThinking[id] ??
+                            details.thinking_default ??
+                            false;
+                        return (
+                          <div className="pt-2 mt-1.5 border-t border-border/30 flex items-center justify-between flex-wrap gap-1.5" title={t("models.thinkingTooltip")}>
+                            <span className="font-semibold text-foreground flex items-center gap-1.5 text-[11px]">
+                              <Brain className="w-3.5 h-3.5 text-purple-500" />
+                              <span>{t("models.thinkingLabel")}:</span>
+                            </span>
+                            <div className="flex items-center flex-wrap gap-1">
+                              {details.thinking_values.map((val) => {
+                                const isSelected = String(currentThink) === String(val);
+                                const label = formatThinkingLabel(val);
+                                return (
+                                  <button
+                                    key={String(val)}
+                                    type="button"
+                                    aria-pressed={isSelected}
+                                    onClick={() => handleModelThinkingChange(id, val)}
+                                    className={`px-2 py-0.5 rounded border text-[10px] font-mono font-semibold transition-colors cursor-pointer ${
+                                      isSelected
+                                        ? "bg-purple-600 text-white border-purple-600"
+                                        : "bg-background text-muted-foreground border-border hover:border-purple-500/50 hover:text-foreground"
+                                    }`}
+                                  >
+                                    {label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
 
@@ -2741,7 +4062,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
               <div className="p-2.5 rounded-md bg-destructive/10 border border-destructive/30 text-xs text-destructive flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>
-                  No has seleccionado la VRAM del sistema en <strong>2. VRAM del Sistema (GPU)</strong>. Selecciona la VRAM antes de guardar un perfil local.
+                  No has seleccionado la VRAM del sistema en <strong>2. Configuración de los Modelos</strong>. Selecciona la VRAM antes de guardar un perfil local.
                 </span>
               </div>
             )}
@@ -2877,6 +4198,149 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
               </div>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Per-Model Individual Ollama Configuration Dialog */}
+      <Dialog
+        open={Boolean(configModelTarget)}
+        onOpenChange={(open) => !open && setConfigModelTarget(null)}
+      >
+        <DialogContent className="w-[calc(100vw-2rem)] sm:max-w-xl bg-card border-border overflow-hidden">
+          <DialogHeader className="min-w-0">
+            <DialogTitle className="flex items-center gap-2 text-sm">
+              <Settings2 className="w-4 h-4 text-primary shrink-0" />
+              <span>Configuración individual</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed whitespace-normal break-words">
+              <span className="font-mono font-semibold text-foreground">{configModelTarget?.name}</span> · Los valores definidos aquí prevalecen sobre la configuración general.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSaveModelConfig} className="space-y-4 min-w-0">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+              <div className="space-y-1 min-w-0">
+                <Label htmlFor="cfg-model-temp" className="text-[11px] font-medium">
+                  temperature
+                </Label>
+                <Input
+                  id="cfg-model-temp"
+                  type="number"
+                  min={0}
+                  max={2}
+                  step={0.05}
+                  placeholder={`General (${commonOllamaTemp.toFixed(2)})`}
+                  value={cfgTemp}
+                  onChange={(e) => setCfgTemp(e.target.value)}
+                  className="h-8 w-full text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <Label htmlFor="cfg-model-repeat" className="text-[11px] font-medium">
+                  repeat_penalty
+                </Label>
+                <Input
+                  id="cfg-model-repeat"
+                  type="number"
+                  min={0}
+                  max={2}
+                  step={0.05}
+                  placeholder={`General (${commonOllamaRepeatPenalty.toFixed(2)})`}
+                  value={cfgRepeat}
+                  onChange={(e) => setCfgRepeat(e.target.value)}
+                  className="h-8 w-full text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <Label htmlFor="cfg-model-num-predict" className="text-[11px] font-medium">
+                  num_predict
+                </Label>
+                <Input
+                  id="cfg-model-num-predict"
+                  type="number"
+                  step={1}
+                  placeholder={ollamaOptions?.num_predict != null ? `General (${ollamaOptions.num_predict})` : "Por defecto"}
+                  value={cfgNumPredict}
+                  onChange={(e) => setCfgNumPredict(e.target.value)}
+                  className="h-8 w-full text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <Label htmlFor="cfg-model-top-k" className="text-[11px] font-medium">
+                  top_k
+                </Label>
+                <Input
+                  id="cfg-model-top-k"
+                  type="number"
+                  min={1}
+                  max={200}
+                  step={1}
+                  placeholder={ollamaOptions?.top_k != null ? `General (${ollamaOptions.top_k})` : "Auto"}
+                  value={cfgTopK}
+                  onChange={(e) => setCfgTopK(e.target.value)}
+                  className="h-8 w-full text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1 min-w-0 sm:col-span-2">
+                <Label htmlFor="cfg-model-top-p" className="text-[11px] font-medium">
+                  top_p
+                </Label>
+                <Input
+                  id="cfg-model-top-p"
+                  type="number"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  placeholder={ollamaOptions?.top_p != null ? `General (${ollamaOptions.top_p})` : "Auto"}
+                  value={cfgTopP}
+                  onChange={(e) => setCfgTopP(e.target.value)}
+                  className="h-8 w-full text-xs font-mono"
+                />
+              </div>
+            </div>
+            <div className="space-y-1 min-w-0">
+              <Label htmlFor="cfg-model-stop" className="text-[11px] font-medium">
+                stop (separadas por coma)
+              </Label>
+              <Input
+                id="cfg-model-stop"
+                type="text"
+                placeholder={
+                  ollamaOptions?.stop && ollamaOptions.stop.length > 0
+                    ? `General (${ollamaOptions.stop.join(", ")})`
+                    : "ej: ###, </think>"
+                }
+                value={cfgStop}
+                onChange={(e) => setCfgStop(e.target.value)}
+                className="h-8 w-full text-xs font-mono"
+              />
+            </div>
+            <DialogFooter className="flex flex-row flex-wrap items-center justify-between gap-2 pt-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={handleResetModelConfig}
+                className="h-8 text-xs text-muted-foreground hover:text-foreground gap-1"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Usar general</span>
+              </Button>
+              <div className="flex items-center gap-2 ml-auto">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setConfigModelTarget(null)}
+                  className="h-8 text-xs"
+                >
+                  Cancelar
+                </Button>
+                <Button type="submit" size="sm" className="h-8 text-xs">
+                  Guardar
+                </Button>
+              </div>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

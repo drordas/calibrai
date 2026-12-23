@@ -20,6 +20,8 @@ class BenchmarkRunRequest(BaseModel):
     task_type: str = "generic"
     eval_spec: Optional[EvaluationSpec] = None
     model_temperatures: Dict[str, float] = Field(default_factory=dict)
+    model_repeat_penalties: Dict[str, float] = Field(default_factory=dict)
+    model_thinking: Dict[str, Any] = Field(default_factory=dict)
 
 class BenchmarkState(BaseModel):
     benchmark_id: str
@@ -87,10 +89,12 @@ class BenchmarkRunner:
         # 3. Execution across selected models
         for m_idx, model_id in enumerate(req.model_ids):
             assigned_temp = req.model_temperatures.get(model_id) if hasattr(req, "model_temperatures") else None
+            assigned_repeat_penalty = req.model_repeat_penalties.get(model_id) if hasattr(req, "model_repeat_penalties") else None
+            assigned_think = req.model_thinking.get(model_id) if hasattr(req, "model_thinking") else None
             custom_ollama = req.api_keys.get("ollama_url") or req.api_keys.get("ollama")
-            await llm_manager.load_model(model_id, temperature=assigned_temp, custom_url=custom_ollama)
+            await llm_manager.load_model(model_id, temperature=assigned_temp, repeat_penalty=assigned_repeat_penalty, custom_url=custom_ollama)
 
-            yield f"event: model_start\ndata: {json.dumps({'model_id': model_id, 'model_index': m_idx + 1, 'total_models': len(req.model_ids), 'batch_size': batch_size, 'temperature': assigned_temp if assigned_temp is not None else 0.8})}\n\n"
+            yield f"event: model_start\ndata: {json.dumps({'model_id': model_id, 'model_index': m_idx + 1, 'total_models': len(req.model_ids), 'batch_size': batch_size, 'temperature': assigned_temp if assigned_temp is not None else 0.8, 'repeat_penalty': assigned_repeat_penalty if assigned_repeat_penalty is not None else 1.1})}\n\n"
 
             async def _process_single_row(s_idx: int, row: Dict[str, Any]):
                 # Render clean prompt with single-pass regex variable injection
@@ -103,6 +107,9 @@ class BenchmarkRunner:
                     system_prompt=req.system_prompt,
                     api_keys=req.api_keys,
                     row_context=row,
+                    temperature=assigned_temp,
+                    repeat_penalty=assigned_repeat_penalty,
+                    think=assigned_think,
                     eval_spec=eval_spec,
                     output_schema=eval_spec.output_schema if eval_spec else None
                 )

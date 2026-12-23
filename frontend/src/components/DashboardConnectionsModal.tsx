@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "../i18n";
 import {
   ConnectionProfileItem,
   ConnectionProfileShareItem,
@@ -57,6 +58,7 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
   isOpen,
   onClose,
 }) => {
+  const { t } = useTranslation();
   const [profiles, setProfiles] = useState<ConnectionProfileItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -74,6 +76,12 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
   const [editTimeout, setEditTimeout] = useState("90");
   const [editTemperature, setEditTemperature] = useState("0.1");
   const [editTopP, setEditTopP] = useState("1.0");
+  const [editRepeatPenalty, setEditRepeatPenalty] = useState("1.1");
+  const [editDisableThinking, setEditDisableThinking] = useState(true);
+  const [editSeed, setEditSeed] = useState("");
+  const [editNumPredict, setEditNumPredict] = useState("");
+  const [editTopK, setEditTopK] = useState("");
+  const [editStop, setEditStop] = useState("");
   const [editExtraHeaders, setEditExtraHeaders] = useState("");
   const [editExtraBody, setEditExtraBody] = useState("");
   const [showEditKey, setShowEditKey] = useState(false);
@@ -314,8 +322,14 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
     setEditOrgId(cfg.organization ? String(cfg.organization) : "");
     setEditProjectId(cfg.project ? String(cfg.project) : "");
     setEditTimeout(cfg.timeout_seconds != null ? String(cfg.timeout_seconds) : "90");
-    setEditTemperature(cfg.temperature != null ? String(cfg.temperature) : "0.1");
-    setEditTopP(cfg.top_p != null ? String(cfg.top_p) : "1.0");
+    setEditTemperature(cfg.temperature != null ? String(cfg.temperature) : (profile.provider === "ollama" ? "0.8" : "0.1"));
+    setEditTopP(cfg.top_p != null ? String(cfg.top_p) : (profile.provider === "ollama" ? "" : "1.0"));
+    setEditRepeatPenalty(cfg.repeat_penalty != null ? String(cfg.repeat_penalty) : "1.1");
+    setEditDisableThinking(typeof cfg.disable_thinking_all === "boolean" ? cfg.disable_thinking_all : true);
+    setEditSeed(cfg.seed != null ? String(cfg.seed) : "");
+    setEditNumPredict(cfg.num_predict != null ? String(cfg.num_predict) : "");
+    setEditTopK(cfg.top_k != null ? String(cfg.top_k) : "");
+    setEditStop(Array.isArray(cfg.stop) ? cfg.stop.join(", ") : "");
     setEditExtraHeaders(cfg.extra_headers ? JSON.stringify(cfg.extra_headers, null, 2) : "");
     setEditExtraBody(cfg.extra_body ? JSON.stringify(cfg.extra_body, null, 2) : "");
     setShowEditKey(false);
@@ -350,6 +364,25 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
       }
       parsedVram = v;
       payloadUrl = editUrl.trim();
+      const prevCfg =
+        editTarget.config_json && typeof editTarget.config_json === "object"
+          ? { ...editTarget.config_json }
+          : {};
+      const parsedStop = editStop
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
+      payloadConfig = {
+        ...prevCfg,
+        temperature: editTemperature.trim() !== "" && !isNaN(Number(editTemperature)) ? Number(editTemperature) : 0.8,
+        repeat_penalty: editRepeatPenalty.trim() !== "" && !isNaN(Number(editRepeatPenalty)) ? Number(editRepeatPenalty) : 1.1,
+        disable_thinking_all: editDisableThinking,
+        seed: editSeed.trim() !== "" && !isNaN(Number(editSeed)) ? parseInt(editSeed, 10) : null,
+        num_predict: editNumPredict.trim() !== "" && !isNaN(Number(editNumPredict)) ? parseInt(editNumPredict, 10) : null,
+        top_k: editTopK.trim() !== "" && !isNaN(Number(editTopK)) ? parseInt(editTopK, 10) : null,
+        top_p: editTopP.trim() !== "" && !isNaN(Number(editTopP)) ? Number(editTopP) : null,
+        stop: parsedStop.length > 0 ? parsedStop : null,
+      };
     } else if (editTarget.provider === "openai_compatible") {
       payloadUrl = editUrl.trim().replace(/\/+$/, "");
       if (!payloadUrl) {
@@ -1112,6 +1145,125 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
                     placeholder="Ej. 24"
                     className="text-xs font-mono h-9"
                   />
+                </div>
+                <div className="pt-2 border-t border-border/50 space-y-2.5">
+                  <div className="text-[11px] font-semibold text-foreground">
+                    Parámetros del modelo (Ollama)
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <Label htmlFor="edit-ollama-temp" className="text-[11px]">
+                        temperature
+                      </Label>
+                      <Input
+                        id="edit-ollama-temp"
+                        type="number"
+                        min={0}
+                        max={2}
+                        step={0.05}
+                        value={editTemperature}
+                        onChange={(e) => setEditTemperature(e.target.value)}
+                        className="text-xs font-mono h-8"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="edit-ollama-repeat" className="text-[11px]">
+                        repeat_penalty
+                      </Label>
+                      <Input
+                        id="edit-ollama-repeat"
+                        type="number"
+                        min={0}
+                        max={2}
+                        step={0.05}
+                        value={editRepeatPenalty}
+                        onChange={(e) => setEditRepeatPenalty(e.target.value)}
+                        className="text-xs font-mono h-8"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="edit-ollama-seed" className="text-[11px]">
+                        {t("models.seedLabel")}
+                      </Label>
+                      <Input
+                        id="edit-ollama-seed"
+                        type="number"
+                        step={1}
+                        placeholder="Auto"
+                        value={editSeed}
+                        onChange={(e) => setEditSeed(e.target.value)}
+                        className="text-xs font-mono h-8"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="edit-ollama-num-predict" className="text-[11px]">
+                        num_predict
+                      </Label>
+                      <Input
+                        id="edit-ollama-num-predict"
+                        type="number"
+                        step={1}
+                        placeholder="Por defecto"
+                        value={editNumPredict}
+                        onChange={(e) => setEditNumPredict(e.target.value)}
+                        className="text-xs font-mono h-8"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="edit-ollama-top-k" className="text-[11px]">
+                        top_k
+                      </Label>
+                      <Input
+                        id="edit-ollama-top-k"
+                        type="number"
+                        min={1}
+                        max={200}
+                        step={1}
+                        placeholder="Auto"
+                        value={editTopK}
+                        onChange={(e) => setEditTopK(e.target.value)}
+                        className="text-xs font-mono h-8"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="edit-ollama-top-p" className="text-[11px]">
+                        top_p
+                      </Label>
+                      <Input
+                        id="edit-ollama-top-p"
+                        type="number"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        placeholder="Auto"
+                        value={editTopP}
+                        onChange={(e) => setEditTopP(e.target.value)}
+                        className="text-xs font-mono h-8"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="edit-ollama-stop" className="text-[11px]">
+                      stop (separadas por coma)
+                    </Label>
+                    <Input
+                      id="edit-ollama-stop"
+                      type="text"
+                      placeholder="ej: ###, </think>"
+                      value={editStop}
+                      onChange={(e) => setEditStop(e.target.value)}
+                      className="text-xs font-mono h-8"
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer pt-0.5">
+                    <input
+                      type="checkbox"
+                      checked={editDisableThinking}
+                      onChange={(e) => setEditDisableThinking(e.target.checked)}
+                      className="rounded border-border"
+                    />
+                    <span>Deshabilitar thinking en todos los modelos</span>
+                  </label>
                 </div>
               </>
             ) : editTarget?.provider === "openai_compatible" ? (

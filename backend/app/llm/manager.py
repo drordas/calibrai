@@ -407,6 +407,23 @@ class LLMManager:
                 continue
         return False, []
 
+    @staticmethod
+    def _extract_ollama_thinking(show_data: Dict[str, Any]) -> tuple[Optional[List[Any]], Optional[Any]]:
+        """Extract supported thinking values from Ollama /api/show payload; always default to False (disabled)."""
+        thinking_meta = show_data.get("thinking")
+        if isinstance(thinking_meta, dict):
+            raw_vals = thinking_meta.get("values")
+            if isinstance(raw_vals, list) and len(raw_vals) > 0:
+                normalized_vals = [v for v in raw_vals if isinstance(v, (bool, str))]
+                if normalized_vals:
+                    if not any(v is False or (isinstance(v, str) and v.strip().lower() == "false") for v in normalized_vals):
+                        normalized_vals = [False] + normalized_vals
+                    return normalized_vals, False
+        caps = show_data.get("capabilities")
+        if isinstance(caps, list) and any(str(c).strip().lower() == "thinking" for c in caps):
+            return [False, True], False
+        return None, None
+
     async def discover_local_models(self, url: str = "http://localhost:11434") -> tuple[bool, str, List[ModelCatalogItem], int, Optional[str]]:
         """Connect to local Ollama instance and fetch ONLY the actual installed local models on-demand."""
         urls_to_try = self._expand_ollama_urls(url or "http://localhost:11434")
@@ -420,13 +437,38 @@ class LLMManager:
                         data = res.json()
                         raw_models = data.get("models", [])
 
-                        items: List[ModelCatalogItem] = []
+                        local_models = []
                         excluded_remote_count = 0
                         for m in raw_models:
                             if not is_truly_local_ollama_model(m):
                                 excluded_remote_count += 1
                                 continue
+                            local_models.append(m)
 
+                        sem = asyncio.Semaphore(6)
+
+                        async def _fetch_thinking(model_name: str) -> tuple[Optional[List[Any]], Optional[Any]]:
+                            if not model_name:
+                                return None, None
+                            async with sem:
+                                try:
+                                    show_res = await client.post(
+                                        f"{candidate_url}/api/show",
+                                        json={"model": model_name},
+                                        timeout=4.0,
+                                    )
+                                    if show_res.status_code == 200:
+                                        return self._extract_ollama_thinking(show_res.json())
+                                except Exception:
+                                    pass
+                            return None, None
+
+                        thinking_results = await asyncio.gather(
+                            *[_fetch_thinking(m.get("name", "")) for m in local_models]
+                        )
+
+                        items: List[ModelCatalogItem] = []
+                        for m, (thinking_vals, thinking_def) in zip(local_models, thinking_results):
                             name = m.get("name", "")
                             size_bytes = m.get("size", 0)
                             size_gb = round(size_bytes / (1024 ** 3), 2) if size_bytes else 0
@@ -454,7 +496,10 @@ class LLMManager:
                                     size_bytes=size_bytes,
                                     parameter_size=param_size or f"{param_b}B",
                                     quantization_level=quant,
-                                    estimated_vram_gb=est_vram
+                                    estimated_vram_gb=est_vram,
+                                    thinking_values=thinking_vals,
+                                    thinking_default=thinking_def,
+                                    family=family,
                                 )
                             )
                         return True, candidate_url, items, excluded_remote_count, None
@@ -925,14 +970,43 @@ class LLMManager:
             result.append(copy)
         return result
 
+    @staticmethod
+    def _merge_ollama_extra_options(target: Dict[str, Any], extra_options: Optional[Dict[str, Any]]) -> None:
+        if not isinstance(extra_options, dict):
+            return
+        for key in ("seed", "num_predict", "top_k"):
+            val = extra_options.get(key)
+            if val is not None and val != "":
+                try:
+                    target[key] = int(val)
+                except (TypeError, ValueError):
+                    pass
+        top_p = extra_options.get("top_p")
+        if top_p is not None and top_p != "":
+            try:
+                target["top_p"] = float(top_p)
+            except (TypeError, ValueError):
+                pass
+        stop = extra_options.get("stop")
+        if isinstance(stop, list):
+            clean_stops = [str(s) for s in stop if str(s)]
+            if clean_stops:
+                target["stop"] = clean_stops
+        elif isinstance(stop, str) and stop.strip():
+            clean_stops = [s.strip() for s in stop.split(",") if s.strip()]
+            if clean_stops:
+                target["stop"] = clean_stops
+
     async def load_model(
         self,
         model_id: str,
         temperature: Optional[float] = None,
-        custom_url: Optional[str] = None
+        repeat_penalty: Optional[float] = None,
+        custom_url: Optional[str] = None,
+        extra_options: Optional[Dict[str, Any]] = None,
     ) -> bool:
         """
-        Loads the model into memory in Ollama with the assigned temperature and keep_alive.
+        Loads the model into memory in Ollama with the assigned temperature, repeat_penalty, and keep_alive.
         This is done ONCE when loading the model into memory, NOT on every individual request.
         """
         provider = model_id.split("/")[0] if "/" in model_id else "unknown"
@@ -948,17 +1022,21 @@ class LLMManager:
             "model": clean_model,
             "keep_alive": "2h",
         }
+        options: Dict[str, Any] = {}
+        self._merge_ollama_extra_options(options, extra_options)
         if temperature is not None:
-            load_payload["options"] = {
-                "temperature": float(temperature)
-            }
+            options["temperature"] = float(temperature)
+        if repeat_penalty is not None:
+            options["repeat_penalty"] = float(repeat_penalty)
+        if options:
+            load_payload["options"] = options
 
         try:
             async with httpx.AsyncClient(timeout=120.0) as client:
                 # In Ollama API, POST /api/generate without prompt loads the model into memory
                 resp = await client.post(f"{target_url}/api/generate", json=load_payload)
                 if resp.status_code == 200:
-                    print(f"[LLMManager] Model {clean_model} loaded into Ollama memory with temperature={temperature}")
+                    print(f"[LLMManager] Model {clean_model} loaded into Ollama memory with options={options}")
                     return True
                 else:
                     print(f"[LLMManager] Note on preloading {clean_model}: status {resp.status_code}")
@@ -1077,6 +1155,9 @@ class LLMManager:
         parsing_spec: Optional[Dict[str, Any]] = None,
         timeout_seconds: Optional[float] = None,
         temperature: Optional[float] = None,
+        repeat_penalty: Optional[float] = None,
+        think: Optional[Any] = None,
+        extra_options: Optional[Dict[str, Any]] = None,
     ) -> LLMResponse:
         t0 = time.perf_counter()
         provider = model_id.split("/")[0] if "/" in model_id else "unknown"
@@ -1119,8 +1200,25 @@ class LLMManager:
                             "messages": messages,
                             "stream": False,
                         }
+                        ollama_options: Dict[str, Any] = {}
+                        self._merge_ollama_extra_options(ollama_options, extra_options)
                         if temperature is not None:
-                            req_payload["options"] = {"temperature": float(temperature)}
+                            ollama_options["temperature"] = float(temperature)
+                        if repeat_penalty is not None:
+                            ollama_options["repeat_penalty"] = float(repeat_penalty)
+                        if ollama_options:
+                            req_payload["options"] = ollama_options
+                        if think is not None:
+                            if isinstance(think, bool):
+                                req_payload["think"] = think
+                            elif isinstance(think, str):
+                                low_think = think.strip().lower()
+                                if low_think == "true":
+                                    req_payload["think"] = True
+                                elif low_think == "false":
+                                    req_payload["think"] = False
+                                elif low_think:
+                                    req_payload["think"] = low_think
 
                         resp = await self._post_with_retry(
                             client,

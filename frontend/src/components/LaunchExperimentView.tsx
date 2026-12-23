@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { DatasetSummary, ModelCatalogItem, CustomBatteryConfig, RetryConfig } from "../types";
+import { DatasetSummary, ModelCatalogItem, CustomBatteryConfig, RetryConfig, OllamaAdvancedOptions } from "../types";
 import { createExperiment, fetchCompatibleGroundTruths } from "../services/api";
 import { useTranslation } from "../i18n";
 import {
@@ -15,6 +15,8 @@ import {
   Users,
   CheckSquare,
   Thermometer,
+  Repeat2,
+  Brain,
   Calculator,
   ChevronDown,
   ChevronUp,
@@ -60,6 +62,10 @@ interface LaunchExperimentViewProps {
   groundTruthDatasetIds?: string[];
   groundTruthName?: string;
   modelTemperatures?: Record<string, number>;
+  modelRepeatPenalties?: Record<string, number>;
+  modelThinking?: Record<string, string | boolean>;
+  ollamaOptions?: OllamaAdvancedOptions;
+  ollamaModelOptions?: Record<string, OllamaAdvancedOptions>;
   retryConfig?: RetryConfig;
   initialConfig?: {
     name?: string;
@@ -80,6 +86,10 @@ export const LaunchExperimentView: React.FC<LaunchExperimentViewProps> = ({
   idColumn,
   selectedModelIds,
   modelTemperatures,
+  modelRepeatPenalties,
+  modelThinking,
+  ollamaOptions,
+  ollamaModelOptions,
   availableModels,
   template,
   systemPrompt,
@@ -517,6 +527,16 @@ export const LaunchExperimentView: React.FC<LaunchExperimentViewProps> = ({
       ...(retryConfig || initialConfig?.evalSpec?.retry_config
         ? { retry_config: retryConfig || initialConfig?.evalSpec?.retry_config }
         : {}),
+      ...(ollamaOptions && Object.keys(ollamaOptions).length > 0
+        ? { ollama_options: ollamaOptions }
+        : initialConfig?.evalSpec?.ollama_options
+        ? { ollama_options: initialConfig.evalSpec.ollama_options }
+        : {}),
+      ...(ollamaModelOptions && Object.keys(ollamaModelOptions).length > 0
+        ? { ollama_model_options: ollamaModelOptions }
+        : initialConfig?.evalSpec?.ollama_model_options
+        ? { ollama_model_options: initialConfig.evalSpec.ollama_model_options }
+        : {}),
     };
 
     try {
@@ -541,6 +561,8 @@ export const LaunchExperimentView: React.FC<LaunchExperimentViewProps> = ({
           sample_size: sampleSize,
           execution_mode: executionMode,
           model_temperatures: modelTemperatures || {},
+          model_repeat_penalties: modelRepeatPenalties || {},
+          model_thinking: modelThinking || {},
         },
         autoStart
       );
@@ -1496,15 +1518,37 @@ export const LaunchExperimentView: React.FC<LaunchExperimentViewProps> = ({
             {selectedModelIds.map((m) => {
               const isOllama = m.startsWith("ollama/") || m.includes("ollama");
               const temp = modelTemperatures?.[m] ?? 0.8;
+              const repeatPenalty = modelRepeatPenalties?.[m] ?? 1.1;
+              const thinkVal = modelThinking?.[m];
+              const thinkLabel =
+                thinkVal === true || thinkVal === "true"
+                  ? "on"
+                  : thinkVal === false || thinkVal === "false"
+                  ? "off"
+                  : thinkVal != null
+                  ? String(thinkVal)
+                  : null;
               return (
                 <Badge key={m} variant="secondary" className="font-mono text-[11px] px-2 py-0.5 bg-muted border border-border text-foreground rounded-md flex items-center gap-1.5">
                   <Bot className="w-3 h-3 text-muted-foreground" />
                   <span>{m}</span>
                   {isOllama && (
-                    <span className="text-[10px] text-amber-500 font-bold ml-1 flex items-center gap-0.5 bg-amber-500/10 px-1 rounded border border-amber-500/20">
-                      <Thermometer className="w-2.5 h-2.5" />
-                      {temp === 0.8 ? "0.8 (def)" : temp.toFixed(2)}
-                    </span>
+                    <>
+                      <span className="text-[10px] text-amber-500 font-bold ml-1 flex items-center gap-0.5 bg-amber-500/10 px-1 rounded border border-amber-500/20">
+                        <Thermometer className="w-2.5 h-2.5" />
+                        {temp === 0.8 ? "0.8 (def)" : temp.toFixed(2)}
+                      </span>
+                      <span className="text-[10px] text-blue-600 dark:text-blue-400 font-bold flex items-center gap-0.5 bg-blue-500/10 px-1 rounded border border-blue-500/20">
+                        <Repeat2 className="w-2.5 h-2.5" />
+                        {repeatPenalty === 1.1 ? "1.10 (def)" : repeatPenalty.toFixed(2)}
+                      </span>
+                      {thinkLabel && (
+                        <span className="text-[10px] text-purple-600 dark:text-purple-400 font-bold flex items-center gap-0.5 bg-purple-500/10 px-1 rounded border border-purple-500/20">
+                          <Brain className="w-2.5 h-2.5" />
+                          {thinkLabel}
+                        </span>
+                      )}
+                    </>
                   )}
                 </Badge>
               );

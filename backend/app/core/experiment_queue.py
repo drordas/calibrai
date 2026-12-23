@@ -642,10 +642,36 @@ class ExperimentQueueManager:
                 if assigned_temp is None and "/" in model_id:
                     assigned_temp = model_temps.get(model_id.split("/")[-1])
 
+                model_penalties = getattr(exp, "model_repeat_penalties", {}) or (exp.eval_spec.get("model_repeat_penalties") if isinstance(exp.eval_spec, dict) else {}) or {}
+                assigned_repeat_penalty = model_penalties.get(model_id)
+                if assigned_repeat_penalty is None and "/" in model_id:
+                    assigned_repeat_penalty = model_penalties.get(model_id.split("/")[-1])
+
+                model_thinks = getattr(exp, "model_thinking", {}) or (exp.eval_spec.get("model_thinking") if isinstance(exp.eval_spec, dict) else {}) or {}
+                assigned_think = model_thinks.get(model_id)
+                if assigned_think is None and "/" in model_id:
+                    assigned_think = model_thinks.get(model_id.split("/")[-1])
+
+                ollama_extra_options = dict((exp.eval_spec.get("ollama_options") if isinstance(exp.eval_spec, dict) else None) or {})
+                ollama_per_model_all = (exp.eval_spec.get("ollama_model_options") if isinstance(exp.eval_spec, dict) else None) or {}
+                ollama_per_model = ollama_per_model_all.get(model_id)
+                if ollama_per_model is None and "/" in model_id:
+                    ollama_per_model = ollama_per_model_all.get(model_id.split("/")[-1])
+                if isinstance(ollama_per_model, dict):
+                    ollama_extra_options.update(ollama_per_model)
+                if not ollama_extra_options:
+                    ollama_extra_options = None
+
                 custom_ollama = api_keys.get("ollama_url") or api_keys.get("ollama")
                 try:
                     await asyncio.wait_for(
-                        llm_manager.load_model(model_id, temperature=assigned_temp, custom_url=custom_ollama),
+                        llm_manager.load_model(
+                            model_id,
+                            temperature=assigned_temp,
+                            repeat_penalty=assigned_repeat_penalty,
+                            custom_url=custom_ollama,
+                            extra_options=ollama_extra_options,
+                        ),
                         timeout=60.0,
                     )
                 except asyncio.TimeoutError:
@@ -689,6 +715,9 @@ class ExperimentQueueManager:
                                 },
                                 timeout_seconds=row_timeout,
                                 temperature=assigned_temp,
+                                repeat_penalty=assigned_repeat_penalty,
+                                think=assigned_think,
+                                extra_options=ollama_extra_options,
                             ),
                             timeout=row_timeout,
                         )
@@ -1012,6 +1041,23 @@ class ExperimentQueueManager:
                 assigned_temp = model_temps.get(model_id)
                 if assigned_temp is None and "/" in model_id:
                     assigned_temp = model_temps.get(model_id.split("/")[-1])
+                model_penalties = getattr(exp, "model_repeat_penalties", {}) or (exp.eval_spec.get("model_repeat_penalties") if isinstance(exp.eval_spec, dict) else {}) or {}
+                assigned_repeat_penalty = model_penalties.get(model_id)
+                if assigned_repeat_penalty is None and "/" in model_id:
+                    assigned_repeat_penalty = model_penalties.get(model_id.split("/")[-1])
+                model_thinks = getattr(exp, "model_thinking", {}) or (exp.eval_spec.get("model_thinking") if isinstance(exp.eval_spec, dict) else {}) or {}
+                assigned_think = model_thinks.get(model_id)
+                if assigned_think is None and "/" in model_id:
+                    assigned_think = model_thinks.get(model_id.split("/")[-1])
+                ollama_extra_options = dict((exp.eval_spec.get("ollama_options") if isinstance(exp.eval_spec, dict) else None) or {})
+                ollama_per_model_all = (exp.eval_spec.get("ollama_model_options") if isinstance(exp.eval_spec, dict) else None) or {}
+                ollama_per_model = ollama_per_model_all.get(model_id)
+                if ollama_per_model is None and "/" in model_id:
+                    ollama_per_model = ollama_per_model_all.get(model_id.split("/")[-1])
+                if isinstance(ollama_per_model, dict):
+                    ollama_extra_options.update(ollama_per_model)
+                if not ollama_extra_options:
+                    ollama_extra_options = None
                 for pos, s_idx in enumerate(failed_indices):
                     if self._pause_flags.get(exp_id) or self._cancel_flags.get(exp_id):
                         return False
@@ -1035,6 +1081,9 @@ class ExperimentQueueManager:
                                 },
                                 timeout_seconds=row_timeout,
                                 temperature=assigned_temp,
+                                repeat_penalty=assigned_repeat_penalty,
+                                think=assigned_think,
+                                extra_options=ollama_extra_options,
                             ),
                             timeout=row_timeout,
                         )
@@ -1306,15 +1355,38 @@ class ExperimentQueueManager:
                     "total_models": len(model_ids),
                 })
 
-                # Get model temperature if assigned
+                # Get model temperature and repeat_penalty if assigned
                 model_temps = getattr(exp, "model_temperatures", {}) or (exp.eval_spec.get("model_temperatures") if isinstance(exp.eval_spec, dict) else {}) or {}
                 assigned_temp = model_temps.get(model_id)
                 if assigned_temp is None and "/" in model_id:
                     assigned_temp = model_temps.get(model_id.split("/")[-1])
+                model_penalties = getattr(exp, "model_repeat_penalties", {}) or (exp.eval_spec.get("model_repeat_penalties") if isinstance(exp.eval_spec, dict) else {}) or {}
+                assigned_repeat_penalty = model_penalties.get(model_id)
+                if assigned_repeat_penalty is None and "/" in model_id:
+                    assigned_repeat_penalty = model_penalties.get(model_id.split("/")[-1])
+                model_thinks = getattr(exp, "model_thinking", {}) or (exp.eval_spec.get("model_thinking") if isinstance(exp.eval_spec, dict) else {}) or {}
+                assigned_think = model_thinks.get(model_id)
+                if assigned_think is None and "/" in model_id:
+                    assigned_think = model_thinks.get(model_id.split("/")[-1])
+                ollama_extra_options = dict((exp.eval_spec.get("ollama_options") if isinstance(exp.eval_spec, dict) else None) or {})
+                ollama_per_model_all = (exp.eval_spec.get("ollama_model_options") if isinstance(exp.eval_spec, dict) else None) or {}
+                ollama_per_model = ollama_per_model_all.get(model_id)
+                if ollama_per_model is None and "/" in model_id:
+                    ollama_per_model = ollama_per_model_all.get(model_id.split("/")[-1])
+                if isinstance(ollama_per_model, dict):
+                    ollama_extra_options.update(ollama_per_model)
+                if not ollama_extra_options:
+                    ollama_extra_options = None
 
-                # Load model into memory in Ollama with assigned temperature (executed ONCE at model load time)
+                # Load model into memory in Ollama with assigned parameters (executed ONCE at model load time)
                 custom_ollama = api_keys.get("ollama_url") or api_keys.get("ollama")
-                await llm_manager.load_model(model_id, temperature=assigned_temp, custom_url=custom_ollama)
+                await llm_manager.load_model(
+                    model_id,
+                    temperature=assigned_temp,
+                    repeat_penalty=assigned_repeat_penalty,
+                    custom_url=custom_ollama,
+                    extra_options=ollama_extra_options,
+                )
 
                 eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
                 eval_spec_dict["_runtime_phase"] = "processing_rows"
@@ -1327,7 +1399,8 @@ class ExperimentQueueManager:
                     "model_index": m_idx + 1,
                     "total_models": len(model_ids),
                     "resumed_from_sample": row_start,
-                    "temperature": assigned_temp if assigned_temp is not None else 0.8
+                    "temperature": assigned_temp if assigned_temp is not None else 0.8,
+                    "repeat_penalty": assigned_repeat_penalty if assigned_repeat_penalty is not None else 1.1
                 })
 
                 for s_idx in range(row_start, total_rows):
@@ -1370,6 +1443,9 @@ class ExperimentQueueManager:
                                     "output_format_config": get_effective_output_format_config(db, exp.user_id),
                                 },
                                 temperature=assigned_temp,
+                                repeat_penalty=assigned_repeat_penalty,
+                                think=assigned_think,
+                                extra_options=ollama_extra_options,
                             ),
                             timeout=160.0,
                         )
