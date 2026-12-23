@@ -31,6 +31,25 @@ function bareModelId(id: string): string {
   return slashIdx >= 0 ? norm.slice(slashIdx + 1) : norm;
 }
 
+function formatProviderLabel(provider: string): string {
+  switch (provider.toLowerCase()) {
+    case "ollama":
+      return "Ollama";
+    case "openai":
+      return "OpenAI";
+    case "gemini":
+      return "Gemini";
+    case "anthropic":
+      return "Anthropic";
+    case "openai_compatible":
+      return "OpenAI-compat";
+    default:
+      return provider;
+  }
+}
+
+const PROVIDER_ORDER = ["ollama", "openai", "gemini", "anthropic", "openai_compatible"];
+
 export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProps> = ({
   isOpen,
   experimentId,
@@ -43,12 +62,14 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [search, setSearch] = useState("");
+  const [selectedProviders, setSelectedProviders] = useState<string[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     setSelectedIds([]);
+    setSelectedProviders([]);
     setSearch("");
     setError(null);
     setLoading(true);
@@ -131,10 +152,36 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
     return existingBare.has(bareModelId(norm));
   };
 
+  const nonExecutedModels = useMemo(() => {
+    return models.filter((m) => !isAlreadyExecuted(m.id));
+  }, [models, existingExact, existingBare]);
+
+  const providerOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const m of nonExecutedModels) {
+      const p = (m.provider || "").trim().toLowerCase();
+      if (!p) continue;
+      counts.set(p, (counts.get(p) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .map(([provider, count]) => ({ provider, count }))
+      .sort((a, b) => {
+        const ia = PROVIDER_ORDER.indexOf(a.provider);
+        const ib = PROVIDER_ORDER.indexOf(b.provider);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return a.provider.localeCompare(b.provider);
+      });
+  }, [nonExecutedModels]);
+
   const availableModels = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return models.filter((m) => {
-      if (isAlreadyExecuted(m.id)) return false;
+    return nonExecutedModels.filter((m) => {
+      const p = (m.provider || "").trim().toLowerCase();
+      if (selectedProviders.length > 0 && !selectedProviders.includes(p)) {
+        return false;
+      }
       if (!q) return true;
       return (
         m.name.toLowerCase().includes(q) ||
@@ -142,9 +189,17 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
         m.provider.toLowerCase().includes(q)
       );
     });
-  }, [models, existingExact, existingBare, search]);
+  }, [nonExecutedModels, selectedProviders, search]);
 
   if (!isOpen || !experimentId) return null;
+
+  const toggleProvider = (provider: string) => {
+    setSelectedProviders((prev) =>
+      prev.includes(provider)
+        ? prev.filter((item) => item !== provider)
+        : [...prev, provider]
+    );
+  };
 
   const toggleModel = (id: string) => {
     setSelectedIds((prev) =>
@@ -200,6 +255,41 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
               className="pl-8 h-8 text-xs"
             />
           </div>
+
+          {!loading && providerOptions.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar por conector">
+              {providerOptions.map(({ provider, count }) => {
+                const active = selectedProviders.includes(provider);
+                return (
+                  <button
+                    key={provider}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleProvider(provider)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm border text-[11px] font-medium transition-colors cursor-pointer ${
+                      active
+                        ? "bg-primary text-primary-foreground border-primary hover:bg-primary/90"
+                        : "bg-background text-muted-foreground border-border hover:bg-muted/60 hover:text-foreground"
+                    }`}
+                  >
+                    {provider === "ollama" ? (
+                      <Cpu className="w-3 h-3 shrink-0" />
+                    ) : (
+                      <Cloud className="w-3 h-3 shrink-0" />
+                    )}
+                    <span>{formatProviderLabel(provider)}</span>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums ${
+                        active ? "text-primary-foreground/80" : "text-muted-foreground/80"
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {error && (
             <div className="text-xs text-destructive bg-destructive/10 border border-destructive/30 rounded-sm px-2.5 py-1.5">
