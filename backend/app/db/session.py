@@ -34,6 +34,9 @@ def init_db():
         with engine.connect() as conn:
             conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(255)"))
             conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS allow_dataset_sharing BOOLEAN DEFAULT TRUE"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_notifications_enabled BOOLEAN DEFAULT FALSE"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_notify_shares BOOLEAN DEFAULT TRUE"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_notify_experiments BOOLEAN DEFAULT TRUE"))
             conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email ON users (email) WHERE email IS NOT NULL"))
             conn.execute(text("ALTER TABLE user_configurations ADD COLUMN IF NOT EXISTS language VARCHAR(10) DEFAULT 'es'"))
             conn.execute(text("ALTER TABLE user_configurations ADD COLUMN IF NOT EXISTS output_format_config JSONB"))

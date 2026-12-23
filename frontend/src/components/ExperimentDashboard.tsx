@@ -16,6 +16,7 @@ import {
   toggleOmitExperimentModel,
   deleteExperimentModel,
   deleteExperiment,
+  renameExperiment,
   fetchDatasetShares,
   fetchExperimentShares,
   revokeExperimentShare,
@@ -53,11 +54,13 @@ import {
   FlaskConical,
   LayoutTemplate,
   Plug,
+  Pencil,
 } from "lucide-react";
 import { DashboardDatasetsModal } from "./DashboardDatasetsModal";
 import { DashboardConnectionsModal } from "./DashboardConnectionsModal";
 import { SharedAccessModal } from "./SharedAccessModal";
 import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -138,6 +141,10 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
   const [deletingModel, setDeletingModel] = useState<boolean>(false);
   const [deleteExpTarget, setDeleteExpTarget] = useState<ExperimentSummary | null>(null);
   const [deletingExp, setDeletingExp] = useState<boolean>(false);
+  const [renameTarget, setRenameTarget] = useState<ExperimentSummary | null>(null);
+  const [renameInput, setRenameInput] = useState<string>("");
+  const [renaming, setRenaming] = useState<boolean>(false);
+  const [renameError, setRenameError] = useState<string | null>(null);
   const [shareExpMode, setShareExpMode] = useState<"view" | "edit" | "copy">("view");
   const [selectedShareExpUser, setSelectedShareExpUser] = useState<ShareableUserItem | null>(null);
   const [activeExpShares, setActiveExpShares] = useState<ShareEntry[]>([]);
@@ -922,6 +929,21 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                       <h3 className="font-serif font-bold text-base text-foreground group-hover:text-primary transition-colors">
                         {exp.name}
                       </h3>
+                      {(!exp.is_shared || exp.share_mode === "edit") && !demoExperiments && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setRenameTarget(exp);
+                            setRenameInput(exp.name);
+                            setRenameError(null);
+                          }}
+                          title="Cambiar nombre del experimento"
+                          className="inline-flex items-center justify-center p-1 -ml-1 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer shrink-0"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       {renderStatusBadge(effectiveStatus, overallProgressPct)}
                       <Badge variant="outline" className="text-[10px] font-mono border-border bg-muted/30 text-muted-foreground flex items-center gap-1 rounded-sm">
                         {exp.execution_mode === "parallel" ? (
@@ -1507,14 +1529,28 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                         </Button>
                       </>
                     ) : (
-                      (exp.status === "completed" || exp.status === "running" || exp.status === "queued" || exp.status === "paused" || exp.status === "draft") && !exp.is_shared ? (
+                      (exp.status === "completed" || exp.status === "running" || exp.status === "queued" || exp.status === "paused" || exp.status === "draft") ? (
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
-                          onClick={(e) => handleOpenShareExp(exp, e)}
-                          className="h-9 w-9 sm:h-7 sm:w-7 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-md transition-all duration-150"
-                          title={exp.status === "draft" ? "Compartir plantilla" : t("dashboardDatasets.shareExperimentTitle")}
+                          disabled={Boolean(exp.is_shared)}
+                          onClick={(e) => {
+                            if (exp.is_shared) return;
+                            handleOpenShareExp(exp, e);
+                          }}
+                          className={`h-9 w-9 sm:h-7 sm:w-7 rounded-md transition-all duration-150 ${
+                            exp.is_shared
+                              ? "text-muted-foreground/40 opacity-40 cursor-not-allowed"
+                              : "text-muted-foreground hover:text-primary hover:bg-primary/10"
+                          }`}
+                          title={
+                            exp.is_shared
+                              ? "Solo el propietario puede compartir este experimento"
+                              : exp.status === "draft"
+                              ? "Compartir plantilla"
+                              : t("dashboardDatasets.shareExperimentTitle")
+                          }
                         >
                           <Share2 className="w-3 h-3" />
                         </Button>
@@ -2083,6 +2119,88 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
               <span>{deletingExp ? "Eliminando..." : t("common.delete")}</span>
             </Button>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Rename Experiment Modal */}
+      <Dialog open={Boolean(renameTarget)} onOpenChange={(open) => !open && setRenameTarget(null)}>
+        <DialogContent className="sm:max-w-md bg-card border-border rounded-sm shadow-none">
+          <DialogHeader className="border-b border-border pb-3">
+            <DialogTitle className="font-serif text-base font-bold text-foreground flex items-center gap-2">
+              <Pencil className="w-4 h-4 text-primary" />
+              <span>Cambiar nombre del experimento</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Introduce el nuevo nombre para este experimento.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!renameTarget) return;
+              const clean = renameInput.trim();
+              if (!clean) {
+                setRenameError("El nombre no puede estar vacío.");
+                return;
+              }
+              setRenaming(true);
+              setRenameError(null);
+              try {
+                const updated = await renameExperiment(renameTarget.id, clean);
+                setExperiments((prev) =>
+                  prev.map((item) =>
+                    item.id === updated.id ? { ...item, name: updated.name } : item
+                  )
+                );
+                setRenameTarget(null);
+              } catch (err: any) {
+                setRenameError(err?.message || "Error al renombrar el experimento");
+              } finally {
+                setRenaming(false);
+              }
+            }}
+            className="space-y-3 pt-1"
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="rename-exp-input" className="text-xs font-semibold">
+                Nuevo nombre
+              </Label>
+              <Input
+                id="rename-exp-input"
+                type="text"
+                value={renameInput}
+                onChange={(e) => setRenameInput(e.target.value)}
+                placeholder="Nombre del experimento"
+                className="h-9 text-xs"
+                autoFocus
+              />
+            </div>
+            {renameError && (
+              <div className="p-2 rounded-sm bg-destructive/10 border border-destructive/30 text-xs text-destructive">
+                {renameError}
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setRenameTarget(null)}
+                className="h-8 text-xs rounded-sm border-border"
+              >
+                {t("common.cancel")}
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={renaming || !renameInput.trim()}
+                className="h-8 text-xs rounded-sm gap-1.5"
+              >
+                {renaming && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{renaming ? "Guardando..." : "Guardar"}</span>
+              </Button>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

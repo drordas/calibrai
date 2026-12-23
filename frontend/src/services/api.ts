@@ -108,6 +108,9 @@ export async function updateUserProfile(payload: {
   full_name?: string;
   language?: string;
   allow_dataset_sharing?: boolean;
+  email_notifications_enabled?: boolean;
+  email_notify_shares?: boolean;
+  email_notify_experiments?: boolean;
   current_password?: string;
   new_password?: string;
 }): Promise<{ user: User; config: UserConfig }> {
@@ -1045,6 +1048,25 @@ export async function recalculateExperimentMetrics(id: string, evalSpec?: Record
     body,
   });
   if (!res.ok) throw new Error("Error recalculating experiment metrics");
+  return res.json();
+}
+
+export async function renameExperiment(
+  id: string,
+  name: string
+): Promise<ExperimentSummary> {
+  const res = await fetch(`${API_BASE}/experiments/${id}/rename`, {
+    method: "PATCH",
+    headers: {
+      ...(getAuthHeaders() as Record<string, string>),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ name }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al renombrar el experimento");
+  }
   return res.json();
 }
 

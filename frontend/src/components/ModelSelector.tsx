@@ -1028,8 +1028,8 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
   const openModelConfigModal = (model: ModelCatalogItem) => {
     const perModel = ollamaModelOptions?.[model.id] || {};
     setConfigModelTarget(model);
-    setCfgTemp(modelTemperatures?.[model.id] !== undefined ? String(modelTemperatures[model.id]) : "");
-    setCfgRepeat(modelRepeatPenalties?.[model.id] !== undefined ? String(modelRepeatPenalties[model.id]) : "");
+    setCfgTemp(modelTemperatures?.[model.id] !== undefined ? String(modelTemperatures[model.id]) : String(commonOllamaTemp));
+    setCfgRepeat(modelRepeatPenalties?.[model.id] !== undefined ? String(modelRepeatPenalties[model.id]) : String(commonOllamaRepeatPenalty));
     setCfgNumPredict(perModel.num_predict != null ? String(perModel.num_predict) : "");
     setCfgTopK(perModel.top_k != null ? String(perModel.top_k) : "");
     setCfgTopP(perModel.top_p != null ? String(perModel.top_p) : "");
@@ -1096,8 +1096,8 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 
   const handleResetModelConfig = () => {
     if (!configModelTarget) return;
-    setCfgTemp("");
-    setCfgRepeat("");
+    setCfgTemp(String(commonOllamaTemp));
+    setCfgRepeat(String(commonOllamaRepeatPenalty));
     setCfgNumPredict("");
     setCfgTopK("");
     setCfgTopP("");
@@ -1166,13 +1166,13 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
       if (model.provider === "ollama" && setModelTemperatures) {
         setModelTemperatures((prev) => ({
           ...prev,
-          [model.id]: isSameOllamaTemp ? commonOllamaTemp : (prev[model.id] ?? 0.8),
+          [model.id]: prev[model.id] !== undefined ? prev[model.id] : commonOllamaTemp,
         }));
       }
       if (model.provider === "ollama" && setModelRepeatPenalties) {
         setModelRepeatPenalties((prev) => ({
           ...prev,
-          [model.id]: isSameOllamaRepeatPenalty ? commonOllamaRepeatPenalty : (prev[model.id] ?? 1.1),
+          [model.id]: prev[model.id] !== undefined ? prev[model.id] : commonOllamaRepeatPenalty,
         }));
       }
       if (
@@ -3137,249 +3137,6 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
           </Badge>
         </div>
 
-        {/* Global Ollama Temperature Controls */}
-        {(() => {
-          const selectedOllamaModelCount = selectedModelIds.filter((id) => getModelDetails(id).provider === "ollama").length;
-          if (selectedOllamaModelCount === 0) return null;
-
-          return (
-            <div className="p-4 rounded-xl border border-primary/20 bg-primary/5 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <Thermometer className="w-4 h-4 text-amber-500" />
-                    <span className="text-xs font-bold text-foreground">
-                      {t("models.ollamaTempConfigTitle")}
-                    </span>
-                    <TooltipProvider delayDuration={120}>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <button
-                            type="button"
-                            className="inline-flex items-center justify-center text-muted-foreground hover:text-primary transition-colors cursor-help focus:outline-none"
-                            aria-label="Significado del valor de temperatura"
-                          >
-                            <Info className="w-3.5 h-3.5" />
-                          </button>
-                        </TooltipTrigger>
-                        <TooltipContent
-                          side="top"
-                          align="start"
-                          collisionPadding={12}
-                          className="w-72 sm:w-80 max-w-[calc(100vw-24px)] p-3 bg-card text-foreground border border-border shadow-lg rounded-sm space-y-1.5 text-left font-sans normal-case whitespace-normal z-50"
-                        >
-                          <div className="text-xs font-serif font-bold text-foreground border-b border-border pb-1">
-                            ¿Qué es la temperatura?
-                          </div>
-                          <p className="text-[11px] text-muted-foreground leading-relaxed">
-                            Controla el grado de aleatoriedad en la generación de respuestas del modelo:
-                          </p>
-                          <ul className="space-y-1 text-[10px] font-mono text-foreground/90">
-                            <li>&bull; <strong>0.0 – 0.2:</strong> Respuestas deterministas, reproducibles y precisas (recomendado para evaluación y formato JSON estricto).</li>
-                            <li>&bull; <strong>0.4 – 0.8:</strong> Equilibrio entre consistencia y variedad (0.8 es el valor por defecto en Ollama).</li>
-                            <li>&bull; <strong>&gt; 1.0:</strong> Mayor creatividad y aleatoriedad, con más riesgo de variaciones o errores de formato.</li>
-                          </ul>
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                    <Badge variant="outline" className="text-[10px] font-mono border-primary/30 text-primary">
-                      {selectedOllamaModelCount} {selectedOllamaModelCount === 1 ? "modelo Ollama" : "modelos Ollama"}
-                    </Badge>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    {t("models.ollamaTempConfigDesc")}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2 bg-background/80 px-3 py-1.5 rounded-lg border border-border/60 shrink-0">
-                  <Switch
-                    id="toggle-same-temp"
-                    checked={isSameOllamaTemp}
-                    onCheckedChange={handleToggleSameTemp}
-                  />
-                  <Label htmlFor="toggle-same-temp" className="text-xs font-medium cursor-pointer">
-                    {t("models.applySameTempToAll")}
-                  </Label>
-                </div>
-              </div>
-
-              {isSameOllamaTemp && (
-                <div className="pt-2 border-t border-border/40 flex flex-col sm:flex-row sm:items-center gap-4">
-                  <div className="flex items-center gap-2 min-w-0 sm:min-w-[220px]">
-                    <span className="text-xs font-semibold text-foreground">
-                      {t("models.globalTempLabel")}:
-                    </span>
-                    <span className="font-mono text-sm font-bold text-primary">
-                      {commonOllamaTemp.toFixed(2)}
-                    </span>
-                    <Badge
-                      variant="outline"
-                      className={`text-[9px] px-1.5 py-0 ${
-                        commonOllamaTemp === 0.8
-                          ? "bg-muted text-muted-foreground"
-                          : "bg-amber-500/10 text-amber-500 border-amber-500/30 font-bold"
-                      }`}
-                    >
-                      {commonOllamaTemp === 0.8
-                        ? t("models.defaultTempBadge")
-                        : t("models.customTempBadge")}
-                    </Badge>
-                  </div>
-
-                  <div className="flex-1 flex items-center gap-3">
-                    <Slider
-                      min={0}
-                      max={1.5}
-                      step={0.05}
-                      value={[commonOllamaTemp]}
-                      onValueChange={([val]) => handleCommonTempChange(val)}
-                      className="flex-1"
-                    />
-                    <Input
-                      type="number"
-                      min={0}
-                      max={2.0}
-                      step={0.05}
-                      value={commonOllamaTemp}
-                      onChange={(e) => handleCommonTempChange(parseFloat(e.target.value) || 0.0)}
-                      className="w-16 h-7 text-xs font-mono p-1 text-center bg-background border-border/80"
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleCommonTempChange(0.8)}
-                      className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1 border border-border/40"
-                      title={t("models.resetDefault")}
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>{t("models.resetDefault")}</span>
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {/* Global Ollama repeat_penalty Controls */}
-              <div className="pt-3 border-t border-primary/15 space-y-2">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <Repeat2 className="w-4 h-4 text-blue-500" />
-                      <span className="text-xs font-bold text-foreground">
-                        {t("models.ollamaRepeatPenaltyTitle")}
-                      </span>
-                      <TooltipProvider delayDuration={120}>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <button
-                              type="button"
-                              className="inline-flex items-center justify-center text-muted-foreground hover:text-primary transition-colors cursor-help focus:outline-none"
-                              aria-label={t("models.repeatPenaltyHelpTitle")}
-                            >
-                              <Info className="w-3.5 h-3.5" />
-                            </button>
-                          </TooltipTrigger>
-                          <TooltipContent
-                            side="top"
-                            align="start"
-                            collisionPadding={12}
-                            className="w-72 sm:w-80 max-w-[calc(100vw-24px)] p-3 bg-card text-foreground border border-border shadow-lg rounded-sm space-y-1.5 text-left font-sans normal-case whitespace-normal z-50"
-                          >
-                            <div className="text-xs font-serif font-bold text-foreground border-b border-border pb-1">
-                              {t("models.repeatPenaltyHelpTitle")}
-                            </div>
-                            <p className="text-[11px] text-muted-foreground leading-relaxed">
-                              {t("models.repeatPenaltyHelpIntro")}
-                            </p>
-                            <ul className="space-y-1 text-[10px] font-mono text-foreground/90">
-                              <li>&bull; {t("models.repeatPenaltyHelpLow")}</li>
-                              <li>&bull; {t("models.repeatPenaltyHelpDefault")}</li>
-                              <li>&bull; {t("models.repeatPenaltyHelpHigh")}</li>
-                            </ul>
-                          </TooltipContent>
-                        </Tooltip>
-                      </TooltipProvider>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">
-                      {t("models.ollamaRepeatPenaltyDesc")}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2 bg-background/80 px-3 py-1.5 rounded-lg border border-border/60 shrink-0">
-                    <Switch
-                      id="toggle-same-repeat-penalty"
-                      checked={isSameOllamaRepeatPenalty}
-                      onCheckedChange={handleToggleSameRepeatPenalty}
-                    />
-                    <Label htmlFor="toggle-same-repeat-penalty" className="text-xs font-medium cursor-pointer">
-                      {t("models.applySameRepeatPenaltyToAll")}
-                    </Label>
-                  </div>
-                </div>
-
-                {isSameOllamaRepeatPenalty && (
-                  <div className="pt-2 border-t border-border/40 flex flex-col sm:flex-row sm:items-center gap-4">
-                    <div className="flex items-center gap-2 min-w-0 sm:min-w-[220px]">
-                      <span className="text-xs font-semibold text-foreground">
-                        {t("models.globalRepeatPenaltyLabel")}:
-                      </span>
-                      <span className="font-mono text-sm font-bold text-primary">
-                        {commonOllamaRepeatPenalty.toFixed(2)}
-                      </span>
-                      <Badge
-                        variant="outline"
-                        className={`text-[9px] px-1.5 py-0 ${
-                          commonOllamaRepeatPenalty === 1.1
-                            ? "bg-muted text-muted-foreground"
-                            : "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30 font-bold"
-                        }`}
-                      >
-                        {commonOllamaRepeatPenalty === 1.1
-                          ? t("models.defaultRepeatPenaltyBadge")
-                          : t("models.customTempBadge")}
-                      </Badge>
-                    </div>
-
-                    <div className="flex-1 flex items-center gap-3">
-                      <Slider
-                        min={0.5}
-                        max={2.0}
-                        step={0.05}
-                        value={[commonOllamaRepeatPenalty]}
-                        onValueChange={([val]) => handleCommonRepeatPenaltyChange(val)}
-                        className="flex-1"
-                      />
-                      <Input
-                        type="number"
-                        min={0}
-                        max={2.0}
-                        step={0.05}
-                        value={commonOllamaRepeatPenalty}
-                        onChange={(e) => {
-                          const parsed = parseFloat(e.target.value);
-                          handleCommonRepeatPenaltyChange(Number.isFinite(parsed) ? parsed : 1.1);
-                        }}
-                        className="w-16 h-7 text-xs font-mono p-1 text-center bg-background border-border/80"
-                      />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleCommonRepeatPenaltyChange(1.1)}
-                        className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1 border border-border/40"
-                        title={t("models.resetDefaultRepeatPenalty")}
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                        <span>{t("models.resetDefaultRepeatPenalty")}</span>
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })()}
-
         {selectedModelIds.length === 0 ? (
           <div className="py-8 px-4 text-center border border-dashed border-border/70 rounded-2xl bg-muted/10 space-y-3">
             <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto">
@@ -3458,211 +3215,57 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                     </p>
                   </div>
 
-                  {details.provider === "ollama" && (
-                    <div className="pt-2 pb-1 border-t border-border/40 space-y-1.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-foreground flex items-center gap-1.5 text-[11px]">
-                          <Thermometer className="w-3.5 h-3.5 text-amber-500" />
-                          <span>{t("models.modelTempLabel")}</span>
-                        </span>
-                        {isSameOllamaTemp ? (
-                          <Badge variant="outline" className="text-[10px] bg-muted/40 font-mono text-muted-foreground">
-                            {t("models.syncedTemp", { temp: ((modelTemperatures && modelTemperatures[id]) ?? commonOllamaTemp).toFixed(2) })}
+                  {details.provider === "ollama" && (() => {
+                    const effectiveTemp = modelTemperatures?.[id] ?? commonOllamaTemp;
+                    const effectiveRepeat = modelRepeatPenalties?.[id] ?? commonOllamaRepeatPenalty;
+                    const effectiveThink = disableThinkingAll
+                      ? false
+                      : modelThinking?.[id] ?? pendingThinking[id] ?? details.thinking_default ?? null;
+                    const thinkText =
+                      effectiveThink === true || effectiveThink === "true"
+                        ? "on"
+                        : effectiveThink === false || effectiveThink === "false"
+                        ? "off"
+                        : effectiveThink != null
+                        ? String(effectiveThink)
+                        : null;
+                    const hasCustom = hasModelCustomConfig(id);
+                    return (
+                      <div className="pt-2 pb-1 border-t border-border/40 flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center flex-wrap gap-1.5">
+                          <Badge variant="outline" className="text-[10px] font-mono gap-1 bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30">
+                            <Thermometer className="w-2.5 h-2.5" />
+                            {effectiveTemp.toFixed(2)}
                           </Badge>
-                        ) : (
-                          <div className="flex items-center gap-1.5">
-                            <Badge
-                              variant="outline"
-                              className={`text-[10px] font-mono ${
-                                ((modelTemperatures && modelTemperatures[id]) ?? 0.8) === 0.8
-                                  ? "bg-muted/40 text-muted-foreground"
-                                  : "bg-amber-500/10 text-amber-500 border-amber-500/30"
-                              }`}
-                            >
-                              {((modelTemperatures && modelTemperatures[id]) ?? 0.8) === 0.8
-                                ? t("models.defaultTempBadge")
-                                : t("models.customTempBadge")}
+                          <Badge variant="outline" className="text-[10px] font-mono gap-1 bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30">
+                            <Repeat2 className="w-2.5 h-2.5" />
+                            {effectiveRepeat.toFixed(2)}
+                          </Badge>
+                          {thinkText && details.thinking_values && details.thinking_values.length > 0 && (
+                            <Badge variant="outline" className="text-[10px] font-mono gap-1 bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/30">
+                              <Brain className="w-2.5 h-2.5" />
+                              {thinkText}
                             </Badge>
-                            <span className="font-mono font-bold text-xs text-foreground">
-                              {((modelTemperatures && modelTemperatures[id]) ?? 0.8).toFixed(2)}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-
-                      {!isSameOllamaTemp && (
-                        <div className="flex items-center gap-2 pt-1">
-                          <Slider
-                            min={0}
-                            max={1.5}
-                            step={0.05}
-                            value={[((modelTemperatures && modelTemperatures[id]) ?? 0.8)]}
-                            onValueChange={([val]) => handleModelTempChange(id, val)}
-                            className="flex-1"
-                          />
-                          <Input
-                            type="number"
-                            min={0}
-                            max={2.0}
-                            step={0.05}
-                            value={((modelTemperatures && modelTemperatures[id]) ?? 0.8)}
-                            onChange={(e) => handleModelTempChange(id, parseFloat(e.target.value) || 0.0)}
-                            className="w-14 h-6 text-[11px] font-mono p-1 text-center bg-background border-border/80"
-                          />
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => handleModelTempChange(id, 0.8)}
-                            className="w-6 h-6 text-muted-foreground hover:text-foreground border border-border/40 rounded shrink-0"
-                            title={t("models.resetDefault")}
-                          >
-                            <RotateCcw className="w-3 h-3" />
-                          </Button>
-                        </div>
-                      )}
-
-                      {/* Individual Ollama repeat_penalty */}
-                      <div className="pt-2 mt-1.5 border-t border-border/30 space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-foreground flex items-center gap-1.5 text-[11px]">
-                            <Repeat2 className="w-3.5 h-3.5 text-blue-500" />
-                            <span>{t("models.modelRepeatPenaltyLabel")}</span>
-                            <TooltipProvider delayDuration={120}>
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <button
-                                    type="button"
-                                    className="inline-flex items-center justify-center text-muted-foreground hover:text-primary transition-colors cursor-help focus:outline-none"
-                                    aria-label={t("models.repeatPenaltyHelpTitle")}
-                                  >
-                                    <Info className="w-3 h-3" />
-                                  </button>
-                                </TooltipTrigger>
-                                <TooltipContent
-                                  side="top"
-                                  align="start"
-                                  collisionPadding={12}
-                                  className="w-72 max-w-[calc(100vw-24px)] p-2.5 bg-card text-foreground border border-border shadow-lg rounded-sm space-y-1 text-left font-sans normal-case whitespace-normal z-50"
-                                >
-                                  <div className="text-[11px] font-serif font-bold text-foreground border-b border-border pb-1">
-                                    {t("models.repeatPenaltyHelpTitle")}
-                                  </div>
-                                  <p className="text-[10px] text-muted-foreground leading-relaxed">
-                                    {t("models.repeatPenaltyHelpIntro")}
-                                  </p>
-                                  <ul className="space-y-0.5 text-[10px] font-mono text-foreground/90">
-                                    <li>&bull; {t("models.repeatPenaltyHelpLow")}</li>
-                                    <li>&bull; {t("models.repeatPenaltyHelpDefault")}</li>
-                                    <li>&bull; {t("models.repeatPenaltyHelpHigh")}</li>
-                                  </ul>
-                                </TooltipContent>
-                              </Tooltip>
-                            </TooltipProvider>
-                          </span>
-                          {isSameOllamaRepeatPenalty ? (
-                            <Badge variant="outline" className="text-[10px] bg-muted/40 font-mono text-muted-foreground">
-                              {t("models.syncedRepeatPenalty", {
-                                val: ((modelRepeatPenalties && modelRepeatPenalties[id]) ?? commonOllamaRepeatPenalty).toFixed(2),
-                              })}
-                            </Badge>
-                          ) : (
-                            <div className="flex items-center gap-1.5">
-                              <Badge
-                                variant="outline"
-                                className={`text-[10px] font-mono ${
-                                  ((modelRepeatPenalties && modelRepeatPenalties[id]) ?? 1.1) === 1.1
-                                    ? "bg-muted/40 text-muted-foreground"
-                                    : "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30"
-                                }`}
-                              >
-                                {((modelRepeatPenalties && modelRepeatPenalties[id]) ?? 1.1) === 1.1
-                                  ? t("models.defaultRepeatPenaltyBadge")
-                                  : t("models.customTempBadge")}
-                              </Badge>
-                              <span className="font-mono font-bold text-xs text-foreground">
-                                {((modelRepeatPenalties && modelRepeatPenalties[id]) ?? 1.1).toFixed(2)}
-                              </span>
-                            </div>
                           )}
                         </div>
-
-                        {!isSameOllamaRepeatPenalty && (
-                          <div className="flex items-center gap-2 pt-1">
-                            <Slider
-                              min={0.5}
-                              max={2.0}
-                              step={0.05}
-                              value={[((modelRepeatPenalties && modelRepeatPenalties[id]) ?? 1.1)]}
-                              onValueChange={([val]) => handleModelRepeatPenaltyChange(id, val)}
-                              className="flex-1"
-                            />
-                            <Input
-                              type="number"
-                              min={0}
-                              max={2.0}
-                              step={0.05}
-                              value={((modelRepeatPenalties && modelRepeatPenalties[id]) ?? 1.1)}
-                              onChange={(e) => {
-                                const parsed = parseFloat(e.target.value);
-                                handleModelRepeatPenaltyChange(id, Number.isFinite(parsed) ? parsed : 1.1);
-                              }}
-                              className="w-14 h-6 text-[11px] font-mono p-1 text-center bg-background border-border/80"
-                            />
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => handleModelRepeatPenaltyChange(id, 1.1)}
-                              className="w-6 h-6 text-muted-foreground hover:text-foreground border border-border/40 rounded shrink-0"
-                              title={t("models.resetDefaultRepeatPenalty")}
-                            >
-                              <RotateCcw className="w-3 h-3" />
-                            </Button>
-                          </div>
-                        )}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={hasCustom ? "secondary" : "outline"}
+                          onClick={() => openModelConfigModal(details)}
+                          className={`h-6 px-2 text-[10px] gap-1 rounded-md ${
+                            hasCustom
+                              ? "border-primary/40 text-primary bg-primary/10 hover:bg-primary/15"
+                              : "text-muted-foreground hover:text-foreground"
+                          }`}
+                          title="Configuración individual del modelo"
+                        >
+                          <Settings2 className="w-3 h-3" />
+                          <span>Config.</span>
+                        </Button>
                       </div>
-
-                      {/* Individual Ollama thinking level selector */}
-                      {details.thinking_values && details.thinking_values.length > 0 && (() => {
-                        const currentThink = disableThinkingAll
-                          ? false
-                          : modelThinking?.[id] ??
-                            pendingThinking[id] ??
-                            details.thinking_default ??
-                            false;
-                        return (
-                          <div className="pt-2 mt-1.5 border-t border-border/30 flex items-center justify-between flex-wrap gap-1.5" title={t("models.thinkingTooltip")}>
-                            <span className="font-semibold text-foreground flex items-center gap-1.5 text-[11px]">
-                              <Brain className="w-3.5 h-3.5 text-purple-500" />
-                              <span>{t("models.thinkingLabel")}:</span>
-                            </span>
-                            <div className="flex items-center flex-wrap gap-1">
-                              {details.thinking_values.map((val) => {
-                                const isSelected = String(currentThink) === String(val);
-                                const label = formatThinkingLabel(val);
-                                return (
-                                  <button
-                                    key={String(val)}
-                                    type="button"
-                                    aria-pressed={isSelected}
-                                    onClick={() => handleModelThinkingChange(id, val)}
-                                    className={`px-2 py-0.5 rounded border text-[10px] font-mono font-semibold transition-colors cursor-pointer ${
-                                      isSelected
-                                        ? "bg-purple-600 text-white border-purple-600"
-                                        : "bg-background text-muted-foreground border-border hover:border-purple-500/50 hover:text-foreground"
-                                    }`}
-                                  >
-                                    {label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   <div className="flex items-center justify-between pt-2 border-t border-border/40 text-[10px] font-mono text-muted-foreground">
                     <span>
@@ -4218,37 +3821,83 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
           </DialogHeader>
           <form onSubmit={handleSaveModelConfig} className="space-y-4 min-w-0">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
-              <div className="space-y-1 min-w-0">
-                <Label htmlFor="cfg-model-temp" className="text-[11px] font-medium">
-                  temperature
+              <div className="space-y-2 min-w-0 sm:col-span-2">
+                <Label htmlFor="cfg-model-temp" className="text-[11px] font-semibold flex items-center gap-1.5">
+                  <Thermometer className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                  <span>temperature</span>
                 </Label>
-                <Input
-                  id="cfg-model-temp"
-                  type="number"
-                  min={0}
-                  max={2}
-                  step={0.05}
-                  placeholder={`General (${commonOllamaTemp.toFixed(2)})`}
-                  value={cfgTemp}
-                  onChange={(e) => setCfgTemp(e.target.value)}
-                  className="h-8 w-full text-xs font-mono"
-                />
+                <div className="flex items-center gap-2.5">
+                  <span className="font-mono text-xs font-bold text-primary w-9 shrink-0">
+                    {(Number.isFinite(Number(cfgTemp)) && cfgTemp !== "" ? Number(cfgTemp) : commonOllamaTemp).toFixed(2)}
+                  </span>
+                  <Slider
+                    min={0}
+                    max={1.5}
+                    step={0.05}
+                    value={[Number.isFinite(Number(cfgTemp)) && cfgTemp !== "" ? Math.min(1.5, Math.max(0, Number(cfgTemp))) : commonOllamaTemp]}
+                    onValueChange={([val]) => setCfgTemp(String(val))}
+                    className="flex-1"
+                  />
+                  <Input
+                    id="cfg-model-temp"
+                    type="number"
+                    min={0}
+                    max={2}
+                    step={0.05}
+                    value={cfgTemp}
+                    onChange={(e) => setCfgTemp(e.target.value)}
+                    className="w-16 h-7 text-[11px] font-mono p-1 text-center bg-background border-border/80"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setCfgTemp(String(commonOllamaTemp))}
+                    className="h-7 px-2 text-[10px] text-muted-foreground hover:text-foreground border border-border/40 shrink-0"
+                    title={`Restaurar general (${commonOllamaTemp.toFixed(2)})`}
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                  </Button>
+                </div>
               </div>
-              <div className="space-y-1 min-w-0">
-                <Label htmlFor="cfg-model-repeat" className="text-[11px] font-medium">
-                  repeat_penalty
+              <div className="space-y-2 min-w-0 sm:col-span-2">
+                <Label htmlFor="cfg-model-repeat" className="text-[11px] font-semibold flex items-center gap-1.5">
+                  <Repeat2 className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                  <span>repeat_penalty</span>
                 </Label>
-                <Input
-                  id="cfg-model-repeat"
-                  type="number"
-                  min={0}
-                  max={2}
-                  step={0.05}
-                  placeholder={`General (${commonOllamaRepeatPenalty.toFixed(2)})`}
-                  value={cfgRepeat}
-                  onChange={(e) => setCfgRepeat(e.target.value)}
-                  className="h-8 w-full text-xs font-mono"
-                />
+                <div className="flex items-center gap-2.5">
+                  <span className="font-mono text-xs font-bold text-primary w-9 shrink-0">
+                    {(Number.isFinite(Number(cfgRepeat)) && cfgRepeat !== "" ? Number(cfgRepeat) : commonOllamaRepeatPenalty).toFixed(2)}
+                  </span>
+                  <Slider
+                    min={0.5}
+                    max={2.0}
+                    step={0.05}
+                    value={[Number.isFinite(Number(cfgRepeat)) && cfgRepeat !== "" ? Math.min(2.0, Math.max(0.5, Number(cfgRepeat))) : commonOllamaRepeatPenalty]}
+                    onValueChange={([val]) => setCfgRepeat(String(val))}
+                    className="flex-1"
+                  />
+                  <Input
+                    id="cfg-model-repeat"
+                    type="number"
+                    min={0}
+                    max={2}
+                    step={0.05}
+                    value={cfgRepeat}
+                    onChange={(e) => setCfgRepeat(e.target.value)}
+                    className="w-16 h-7 text-[11px] font-mono p-1 text-center bg-background border-border/80"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setCfgRepeat(String(commonOllamaRepeatPenalty))}
+                    className="h-7 px-2 text-[10px] text-muted-foreground hover:text-foreground border border-border/40 shrink-0"
+                    title={`Restaurar general (${commonOllamaRepeatPenalty.toFixed(2)})`}
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                  </Button>
+                </div>
               </div>
               <div className="space-y-1 min-w-0">
                 <Label htmlFor="cfg-model-num-predict" className="text-[11px] font-medium">

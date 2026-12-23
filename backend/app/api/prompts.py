@@ -480,6 +480,18 @@ def share_saved_prompt(
         )
     )
     db.commit()
+    try:
+        from app.core.email_service import notify_share_by_email
+        notify_share_by_email(
+            target_user=target_user,
+            sender_username=current_user.username,
+            resource_type="prompt",
+            resource_name=prompt.name,
+            share_mode=mode,
+            resource_id=str(prompt_id),
+        )
+    except Exception:
+        pass
     return {"status": "shared", "prompt_id": prompt_id, "share_mode": mode, "target_username": target_user.username}
 
 

@@ -19,6 +19,9 @@ class UserOut(BaseModel):
     email: Optional[str] = None
     is_active: bool
     allow_dataset_sharing: bool = True
+    email_notifications_enabled: bool = False
+    email_notify_shares: bool = True
+    email_notify_experiments: bool = True
 
 class UserConfigOut(BaseModel):
     ollama_url: str
@@ -41,6 +44,9 @@ class UserProfileUpdate(BaseModel):
     full_name: Optional[str] = None
     language: Optional[str] = None
     allow_dataset_sharing: Optional[bool] = None
+    email_notifications_enabled: Optional[bool] = None
+    email_notify_shares: Optional[bool] = None
+    email_notify_experiments: Optional[bool] = None
     current_password: Optional[str] = None
     new_password: Optional[str] = None
 

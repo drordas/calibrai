@@ -1651,6 +1651,20 @@ class ExperimentQueueManager:
                 "best_performers": best_performers
             }
             await self.broadcast(exp_id, "experiment_completed", completion_payload)
+            try:
+                from app.core.email_service import notify_experiment_completed_by_email
+                owner = db.query(User).filter(User.id == exp.user_id).first()
+                if owner:
+                    notify_experiment_completed_by_email(
+                        owner_user=owner,
+                        experiment_id=exp.id,
+                        experiment_name=exp.name,
+                        dataset_name=exp.dataset_name or "",
+                        model_count=len(exp.model_ids or []),
+                        sample_size=exp.total_samples or exp.sample_size or 0,
+                    )
+            except Exception:
+                pass
 
         except asyncio.CancelledError:
             raise

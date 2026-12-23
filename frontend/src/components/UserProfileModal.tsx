@@ -59,6 +59,13 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   const [email, setEmail] = useState(user.email || "");
   const [defaultLanguage, setDefaultLanguage] = useState<Language>(language);
   const [allowDatasetSharing, setAllowDatasetSharing] = useState<boolean>(user.allow_dataset_sharing ?? true);
+  const [emailNotificationsEnabled, setEmailNotificationsEnabled] = useState<boolean>(
+    user.email_notifications_enabled ?? false
+  );
+  const [emailNotifyShares, setEmailNotifyShares] = useState<boolean>(user.email_notify_shares ?? true);
+  const [emailNotifyExperiments, setEmailNotifyExperiments] = useState<boolean>(
+    user.email_notify_experiments ?? true
+  );
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -83,6 +90,9 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       setEmail(user.email || "");
       setDefaultLanguage(language);
       setAllowDatasetSharing(user.allow_dataset_sharing ?? true);
+      setEmailNotificationsEnabled(user.email_notifications_enabled ?? false);
+      setEmailNotifyShares(user.email_notify_shares ?? true);
+      setEmailNotifyExperiments(user.email_notify_experiments ?? true);
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
@@ -132,6 +142,9 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
         email: trimmedEmail,
         language: defaultLanguage,
         allow_dataset_sharing: allowDatasetSharing,
+        email_notifications_enabled: emailNotificationsEnabled,
+        email_notify_shares: emailNotifyShares,
+        email_notify_experiments: emailNotifyExperiments,
         ...(newPassword ? { current_password: currentPassword, new_password: newPassword } : {}),
       });
       onProfileUpdated(result.user, result.config);
@@ -259,6 +272,59 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               checked={allowDatasetSharing}
               onCheckedChange={setAllowDatasetSharing}
             />
+          </div>
+
+          <div className="p-3 rounded-sm border border-border bg-background space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <Label
+                  htmlFor="profile-email-notifications"
+                  className="text-xs font-semibold text-foreground flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Mail className="w-3.5 h-3.5 text-primary shrink-0" />
+                  <span>Recibir notificaciones por correo electrónico</span>
+                </Label>
+                <p className="text-[11px] text-muted-foreground leading-snug">
+                  Envía avisos a tu correo cuando compartan contigo un recurso o finalice un experimento.
+                </p>
+              </div>
+              <Switch
+                id="profile-email-notifications"
+                checked={emailNotificationsEnabled}
+                onCheckedChange={setEmailNotificationsEnabled}
+              />
+            </div>
+
+            {emailNotificationsEnabled && (
+              <div className="pt-2 border-t border-border/60 space-y-2 pl-5">
+                <div className="flex items-center justify-between gap-3">
+                  <Label
+                    htmlFor="profile-email-shares"
+                    className="text-xs text-foreground cursor-pointer"
+                  >
+                    Cuando alguien comparte un elemento conmigo
+                  </Label>
+                  <Switch
+                    id="profile-email-shares"
+                    checked={emailNotifyShares}
+                    onCheckedChange={setEmailNotifyShares}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <Label
+                    htmlFor="profile-email-experiments"
+                    className="text-xs text-foreground cursor-pointer"
+                  >
+                    Cuando finaliza un experimento
+                  </Label>
+                  <Switch
+                    id="profile-email-experiments"
+                    checked={emailNotifyExperiments}
+                    onCheckedChange={setEmailNotifyExperiments}
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="border-t border-border pt-3 space-y-3">

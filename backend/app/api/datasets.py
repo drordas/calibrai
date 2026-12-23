@@ -407,6 +407,18 @@ def share_dataset(
         )
     )
     db.commit()
+    try:
+        from app.core.email_service import notify_share_by_email
+        notify_share_by_email(
+            target_user=target_user,
+            sender_username=current_user.username,
+            resource_type="dataset",
+            resource_name=copy_display_name or ds.name,
+            share_mode=mode,
+            resource_id=target_dataset_id,
+        )
+    except Exception:
+        pass
     return {"status": "shared", "dataset_id": target_dataset_id, "share_mode": mode, "target_username": target_user.username}
 
 

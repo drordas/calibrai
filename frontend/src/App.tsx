@@ -41,6 +41,7 @@ const SavedBenchmarksModal = React.lazy(() => import("./components/SavedBenchmar
 import { PromptEditor } from "./components/PromptEditor";
 import { ModelSelector } from "./components/ModelSelector";
 import { Leaderboard } from "./components/Leaderboard";
+import { ExperimentModelConfigBar } from "./components/ExperimentModelConfigBar";
 import { PairwiseMatrix } from "./components/PairwiseMatrix";
 import { LiveBenchmarkView } from "./components/LiveBenchmarkView";
 import { ExperimentDashboard } from "./components/ExperimentDashboard";
@@ -2086,6 +2087,7 @@ export function App() {
                   systemPrompt={systemPrompt || currentExperimentDetail?.system_prompt}
                   inputColumns={inputColumns.length > 0 ? inputColumns : currentExperimentDetail?.input_columns}
                   contextColumns={contextColumns.length > 0 ? contextColumns : currentExperimentDetail?.context_columns}
+                  experimentDetail={currentExperimentDetail}
                   onOpenAddModel={
                     currentExperimentId &&
                     currentExperimentDetail?.status === "completed" &&
@@ -2178,6 +2180,10 @@ export function App() {
                     </Button>
                   )}
                 </div>
+                <ExperimentModelConfigBar
+                  experimentDetail={currentExperimentDetail}
+                  hiddenModelIds={hiddenModelIds}
+                />
                 <PairwiseMatrix
                   pairwiseList={visiblePairwiseList}
                   modelIds={visibleSelectedModelIds}
@@ -2211,6 +2217,10 @@ export function App() {
                     <ArrowRight className="w-3.5 h-3.5" />
                   </Button>
                 </div>
+                <ExperimentModelConfigBar
+                  experimentDetail={currentExperimentDetail}
+                  hiddenModelIds={hiddenModelIds}
+                />
                 <ValidationMethodologyView
                   summaries={visibleSummaries}
                   pairwiseList={visiblePairwiseList}

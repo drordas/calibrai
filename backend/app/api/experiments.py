@@ -192,6 +192,27 @@ async def create_experiment(
 
     return experiment
 
+class RenameExperimentRequest(BaseModel):
+    name: str
+
+
+@router.patch("/{experiment_id}/rename", response_model=ExperimentSummary)
+def rename_experiment(
+    experiment_id: str,
+    req: RenameExperimentRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    exp, _ = _get_accessible_experiment(experiment_id, current_user, db, require_edit=True)
+    clean_name = (req.name or "").strip()
+    if not clean_name:
+        raise HTTPException(status_code=400, detail="El nombre del experimento no puede estar vacío.")
+    exp.name = clean_name
+    db.commit()
+    db.refresh(exp)
+    return exp
+
+
 @router.put("/{experiment_id}", response_model=ExperimentResponse)
 def update_experiment_template(
     experiment_id: str,
@@ -503,6 +524,18 @@ def share_experiment(
         )
     )
     db.commit()
+    try:
+        from app.core.email_service import notify_share_by_email
+        notify_share_by_email(
+            target_user=target_user,
+            sender_username=current_user.username,
+            resource_type="template" if exp.status == "draft" else "experiment",
+            resource_name=exp.name,
+            share_mode=mode,
+            resource_id=target_exp_id,
+        )
+    except Exception:
+        pass
     return {"status": "shared", "experiment_id": target_exp_id, "share_mode": mode, "target_username": target_user.username}
 
 

@@ -15,6 +15,9 @@ class User(Base):
     full_name = Column(String(200), default="David Rordas")
     is_active = Column(Boolean, default=True)
     allow_dataset_sharing = Column(Boolean, default=True, nullable=False)
+    email_notifications_enabled = Column(Boolean, default=False, nullable=False)
+    email_notify_shares = Column(Boolean, default=True, nullable=False)
+    email_notify_experiments = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
 

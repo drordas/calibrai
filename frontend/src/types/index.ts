@@ -465,6 +465,9 @@ export interface User {
   email?: string | null;
   is_active: boolean;
   allow_dataset_sharing?: boolean;
+  email_notifications_enabled?: boolean;
+  email_notify_shares?: boolean;
+  email_notify_experiments?: boolean;
 }
 
 export interface UserConfig {

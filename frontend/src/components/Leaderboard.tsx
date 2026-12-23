@@ -1,5 +1,6 @@
 import React from "react";
-import { ModelBenchmarkSummary, MetricCard } from "../types";
+import { ModelBenchmarkSummary, MetricCard, ExperimentDetail } from "../types";
+import { ExperimentModelConfigBar } from "./ExperimentModelConfigBar";
 import { useTranslation } from "../i18n";
 import {
   Trophy,
@@ -65,6 +66,7 @@ interface LeaderboardProps {
   systemPrompt?: string;
   inputColumns?: string[];
   contextColumns?: string[];
+  experimentDetail?: ExperimentDetail | null;
   onOpenAddModel?: () => void;
   onOpenAddGroundTruth?: () => void;
 }
@@ -81,6 +83,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
   systemPrompt,
   inputColumns = [],
   contextColumns = [],
+  experimentDetail,
   onOpenAddModel,
   onOpenAddGroundTruth,
 }) => {
@@ -448,6 +451,12 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
           </div>
         </details>
       )}
+
+      {/* Ollama Models Configuration Bar (below Anexo Metodológico) */}
+      <ExperimentModelConfigBar
+        experimentDetail={experimentDetail}
+        hiddenModelIds={hiddenModelIds}
+      />
 
       {/* Main Leaderboard Booktabs Table */}
       <div className="space-y-2.5">

@@ -64,6 +64,9 @@ def _build_user_out(user: User) -> UserOut:
         email=user.email,
         is_active=user.is_active,
         allow_dataset_sharing=True if user.allow_dataset_sharing is None else bool(user.allow_dataset_sharing),
+        email_notifications_enabled=bool(user.email_notifications_enabled),
+        email_notify_shares=True if user.email_notify_shares is None else bool(user.email_notify_shares),
+        email_notify_experiments=True if user.email_notify_experiments is None else bool(user.email_notify_experiments),
     )
 
 
@@ -292,6 +295,15 @@ def update_user_profile(
 
     if update.allow_dataset_sharing is not None:
         user.allow_dataset_sharing = bool(update.allow_dataset_sharing)
+
+    if update.email_notifications_enabled is not None:
+        user.email_notifications_enabled = bool(update.email_notifications_enabled)
+
+    if update.email_notify_shares is not None:
+        user.email_notify_shares = bool(update.email_notify_shares)
+
+    if update.email_notify_experiments is not None:
+        user.email_notify_experiments = bool(update.email_notify_experiments)
 
     if update.new_password is not None and update.new_password != "":
         if not update.current_password or not verify_password(update.current_password, user.hashed_password):

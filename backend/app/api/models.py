@@ -510,6 +510,19 @@ def share_connection_profile(
         db.commit()
         db.refresh(share_row)
 
+    try:
+        from app.core.email_service import notify_share_by_email
+        notify_share_by_email(
+            target_user=target_user,
+            sender_username=current_user.username,
+            resource_type="connection_profile",
+            resource_name=profile.name,
+            share_mode="view",
+            resource_id=str(profile.id),
+        )
+    except Exception:
+        pass
+
     return ConnectionProfileShareOut(
         id=share_row.id,
         profile_id=share_row.profile_id,
