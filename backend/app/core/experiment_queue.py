@@ -1658,7 +1658,7 @@ class ExperimentQueueManager:
             }
             await self.broadcast(exp_id, "experiment_completed", completion_payload)
             try:
-                from app.core.email_service import notify_experiment_completed_by_email
+                from backend.app.core.email_service import notify_experiment_completed_by_email
                 owner = db.query(User).filter(User.id == exp.user_id).first()
                 if owner:
                     notify_experiment_completed_by_email(

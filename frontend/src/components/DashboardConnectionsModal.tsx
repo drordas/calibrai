@@ -577,7 +577,7 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
                                 <Button
                                   type="button"
                                   variant="ghost"
-                                  size="icon"
+                                  size="icon" aria-label="Editar"
                                   onClick={() => handleOpenEdit(p)}
                                   title="Editar perfil"
                                   className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted"
@@ -587,7 +587,7 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
                                 <Button
                                   type="button"
                                   variant="ghost"
-                                  size="icon"
+                                  size="icon" aria-label="Compartir"
                                   onClick={() => handleOpenShare(p)}
                                   title="Compartir y gestionar accesos"
                                   className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10"
@@ -597,7 +597,7 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
                                 <Button
                                   type="button"
                                   variant="ghost"
-                                  size="icon"
+                                  size="icon" aria-label="Eliminar"
                                   onClick={() => setDeleteTarget(p)}
                                   title="Eliminar perfil"
                                   className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-destructive hover:bg-destructive/10"

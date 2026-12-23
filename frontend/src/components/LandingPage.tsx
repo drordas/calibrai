@@ -76,6 +76,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               type="button"
               variant="outline"
               size="icon"
+                        aria-label={isDark ? t("common.lightMode") : t("common.darkMode")}
               onClick={onToggleTheme}
               title={isDark ? t("common.lightMode") : t("common.darkMode")}
               className="h-8 w-8 rounded-sm border-border shrink-0 cursor-pointer"

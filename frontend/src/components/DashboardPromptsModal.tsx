@@ -941,7 +941,7 @@ export const DashboardPromptsModal: React.FC<DashboardPromptsModalProps> = ({
                                 <Button
                                   type="button"
                                   variant="ghost"
-                                  size="icon"
+                                  size="icon" aria-label="Ver"
                                   onClick={() => setPreviewTarget(item)}
                                   className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted"
                                   title="Ver prompt"
@@ -952,7 +952,7 @@ export const DashboardPromptsModal: React.FC<DashboardPromptsModalProps> = ({
                                   <Button
                                     type="button"
                                     variant="ghost"
-                                    size="icon"
+                                    size="icon" aria-label="Editar"
                                     onClick={() => handleOpenEdit(item)}
                                     className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10"
                                     title="Editar prompt"
@@ -963,7 +963,7 @@ export const DashboardPromptsModal: React.FC<DashboardPromptsModalProps> = ({
                                 <Button
                                   type="button"
                                   variant="ghost"
-                                  size="icon"
+                                  size="icon" aria-label="Descargar"
                                   onClick={() => handleOpenDownload(item)}
                                   className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10"
                                   title="Descargar prompt"
@@ -974,7 +974,7 @@ export const DashboardPromptsModal: React.FC<DashboardPromptsModalProps> = ({
                                   <Button
                                     type="button"
                                     variant="ghost"
-                                    size="icon"
+                                    size="icon" aria-label="Compartir"
                                     onClick={() => handleOpenSharePrompt(item)}
                                     className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10"
                                     title="Compartir prompt"
@@ -986,7 +986,7 @@ export const DashboardPromptsModal: React.FC<DashboardPromptsModalProps> = ({
                                   <Button
                                     type="button"
                                     variant="ghost"
-                                    size="icon"
+                                    size="icon" aria-label="Eliminar"
                                     onClick={() => setDeleteTarget(item)}
                                     className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                                     title="Eliminar prompt"

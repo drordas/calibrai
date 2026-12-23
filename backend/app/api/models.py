@@ -522,7 +522,7 @@ def share_connection_profile(
         db.refresh(share_row)
 
     try:
-        from app.core.email_service import notify_share_by_email
+        from backend.app.core.email_service import notify_share_by_email
         notify_share_by_email(
             target_user=target_user,
             sender_username=current_user.username,

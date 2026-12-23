@@ -76,7 +76,7 @@ const MetricCalcInfo: React.FC<{
         side="bottom"
         align="center"
         collisionPadding={12}
-        className="w-72 sm:w-80 max-w-[calc(100vw-24px)] p-3 bg-card text-foreground border border-border shadow-lg rounded-sm space-y-1.5 text-left font-sans normal-case whitespace-normal z-50"
+        className="w-72 sm:w-80 max-w-[calc(100vw-24px)] p-3 bg-card text-foreground border border-border shadow-none rounded-sm space-y-1.5 text-left font-sans normal-case whitespace-normal z-50"
       >
         <div className="text-xs font-serif font-bold text-foreground border-b border-border pb-1">
           {title}
@@ -561,7 +561,7 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
       {/* PILAR 1: CONSISTENCIA INTERNA Y AUSENCIA DE CONTRADICCIÓN */}
       {/* ──────────────────────────────────────────────────────────── */}
       {(activeFilter === "all" || activeFilter === "pilar_1") && activeBatteries.includes("pilar_1") && (
-        <Card className="bg-card border border-border rounded-xl p-5 space-y-4">
+        <Card className="bg-card border border-border rounded-md p-5 space-y-4">
         <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
           <div className="space-y-1 max-w-3xl">
             <div className="flex items-center gap-2">
@@ -866,7 +866,7 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
       {/* PILAR 2: ACUERDO INTER-ANOTADOR Y LÍNEA BASE HUMANA */}
       {/* ──────────────────────────────────────────────────────────── */}
       {(activeFilter === "all" || activeFilter === "pilar_2") && activeBatteries.includes("pilar_2") && (
-        <Card className="bg-card border border-border rounded-xl p-5 space-y-4">
+        <Card className="bg-card border border-border rounded-md p-5 space-y-4">
         <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
           <div className="space-y-1 max-w-3xl">
             <div className="flex items-center gap-2">
@@ -1249,7 +1249,7 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
       {/* PILAR 3: RECUENTO DE FRAGMENTOS (ICC 2,1 ABSOLUTO) */}
       {/* ──────────────────────────────────────────────────────────── */}
       {(activeFilter === "all" || activeFilter === "pilar_3") && activeBatteries.includes("pilar_3") && hasIccData && (
-        <Card className="bg-card border border-border rounded-xl p-5 space-y-4">
+        <Card className="bg-card border border-border rounded-md p-5 space-y-4">
         <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
           <div className="space-y-1 max-w-3xl">
             <div className="flex items-center gap-2">
@@ -1330,7 +1330,7 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
       {/* PILAR 4: VALIDEZ CONVERGENTE EXTERNA (RATING CONGRUENCE) */}
       {/* ──────────────────────────────────────────────────────────── */}
       {(activeFilter === "all" || activeFilter === "pilar_4") && activeBatteries.includes("pilar_4") && hasConvergentData && (
-        <Card className="bg-card border border-border rounded-xl p-5 space-y-4">
+        <Card className="bg-card border border-border rounded-md p-5 space-y-4">
         <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
           <div className="space-y-1 max-w-3xl">
             <div className="flex items-center gap-2">
@@ -1389,7 +1389,7 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
       {/* BATERÍAS METODOLÓGICAS PERSONALIZADAS */}
       {/* ──────────────────────────────────────────────────────────── */}
       {(activeFilter === "all" || activeFilter === "custom") && customBatteries.length > 0 && (
-        <Card className="bg-card border border-border rounded-xl p-5 space-y-4">
+        <Card className="bg-card border border-border rounded-md p-5 space-y-4">
           <div className="flex items-start justify-between border-b border-border pb-3">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
@@ -1443,7 +1443,7 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
       {/* ──────────────────────────────────────────────────────────── */}
       {isAdjustModalOpen && (
         <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <Card className="w-full max-w-2xl bg-card border border-border shadow-2xl rounded-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+          <Card className="w-full max-w-2xl bg-card border border-border shadow-none rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-200">
             <CardHeader className="p-5 border-b border-border bg-muted/20 flex flex-row items-center justify-between">
               <div className="space-y-0.5">
                 <CardTitle className="text-sm font-semibold flex items-center gap-2 text-foreground">

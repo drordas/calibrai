@@ -498,7 +498,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                             side="bottom"
                             align="center"
                             collisionPadding={12}
-                            className="w-72 sm:w-80 max-w-[calc(100vw-24px)] p-3 bg-card text-foreground border border-border shadow-lg rounded-sm space-y-1.5 text-left font-sans normal-case whitespace-normal z-50"
+                            className="w-72 sm:w-80 max-w-[calc(100vw-24px)] p-3 bg-card text-foreground border border-border shadow-none rounded-sm space-y-1.5 text-left font-sans normal-case whitespace-normal z-50"
                           >
                             <div className="text-xs font-serif font-bold text-foreground border-b border-border pb-1">
                               {getCardLabel(card)}
@@ -861,7 +861,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                                         y1={meanY}
                                         x2={chartW}
                                         y2={meanY}
-                                        stroke="#f59e0b"
+                                        className="stroke-amber-500"
                                         strokeWidth={1.25}
                                         strokeDasharray="3 2"
                                       />
@@ -871,7 +871,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                                         y1={modeY}
                                         x2={chartW}
                                         y2={modeY}
-                                        stroke="#10b981"
+                                        className="stroke-emerald-500"
                                         strokeWidth={1.25}
                                         strokeDasharray="2 2"
                                       />

@@ -371,7 +371,7 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-md border border-border bg-card shadow-lg overflow-hidden"
+        className="w-full max-w-lg rounded-md border border-border bg-card shadow-none overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-muted/20">
@@ -383,7 +383,7 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
               {experimentName} · Se ejecutarán solo los modelos nuevos con el mismo dataset y prompt.
             </p>
           </div>
-          <Button variant="ghost" size="icon" onClick={onClose} className="h-9 w-9 sm:h-7 sm:w-7 cursor-pointer">
+          <Button variant="ghost" size="icon" aria-label="Cerrar" onClick={onClose} className="h-9 w-9 sm:h-7 sm:w-7 cursor-pointer">
             <X className="w-4 h-4" />
           </Button>
         </div>
@@ -473,7 +473,7 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
                       <button
                         type="button"
                         onClick={() => openModelConfig(m)}
-                        className={`inline-flex items-center justify-center h-6 w-6 rounded-sm border transition-colors cursor-pointer ${
+                        className={`inline-flex items-center justify-center h-9 w-9 sm:h-6 sm:w-6 rounded-sm border transition-colors cursor-pointer ${
                           customized
                             ? "border-primary/50 bg-primary/15 text-primary hover:bg-primary/25"
                             : "border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted/60"

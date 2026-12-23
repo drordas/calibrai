@@ -3886,7 +3886,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
       return null;
     }
     return (
-      <div className="p-2 rounded-sm bg-card border-2 border-primary/50 shadow-md space-y-1.5 z-20">
+      <div className="p-2 rounded-sm bg-card border-2 border-primary/50 shadow-none space-y-1.5 z-20">
         <div className="flex items-center justify-between text-[10px] font-mono text-muted-foreground">
           <span className="font-semibold text-foreground flex items-center gap-1">
             <Tag className="w-3 h-3 text-primary" />
@@ -5811,7 +5811,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                   </span>
                 </div>
               </div>
-              <ScrollArea className="h-[460px] w-full rounded-xl border border-border/60 bg-muted/30 p-4">
+              <ScrollArea className="h-[460px] w-full rounded-md border border-border/60 bg-muted/30 p-4">
                 <pre className="text-xs font-mono whitespace-pre-wrap leading-relaxed text-foreground">
                   {validation?.preview_rendered || t("prompt.previewLoading")}
                 </pre>
@@ -5848,7 +5848,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
             </div>
 
             {/* Variables & Ground Truth Summary */}
-            <div className="bg-muted/30 p-3 rounded-xl border border-border/40 text-xs space-y-2">
+            <div className="bg-muted/30 p-3 rounded-md border border-border/40 text-xs space-y-2">
               <div className="flex justify-between items-center">
                 <span className="text-muted-foreground">{t("prompt.outputFormat")}</span>
                 <span className="font-mono font-bold text-primary">
@@ -6447,7 +6447,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                         <Button
                           type="button"
                           variant="ghost"
-                          size="icon"
+                          size="icon" aria-label="Ver"
                           onClick={() => setPreviewSavedPrompt(item)}
                           className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted"
                           title="Ver prompt"
@@ -6458,6 +6458,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                           type="button"
                           variant="ghost"
                           size="icon"
+                          aria-label={t("prompt.loadPromptApply")}
                           onClick={() => handleApplySavedPrompt(item)}
                           className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10"
                           title={t("prompt.loadPromptApply")}
@@ -6467,7 +6468,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                         <Button
                           type="button"
                           variant="ghost"
-                          size="icon"
+                          size="icon" aria-label="Eliminar"
                           onClick={() => handleDeleteSavedPrompt(item.id)}
                           className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                           title={t("common.delete")}
@@ -6595,7 +6596,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                             }`}
                           />
                           {showSuggestions && (
-                            <div className="absolute z-30 left-0 right-0 top-8 mt-0.5 max-h-36 overflow-y-auto rounded-sm border border-border bg-card shadow-md py-1">
+                            <div className="absolute z-30 left-0 right-0 top-8 mt-0.5 max-h-36 overflow-y-auto rounded-sm border border-border bg-card shadow-none py-1">
                               {suggestions.map((sug) => (
                                 <button
                                   key={sug}
@@ -6665,7 +6666,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                         <Button
                           type="button"
                           variant="ghost"
-                          size="icon"
+                          size="icon" aria-label="Eliminar"
                           onClick={() => onChangeNodes((prev) => prev.filter((_, i) => i !== idx))}
                           className="h-8 w-7 text-muted-foreground hover:text-destructive"
                           title="Eliminar campo"
@@ -6915,7 +6916,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                   );
                   if (filtered.length === 0) return null;
                   return (
-                    <div className="absolute z-50 left-0 right-0 top-full mt-1 max-h-40 overflow-y-auto rounded-sm border border-border bg-card shadow-md py-1">
+                    <div className="absolute z-50 left-0 right-0 top-full mt-1 max-h-40 overflow-y-auto rounded-sm border border-border bg-card shadow-none py-1">
                       {filtered.map((opt) => (
                         <button
                           key={opt.name}
@@ -7784,7 +7785,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                           <Button
                             type="button"
                             variant="ghost"
-                            size="icon"
+                            size="icon" aria-label="Guardar"
                             onClick={() => setIsSavingFormulaTemplate((prev) => !prev)}
                             className="h-8 w-8 sm:h-6 sm:w-6 text-muted-foreground hover:text-primary hover:bg-primary/10"
                             title="Guardar función personalizada para reutilizarla"
@@ -7795,6 +7796,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                             type="button"
                             variant="ghost"
                             size="icon"
+                          aria-label="Quitar función y volver a editar la definición de la SPEC"
                             onClick={() => handleFunctionChange("")}
                             className="h-8 w-8 sm:h-6 sm:w-6 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                             title="Quitar función y volver a editar la definición de la SPEC"
@@ -7842,6 +7844,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                                 type="button"
                                 variant="ghost"
                                 size="icon"
+                                aria-label="Eliminar caso"
                                 disabled={switchCases.length <= 1}
                                 onClick={() =>
                                   setSwitchCases((prev) => prev.filter((c) => c.id !== sw.id))
@@ -7915,7 +7918,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                         <Button
                           type="button"
                           variant="ghost"
-                          size="icon"
+                          size="icon" aria-label="Guardar"
                           onClick={() => setIsSavingFormulaTemplate((prev) => !prev)}
                           className="h-8 w-8 sm:h-6 sm:w-6 text-muted-foreground hover:text-primary hover:bg-primary/10"
                           title="Guardar función personalizada para reutilizarla"
@@ -7926,6 +7929,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                           type="button"
                           variant="ghost"
                           size="icon"
+                          aria-label="Quitar función y volver a editar la definición de la SPEC"
                           onClick={() => handleFunctionChange("")}
                           className="h-8 w-8 sm:h-6 sm:w-6 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                           title="Quitar función y volver a editar la definición de la SPEC"
@@ -7948,6 +7952,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                                 type="button"
                                 variant="ghost"
                                 size="icon"
+                          aria-label="Eliminar regla"
                                 onClick={() =>
                                   setVisualSpecRules((prev) => prev.filter((rb) => rb.id !== rule.id))
                                 }
@@ -8626,7 +8631,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                             <Button
                               type="button"
                               variant="ghost"
-                              size="icon"
+                              size="icon" aria-label="Guardar"
                               onClick={() => setIsSavingFormulaTemplate((prev) => !prev)}
                               className="h-8 w-8 sm:h-6 sm:w-6 text-muted-foreground hover:text-primary hover:bg-primary/10"
                               title="Guardar fórmula (con huecos libres) para reutilizarla"
@@ -8637,6 +8642,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                               type="button"
                               variant="ghost"
                               size="icon"
+                          aria-label="Quitar función y volver a editar la definición de la SPEC"
                               onClick={() => handleFunctionChange("")}
                               className="h-8 w-8 sm:h-6 sm:w-6 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                               title="Quitar función y volver a editar la definición de la SPEC"
@@ -8721,6 +8727,7 @@ const calibraiJsonEditorTheme = EditorView.theme({
                             type="button"
                             variant="ghost"
                             size="icon"
+                          aria-label="Quitar función y volver a editar la definición de la SPEC"
                             onClick={() => handleFunctionChange("")}
                             className="h-8 w-8 sm:h-6 sm:w-6 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                             title="Quitar función y volver a editar la definición de la SPEC"

@@ -723,7 +723,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                     <ChevronDown className="w-3 h-3 ml-1 opacity-80" />
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-52 bg-card border-border rounded-sm shadow-md">
+                <DropdownMenuContent align="start" className="w-52 bg-card border-border rounded-sm shadow-none">
                   <DropdownMenuItem
                     onClick={() => setStatusFilter("experiments_all")}
                     className={`text-xs font-serif justify-between cursor-pointer ${
@@ -1444,7 +1444,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                       <Button
                         type="button"
                         variant="ghost"
-                        size="icon"
+                        size="icon" aria-label="Pausar"
                         disabled={isActionLoading}
                         onClick={(e) => handlePause(exp.id, e)}
                         className="h-9 w-9 sm:h-7 sm:w-7 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-all duration-150"
@@ -1492,7 +1492,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="icon"
+                      size="icon" aria-label="Ver"
                       onClick={(e) => {
                         e.stopPropagation();
                         handleViewDetail(exp);
@@ -1533,7 +1533,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                         <Button
                           type="button"
                           variant="ghost"
-                          size="icon"
+                          size="icon" aria-label="Compartir"
                           disabled={Boolean(exp.is_shared)}
                           onClick={(e) => {
                             if (exp.is_shared) return;
@@ -1563,7 +1563,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="icon"
+                      size="icon" aria-label="Eliminar"
                       disabled={isActionLoading}
                       onClick={(e) => handleDelete(exp, e)}
                       className="h-9 w-9 sm:h-7 sm:w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md transition-all duration-150"
@@ -1949,6 +1949,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                         type="button"
                         variant="ghost"
                         size="icon"
+                        aria-label={t("dashboardDatasets.revokeShareTooltip")}
                         disabled={revokingShareId === sh.id}
                         onClick={() => handleRevokeExpShare(sh.id)}
                         className="h-8 w-8 sm:h-6 sm:w-6 text-muted-foreground hover:text-destructive"

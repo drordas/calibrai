@@ -247,6 +247,7 @@ export const SharedAccessModal: React.FC<SharedAccessModalProps> = ({
                             type="button"
                             variant={isEditing ? "secondary" : "ghost"}
                             size="icon"
+                            aria-label={isEditing ? "Cancelar edición" : "Cambiar modo de compartición"}
                             disabled={isBusy}
                             onClick={() => setEditingShareId(isEditing ? null : sh.id)}
                             className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-primary"
@@ -265,6 +266,7 @@ export const SharedAccessModal: React.FC<SharedAccessModalProps> = ({
                         type="button"
                         variant="ghost"
                         size="icon"
+                        aria-label="Descompartir"
                         disabled={isBusy}
                         onClick={() => handleRevoke(sh.id)}
                         className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-destructive hover:bg-destructive/10"

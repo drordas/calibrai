@@ -33,7 +33,7 @@ export const MetricFormulaModal: React.FC<MetricFormulaModalProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-2xl bg-card border border-border shadow-2xl p-0 overflow-hidden rounded-xl">
+      <DialogContent className="max-w-2xl bg-card border border-border shadow-none p-0 overflow-hidden rounded-md">
         {/* Header with category badge */}
         <DialogHeader className="p-5 pb-3 border-b border-border/70 bg-muted/20">
           <div className="flex items-center gap-2 mb-1.5">

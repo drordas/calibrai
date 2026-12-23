@@ -337,7 +337,7 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-4xl max-h-[88vh] flex flex-col p-0 overflow-hidden bg-background border border-border shadow-2xl">
+      <DialogContent className="max-w-4xl max-h-[88vh] flex flex-col p-0 overflow-hidden bg-background border border-border shadow-none">
         {/* Header */}
         <div className="p-5 pr-12 border-b border-border bg-card/60 shrink-0 space-y-3">
           <div className="flex items-start justify-between gap-3">
@@ -681,7 +681,7 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
               {modelTab === "verbatim" && (
                 <div className="space-y-3">
                   {modelAudit.verbatim_failures.length === 0 ? (
-                    <div className="py-12 text-center space-y-2 border border-dashed border-emerald-500/30 rounded-xl bg-emerald-500/5">
+                    <div className="py-12 text-center space-y-2 border border-dashed border-emerald-500/30 rounded-md bg-emerald-500/5">
                       <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto" />
                       <p className="text-xs font-bold text-foreground">100% Fidelidad Verbatim</p>
                       <p className="text-[11px] text-muted-foreground">

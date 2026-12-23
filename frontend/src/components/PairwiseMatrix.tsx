@@ -267,7 +267,7 @@ export const PairwiseMatrix: React.FC<PairwiseMatrixProps> = ({
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-            <div className="glass-panel-subtle p-3 rounded-xl border border-border/60">
+            <div className="glass-panel-subtle p-3 rounded-md border border-border/60">
               <span className="text-[10px] text-muted-foreground uppercase font-semibold block">
                 {isNumericTask ? t("results.pearsonCorrelation") : t("results.cohensKappa")}
               </span>
@@ -279,7 +279,7 @@ export const PairwiseMatrix: React.FC<PairwiseMatrixProps> = ({
             </div>
 
             {!isNumericTask && (
-              <div className="glass-panel-subtle p-3 rounded-xl border border-border/60">
+              <div className="glass-panel-subtle p-3 rounded-md border border-border/60">
                 <span className="text-[10px] text-muted-foreground uppercase font-semibold block">
                   {t("results.krippendorffAlpha")}
                 </span>
@@ -290,7 +290,7 @@ export const PairwiseMatrix: React.FC<PairwiseMatrixProps> = ({
             )}
 
             {!isNumericTask && (
-              <div className="glass-panel-subtle p-3 rounded-xl border border-border/60">
+              <div className="glass-panel-subtle p-3 rounded-md border border-border/60">
                 <span className="text-[10px] text-muted-foreground uppercase font-semibold block">
                   {t("results.iccQuoteCount")}
                 </span>
@@ -301,7 +301,7 @@ export const PairwiseMatrix: React.FC<PairwiseMatrixProps> = ({
             )}
 
             {!isNumericTask && selectedPair.human_baseline_ratio !== undefined && (
-              <div className="glass-panel-subtle p-3 rounded-xl border border-border/60">
+              <div className="glass-panel-subtle p-3 rounded-md border border-border/60">
                 <span className="text-[10px] text-muted-foreground uppercase font-semibold block">
                   Ratio vs Humano
                 </span>
@@ -318,7 +318,7 @@ export const PairwiseMatrix: React.FC<PairwiseMatrixProps> = ({
               </div>
             )}
 
-            <div className="glass-panel-subtle p-3 rounded-xl border border-border/60">
+            <div className="glass-panel-subtle p-3 rounded-md border border-border/60">
               <span className="text-[10px] text-muted-foreground uppercase font-semibold block">
                 {isNumericTask ? t("results.meanDeviation") : t("results.rawAgreement")}
               </span>
@@ -329,7 +329,7 @@ export const PairwiseMatrix: React.FC<PairwiseMatrixProps> = ({
               </span>
             </div>
 
-            <div className="glass-panel-subtle p-3 rounded-xl border border-border/60">
+            <div className="glass-panel-subtle p-3 rounded-md border border-border/60">
               <span className="text-[10px] text-muted-foreground uppercase font-semibold block">{t("results.samplesCompared")}</span>
               <span className="text-lg font-bold font-mono text-foreground">{selectedPair.samples_compared}</span>
             </div>

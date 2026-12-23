@@ -769,7 +769,7 @@ export const AppTutorial: React.FC<AppTutorialProps> = ({
 
       {/* Host-themed Popover Card */}
       <Card
-        className="fixed z-[121] p-4 space-y-3 shadow-2xl transition-all duration-200"
+        className="fixed z-[121] p-4 space-y-3 shadow-none transition-all duration-200"
         style={{
           width: popWidth,
           top: popTop,
@@ -961,7 +961,7 @@ export const VideoTutorialModal: React.FC<VideoTutorialModalProps> = ({
 
   return (
     <Dialog open={Boolean(activeVideoId)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-4xl max-h-[90vh] flex flex-col bg-card border-border rounded-sm shadow-2xl">
+      <DialogContent className="sm:max-w-4xl max-h-[90vh] flex flex-col bg-card border-border rounded-sm shadow-none">
         <DialogHeader className="border-b border-border pb-3">
           <DialogTitle className="font-serif text-base font-bold text-foreground flex items-center gap-2">
             <Film className="w-4 h-4 text-primary" />

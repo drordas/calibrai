@@ -458,7 +458,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
             )}
 
             {corpusDatasets.length === 0 ? (
-              <div className="border-2 border-dashed border-border/70 rounded-xl p-8 text-center space-y-3 bg-muted/10">
+              <div className="border-2 border-dashed border-border/70 rounded-md p-8 text-center space-y-3 bg-muted/10">
                 <Upload className="w-8 h-8 text-primary mx-auto opacity-70 animate-float" />
                 <div className="space-y-1">
                   <h4 className="font-semibold text-sm">{t("dataset.noCorpusLoaded")}</h4>
@@ -469,7 +469,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
                 <Button
                   size="sm"
                   asChild
-                  className="bg-primary text-primary-foreground text-xs font-bold shadow-md hover:scale-105 transition-all"
+                  className="bg-primary text-primary-foreground text-xs font-bold shadow-none transition-colors"
                 >
                   <label htmlFor="dataset-upload-input" className="cursor-pointer flex items-center gap-2">
                     <Upload className="w-4 h-4" />
@@ -484,9 +484,9 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
                   return (
                     <div
                       key={ds.id}
-                      className={`group inline-flex items-center rounded-xl text-xs font-medium transition-all duration-300 ease-out ${
+                      className={`group inline-flex items-center rounded-md text-xs font-medium transition-all duration-300 ease-out ${
                         isSelected
-                           ? "bg-primary text-primary-foreground shadow-lg shadow-primary/20 ring-1 ring-primary/40"
+                           ? "bg-primary text-primary-foreground shadow-none ring-1 ring-primary/40"
                           : "bg-secondary/70 hover:bg-secondary text-secondary-foreground border border-border/60"
                       }`}
                     >
@@ -517,6 +517,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
                         type="button"
                         variant="ghost"
                         size="icon"
+                        aria-label={t("dataset.deleteDatasetTooltip", { name: ds.name })}
                         title={t("dataset.deleteDatasetTooltip", { name: ds.name })}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -563,19 +564,19 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="bg-muted/40 p-2.5 rounded-xl border border-border/40">
+                <div className="bg-muted/40 p-2.5 rounded-md border border-border/40">
                   <span className="text-[11px] text-muted-foreground block">{t("dataset.format")}</span>
                   <span className="font-bold uppercase text-primary font-mono">{selectedDataset.format}</span>
                 </div>
-                <div className="bg-muted/40 p-2.5 rounded-xl border border-border/40">
+                <div className="bg-muted/40 p-2.5 rounded-md border border-border/40">
                   <span className="text-[11px] text-muted-foreground block">{t("dataset.totalRows")}</span>
                   <span className="font-bold text-foreground font-mono">{selectedDataset.total_rows.toLocaleString()}</span>
                 </div>
-                <div className="bg-muted/40 p-2.5 rounded-xl border border-border/40">
+                <div className="bg-muted/40 p-2.5 rounded-md border border-border/40">
                   <span className="text-[11px] text-muted-foreground block">{t("dataset.columns")}</span>
                   <span className="font-bold text-foreground font-mono">{selectedDataset.columns.length}</span>
                 </div>
-                <div className="bg-muted/40 p-2.5 rounded-xl border border-border/40">
+                <div className="bg-muted/40 p-2.5 rounded-md border border-border/40">
                   <span className="text-[11px] text-muted-foreground block">{t("dataset.size")}</span>
                   <span className="font-bold text-foreground font-mono">{(selectedDataset.size_bytes / 1024).toFixed(1)} KB</span>
                 </div>
@@ -664,7 +665,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
 
           {!selectedDataset ? (
             /* Scenario 1: No corpus dataset is selected yet */
-            <div className="border-2 border-dashed border-border/70 rounded-xl p-8 text-center space-y-3 bg-muted/10">
+            <div className="border-2 border-dashed border-border/70 rounded-md p-8 text-center space-y-3 bg-muted/10">
               <ShieldCheck className="w-8 h-8 text-muted-foreground/50 mx-auto" />
               <div className="space-y-1">
                 <h4 className="font-semibold text-sm text-foreground">{t("dataset.selectCorpusFirstTitle")}</h4>
@@ -675,7 +676,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
             </div>
           ) : loadingCompat ? (
             /* Scenario 2: Loading compatibility check */
-            <div className="border-2 border-dashed border-border/70 rounded-xl p-8 text-center space-y-3 bg-muted/10">
+            <div className="border-2 border-dashed border-border/70 rounded-md p-8 text-center space-y-3 bg-muted/10">
               <Loader2 className="w-7 h-7 text-emerald-500 animate-spin mx-auto" />
               <div className="space-y-1">
                 <h4 className="font-semibold text-sm text-foreground">{t("dataset.checkingCompatTitle")}</h4>
@@ -686,7 +687,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
             </div>
           ) : visibleGroundTruths.length === 0 ? (
             /* Scenario 3: No compatible ground truths found */
-            <div className="border-2 border-dashed border-border/70 rounded-xl p-8 text-center space-y-3 bg-muted/10">
+            <div className="border-2 border-dashed border-border/70 rounded-md p-8 text-center space-y-3 bg-muted/10">
               <ShieldCheck className="w-8 h-8 text-emerald-500 mx-auto opacity-70 animate-float" />
               <div className="space-y-1">
                 <h4 className="font-semibold text-sm">{t("dataset.noCompatGtTitle")}</h4>
@@ -697,7 +698,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
               <Button
                 size="sm"
                 asChild
-                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md hover:scale-105 transition-all cursor-pointer"
+                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-none transition-colors cursor-pointer"
               >
                 <label htmlFor="gt-upload-input" className="cursor-pointer flex items-center gap-2">
                   <Upload className="w-4 h-4" />
@@ -721,9 +722,9 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
                   return (
                     <div
                       key={gt.id}
-                      className={`group inline-flex items-center rounded-xl text-xs font-medium transition-all duration-300 ease-out ${
+                      className={`group inline-flex items-center rounded-md text-xs font-medium transition-all duration-300 ease-out ${
                         isSelected
-                          ? "bg-emerald-600 text-white shadow-lg shadow-emerald-600/25 ring-1 ring-emerald-500/50"
+                          ? "bg-emerald-600 text-white shadow-none ring-1 ring-emerald-500/50"
                           : "bg-secondary/70 hover:bg-secondary text-secondary-foreground border border-border/60"
                       }`}
                     >
@@ -798,6 +799,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
                         type="button"
                         variant="ghost"
                         size="icon"
+                        aria-label={t("dataset.deleteGtTooltip", { name: gt.name })}
                         title={t("dataset.deleteGtTooltip", { name: gt.name })}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -819,7 +821,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
 
               {/* Multi-Selection Inspection & Dimension Badges */}
               {selectedGtIds.length > 0 && (
-                <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-2.5 text-xs">
+                <div className="p-3.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 space-y-2.5 text-xs">
                   <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
@@ -943,7 +945,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
 
           <CardContent className="space-y-3">
             {/* Guide: Difference between ID, Context, and Spec */}
-            <div className="p-3 rounded-xl bg-muted/30 border border-border/50 text-xs space-y-2">
+            <div className="p-3 rounded-md bg-muted/30 border border-border/50 text-xs space-y-2">
               <div className="flex items-center gap-2 font-medium text-foreground">
                 <Info className="w-3.5 h-3.5 text-primary shrink-0" />
                 <span className="font-semibold text-xs">{t("dataset.roleGuideTitle")}</span>
@@ -1006,7 +1008,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
                 return (
                   <div
                     key={col.name}
-                    className={`group relative flex flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-2 sm:py-1.5 rounded-xl max-w-full min-w-0 text-xs font-medium border transition-all duration-300 ease-out ${
+                    className={`group relative flex flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-2 sm:py-1.5 rounded-md max-w-full min-w-0 text-xs font-medium border transition-all duration-300 ease-out ${
                       isMuestra
                         ? "bg-cyan-600/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/30 ring-1 ring-cyan-500/30"
                         : isId
@@ -1157,7 +1159,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
               <div className="flex items-center gap-1">
                 <Button
                   variant="ghost"
-                  size="icon"
+                  size="icon" aria-label="Anterior"
                   onClick={() => handlePageChange("prev")}
                   disabled={offset === 0 || loading}
                   className="h-8 w-8 text-muted-foreground hover:text-foreground"
@@ -1166,7 +1168,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
                 </Button>
                 <Button
                   variant="ghost"
-                  size="icon"
+                  size="icon" aria-label="Siguiente"
                   onClick={() => handlePageChange("next")}
                   disabled={!paginatedData || offset + limit >= paginatedData.total_rows || loading}
                   className="h-8 w-8 text-muted-foreground hover:text-foreground"
@@ -1196,9 +1198,9 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
               })}
               className="w-max min-w-full"
             >
-              <TableHeader className="bg-muted/70 sticky top-0 border-b border-border/80 backdrop-blur-md z-10 shadow-sm">
+              <TableHeader className="bg-muted sticky top-0 border-b border-border/80 z-10 shadow-none">
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="w-12 text-center text-xs font-semibold text-muted-foreground sticky left-0 bg-muted/90 backdrop-blur-md z-20 shadow-[1px_0_0_0_hsl(var(--border))]">
+                  <TableHead className="w-12 text-center text-xs font-semibold text-muted-foreground sticky left-0 bg-muted z-20 shadow-[1px_0_0_0_hsl(var(--border))]">
                     #
                   </TableHead>
                   {paginatedData?.columns.map((col) => {
@@ -1240,7 +1242,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
               <TableBody>
                 {paginatedData?.rows.map((row, rIdx) => (
                   <TableRow key={rIdx} className="hover:bg-muted/30 transition-colors">
-                    <TableCell className="py-2.5 px-3 text-muted-foreground font-mono text-center text-xs sticky left-0 bg-background/95 backdrop-blur-md z-10 shadow-[1px_0_0_0_hsl(var(--border))]">
+                    <TableCell className="py-2.5 px-3 text-muted-foreground font-mono text-center text-xs sticky left-0 bg-background z-10 shadow-[1px_0_0_0_hsl(var(--border))]">
                       {offset + rIdx + 1}
                     </TableCell>
                     {paginatedData.columns.map((col) => {
@@ -1287,7 +1289,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
         <DialogContent className="sm:max-w-md neo-panel-elevated border-border shadow-spatial">
           <DialogHeader className="space-y-2">
             <div className="flex items-center gap-3 text-destructive">
-              <div className="p-2.5 bg-destructive/10 rounded-xl">
+              <div className="p-2.5 bg-destructive/10 rounded-md">
                 <Trash2 className="w-5 h-5" />
               </div>
               <DialogTitle className="text-base font-bold text-foreground">
@@ -1302,7 +1304,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
           {(() => {
             const targetDs = datasets.find((d) => d.id === confirmDeleteId);
             return targetDs ? (
-              <div className="p-3 bg-muted/40 rounded-xl text-xs font-mono space-y-1 border border-border/40">
+              <div className="p-3 bg-muted/40 rounded-md text-xs font-mono space-y-1 border border-border/40">
                 <div className="text-muted-foreground">{t("dataset.deleteModalName")} <span className="text-foreground font-semibold">{targetDs.name}</span></div>
                 <div className="text-muted-foreground">{t("dataset.deleteModalFile")} <span className="text-foreground">{targetDs.filename}</span></div>
                 <div className="text-muted-foreground">{t("dataset.deleteModalRows")} <span className="text-foreground">{targetDs.total_rows.toLocaleString()}</span></div>
@@ -1336,7 +1338,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
               size="sm"
               disabled={deleting}
               onClick={() => confirmDeleteId && handleDelete(confirmDeleteId)}
-              className="gap-2 font-bold shadow-md shadow-destructive/20"
+              className="gap-2 font-bold shadow-none shadow-destructive/20"
             >
               {deleting ? (
                 <>

@@ -230,7 +230,7 @@ export const SavedBenchmarksModal: React.FC<SavedBenchmarksModalProps> = ({
                     />
                   </div>
 
-                  <div className="p-3 bg-muted/30 border border-border/60 rounded-xl text-xs space-y-1">
+                  <div className="p-3 bg-muted/30 border border-border/60 rounded-md text-xs space-y-1">
                     <span className="font-semibold text-muted-foreground block">{t("saved.summaryToSave")}</span>
                     <p className="text-foreground">
                       {t("saved.modelsToSave", { models: currentData?.modelIds.join(", ") || "" })}
@@ -246,7 +246,7 @@ export const SavedBenchmarksModal: React.FC<SavedBenchmarksModalProps> = ({
                   <Button
                     type="submit"
                     disabled={saving}
-                    className="w-full h-10 bg-primary text-primary-foreground hover:bg-primary/90 font-bold text-xs rounded-xl shadow-md gap-2"
+                    className="w-full h-10 bg-primary text-primary-foreground hover:bg-primary/90 font-bold text-xs rounded-md shadow-none gap-2"
                   >
                     {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                     <span>{saving ? t("saved.savingToDb") : t("saved.saveToDb")}</span>
@@ -274,7 +274,7 @@ export const SavedBenchmarksModal: React.FC<SavedBenchmarksModalProps> = ({
                 <div
                   key={b.id}
                   onClick={() => handleLoad(b.id)}
-                  className="p-4 bg-muted/20 hover:bg-muted/40 border border-border/60 rounded-xl transition-all duration-300 ease-out cursor-pointer flex items-center justify-between gap-4 group antigravity-lift"
+                  className="p-4 bg-muted/20 hover:bg-muted/40 border border-border/60 rounded-md transition-all duration-300 ease-out cursor-pointer flex items-center justify-between gap-4 group antigravity-lift"
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
@@ -310,7 +310,7 @@ export const SavedBenchmarksModal: React.FC<SavedBenchmarksModalProps> = ({
                     </Button>
                     <Button
                       variant="ghost"
-                      size="icon"
+                      size="icon" aria-label="Eliminar"
                       onClick={(e) => handleDelete(b.id, e)}
                       className="h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                       title={t("saved.deleteFromDbTooltip")}

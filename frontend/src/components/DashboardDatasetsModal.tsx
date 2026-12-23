@@ -444,6 +444,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
                         <Button
                           type="button"
                           size="icon"
+                          aria-label="Guardar nombre"
                           disabled={renaming || !editingName.trim()}
                           onClick={() => handleSaveRename(ds.id)}
                           className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm bg-primary text-primary-foreground hover:bg-primary/90 shrink-0"
@@ -454,6 +455,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
                           type="button"
                           variant="ghost"
                           size="icon"
+                          aria-label="Cancelar edición"
                           disabled={renaming}
                           onClick={() => setEditingDatasetId(null)}
                           className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-foreground shrink-0"
@@ -489,7 +491,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
                         <Button
                           type="button"
                           variant="ghost"
-                          size="icon"
+                          size="icon" aria-label="Editar"
                           onClick={() => {
                             setEditingDatasetId(ds.id);
                             setEditingName(ds.name);
@@ -549,7 +551,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
                           <Button
                             type="button"
                             variant="ghost"
-                            size="icon"
+                            size="icon" aria-label="Ver"
                             onClick={() => handleOpenPreview(ds)}
                             className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted"
                             title={t("dashboardDatasets.viewTooltip")}
@@ -584,6 +586,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
                             type="button"
                             variant="ghost"
                             size="icon"
+                            aria-label={t("dashboardDatasets.copyTooltip")}
                             disabled={copyingId === ds.id}
                             onClick={() => handleCopyDataset(ds)}
                             className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted"
@@ -601,6 +604,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
                                 type="button"
                                 variant="ghost"
                                 size="icon"
+                        aria-label={t("dashboardDatasets.exportTooltip")}
                                 disabled={exportingId === ds.id}
                                 className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted"
                                 title={t("dashboardDatasets.exportTooltip")}
@@ -630,7 +634,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
                           <Button
                             type="button"
                             variant="ghost"
-                            size="icon"
+                            size="icon" aria-label="Compartir"
                             onClick={() => handleOpenShare(ds)}
                             className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10"
                             title={t("dashboardDatasets.shareTooltip")}
@@ -640,7 +644,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
                           <Button
                             type="button"
                             variant="ghost"
-                            size="icon"
+                            size="icon" aria-label="Eliminar"
                             onClick={() => setDeleteTarget(ds)}
                             className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                             title={t("dashboardDatasets.deleteTooltip")}
@@ -953,6 +957,7 @@ export const DashboardDatasetsModal: React.FC<DashboardDatasetsModalProps> = ({
                         type="button"
                         variant="ghost"
                         size="icon"
+                        aria-label={t("dashboardDatasets.revokeShareTooltip")}
                         disabled={revokingShareId === sh.id}
                         onClick={() => handleRevokeShare(sh.id)}
                         className="h-8 w-8 sm:h-6 sm:w-6 text-muted-foreground hover:text-destructive"

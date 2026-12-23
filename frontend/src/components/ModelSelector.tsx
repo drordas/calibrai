@@ -1411,7 +1411,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
           </div>
 
           {/* Toggle between Local and Cloud */}
-          <div className="flex items-center p-1 bg-muted/40 rounded-xl border border-border/60">
+          <div className="flex items-center p-1 bg-muted/40 rounded-md border border-border/60">
             <button
               type="button"
               onClick={() => setActiveAddTab("local")}
@@ -1455,7 +1455,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
         {activeAddTab === "local" && (
           <div className="space-y-4">
             {/* Ollama Server URL input */}
-            <div className="p-4 rounded-xl bg-muted/20 border border-border/60 space-y-3">
+            <div className="p-4 rounded-md bg-muted/20 border border-border/60 space-y-3">
               <div className="space-y-1">
                 <Label htmlFor="ollama-url-input" className="text-xs font-semibold text-foreground flex items-center gap-2">
                   <Server className="w-3.5 h-3.5 text-emerald-400" />
@@ -1536,7 +1536,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                   type="button"
                   onClick={() => handleDiscoverLocal()}
                   disabled={discoveringLocal}
-                  className="w-full sm:w-auto h-9 px-4 text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 rounded-xl gap-2 shrink-0 cursor-pointer shadow-md shadow-primary/20"
+                  className="w-full sm:w-auto h-9 px-4 text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 rounded-md gap-2 shrink-0 cursor-pointer shadow-none"
                 >
                   {discoveringLocal ? (
                     <>
@@ -1575,7 +1575,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
             {/* VRAM & CONTEXT SMART ESTIMATOR CONTROL PANEL */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {/* Card 1: Contexto Requerido */}
-              <div className="p-4 rounded-xl bg-card/60 border border-border/80 shadow-sm space-y-3">
+              <div className="p-4 rounded-md bg-card/60 border border-border/80 shadow-sm space-y-3">
                 <div className="flex items-center justify-between pb-2 border-b border-border/40">
                   <div className="flex items-center gap-2">
                     <Gauge className="w-4 h-4 text-primary" />
@@ -1645,7 +1645,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
               {/* Card 2: VRAM del Sistema */}
               <div
                 aria-disabled={!(localDiscoveredModels.length > 0 && !localError)}
-                className={`p-4 rounded-xl bg-card/60 border border-border/80 shadow-sm space-y-3 transition-opacity ${
+                className={`p-4 rounded-md bg-card/60 border border-border/80 shadow-sm space-y-3 transition-opacity ${
                   localDiscoveredModels.length > 0 && !localError ? "" : "opacity-55"
                 }`}
               >
@@ -1740,7 +1740,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                           onClick={() => handleSetVram(vram)}
                           title={disabledByCap ? `Límite compartido: ${maxCap} GB` : undefined}
                           className={`h-7 px-2.5 text-[11px] font-mono font-bold transition-all ${
-                            systemVramGb === vram ? "shadow-md shadow-primary/20" : ""
+                            systemVramGb === vram ? "shadow-none" : ""
                           }`}
                         >
                           {vram} GB
@@ -1775,7 +1775,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
             {/* Card 3: Generación y Parámetros Avanzados (Ollama) */}
             <div
               aria-disabled={!(localDiscoveredModels.length > 0 && !localError)}
-              className={`p-4 rounded-xl bg-card/60 border border-border/80 shadow-sm space-y-3 transition-opacity ${
+              className={`p-4 rounded-md bg-card/60 border border-border/80 shadow-sm space-y-3 transition-opacity ${
                 localDiscoveredModels.length > 0 && !localError ? "" : "opacity-55"
               }`}
             >
@@ -1854,7 +1854,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                           <TooltipContent
                             side="top"
                             align="start"
-                            className="w-72 p-2.5 bg-card text-foreground border border-border shadow-lg rounded-sm text-[11px] space-y-1 z-50"
+                            className="w-72 p-2.5 bg-card text-foreground border border-border shadow-none rounded-sm text-[11px] space-y-1 z-50"
                           >
                             <div className="font-serif font-bold border-b border-border pb-1">
                               ¿Qué es la temperatura?
@@ -1942,7 +1942,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                           <TooltipContent
                             side="top"
                             align="start"
-                            className="w-72 p-2.5 bg-card text-foreground border border-border shadow-lg rounded-sm text-[11px] space-y-1 z-50"
+                            className="w-72 p-2.5 bg-card text-foreground border border-border shadow-none rounded-sm text-[11px] space-y-1 z-50"
                           >
                             <div className="font-serif font-bold border-b border-border pb-1">
                               {t("models.repeatPenaltyHelpTitle")}
@@ -2037,7 +2037,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                           <TooltipContent
                             side="top"
                             align="start"
-                            className="w-72 p-2.5 bg-card text-foreground border border-border shadow-lg rounded-sm text-[11px] space-y-1 z-50"
+                            className="w-72 p-2.5 bg-card text-foreground border border-border shadow-none rounded-sm text-[11px] space-y-1 z-50"
                           >
                             <div className="font-serif font-bold border-b border-border pb-1">
                               ¿Qué es thinking (razonamiento)?
@@ -2084,7 +2084,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                         <TooltipContent
                           side="top"
                           align="start"
-                          className="w-64 p-2.5 bg-card text-foreground border border-border shadow-lg rounded-sm text-[11px] z-50"
+                          className="w-64 p-2.5 bg-card text-foreground border border-border shadow-none rounded-sm text-[11px] z-50"
                         >
                           {t("models.seedHelpText")}
                         </TooltipContent>
@@ -2174,7 +2174,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                                 <Info className="w-3 h-3" />
                               </button>
                             </TooltipTrigger>
-                            <TooltipContent side="top" className="w-60 p-2 bg-card border border-border shadow-lg text-[11px] z-50">
+                            <TooltipContent side="top" className="w-60 p-2 bg-card border border-border shadow-none text-[11px] z-50">
                               Número máximo de tokens a generar por respuesta. Usa <code>-1</code> para ilimitado o déjalo vacío para el valor por defecto de Ollama.
                             </TooltipContent>
                           </Tooltip>
@@ -2207,7 +2207,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                                 <Info className="w-3 h-3" />
                               </button>
                             </TooltipTrigger>
-                            <TooltipContent side="top" className="w-60 p-2 bg-card border border-border shadow-lg text-[11px] z-50">
+                            <TooltipContent side="top" className="w-60 p-2 bg-card border border-border shadow-none text-[11px] z-50">
                               Limita el muestreo a los <code>K</code> tokens más probables. Valores bajos reducen ruido; vacío usa el valor por defecto de Ollama (40).
                             </TooltipContent>
                           </Tooltip>
@@ -2243,7 +2243,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                                 <Info className="w-3 h-3" />
                               </button>
                             </TooltipTrigger>
-                            <TooltipContent side="top" className="w-60 p-2 bg-card border border-border shadow-lg text-[11px] z-50">
+                            <TooltipContent side="top" className="w-60 p-2 bg-card border border-border shadow-none text-[11px] z-50">
                               Muestreo de núcleo (0–1): conserva los tokens cuya probabilidad acumulada alcanza <code>top_p</code>. Vacío usa el valor por defecto (0.90).
                             </TooltipContent>
                           </Tooltip>
@@ -2279,7 +2279,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                                 <Info className="w-3 h-3" />
                               </button>
                             </TooltipTrigger>
-                            <TooltipContent side="top" className="w-60 p-2 bg-card border border-border shadow-lg text-[11px] z-50">
+                            <TooltipContent side="top" className="w-60 p-2 bg-card border border-border shadow-none text-[11px] z-50">
                               Secuencias de parada separadas por coma. La generación se detendrá al encontrar cualquiera de ellas (ej: <code>###, &lt;/json&gt;</code>).
                             </TooltipContent>
                           </Tooltip>
@@ -2377,7 +2377,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 
             {/* Local Error feedback */}
             {localError && (
-              <div className="p-4 rounded-xl bg-destructive/10 border border-destructive/30 text-destructive text-xs space-y-1 flex items-start gap-3 animate-in fade-in">
+              <div className="p-4 rounded-md bg-destructive/10 border border-destructive/30 text-destructive text-xs space-y-1 flex items-start gap-3 animate-in fade-in">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <div className="space-y-1">
                   <span className="font-bold">{t("models.ollamaErrorTitle")}</span>
@@ -2388,7 +2388,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 
             {/* Local Success feedback */}
             {localSuccessMsg && (
-              <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs flex items-center gap-2.5 animate-in fade-in">
+              <div className="p-3.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs flex items-center gap-2.5 animate-in fade-in">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>{localSuccessMsg}</span>
               </div>
@@ -2530,7 +2530,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                     return (
                       <div
                         key={m.id}
-                        className={`p-3.5 rounded-xl border transition-all flex flex-col justify-between gap-3 ${
+                        className={`p-3.5 rounded-md border transition-all flex flex-col justify-between gap-3 ${
                           !fitsInVram
                             ? "opacity-65 bg-muted/10 border-destructive/30 hover:opacity-85"
                             : isAdded
@@ -2712,7 +2712,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                       key={prov.id}
                       type="button"
                       onClick={() => handleSelectCloudProvider(prov.id as any)}
-                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer space-y-1 ${
+                      className={`p-3 rounded-md border text-left transition-all cursor-pointer space-y-1 ${
                         isSelected
                           ? "bg-primary/10 border-primary shadow-sm ring-1 ring-primary/40"
                           : "bg-muted/20 border-border/70 hover:bg-muted/40"
@@ -2742,7 +2742,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
             </div>
 
             {/* API Key Input Card */}
-            <div className="p-4 rounded-xl bg-muted/20 border border-border/60 space-y-3">
+            <div className="p-4 rounded-md bg-muted/20 border border-border/60 space-y-3">
               <div className="space-y-1">
                 <Label htmlFor="cloud-key-input" className="text-xs font-semibold text-foreground flex items-center gap-2">
                   <Key className="w-3.5 h-3.5 text-primary" />
@@ -2842,7 +2842,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                   type="button"
                   onClick={() => handleDiscoverRemote()}
                   disabled={discoveringRemote}
-                  className="w-full sm:w-auto h-9 px-4 text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 rounded-xl gap-2 shrink-0 cursor-pointer shadow-md shadow-primary/20"
+                  className="w-full sm:w-auto h-9 px-4 text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 rounded-md gap-2 shrink-0 cursor-pointer shadow-none"
                 >
                   {discoveringRemote ? (
                     <>
@@ -2896,7 +2896,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 
             {/* Remote Error feedback */}
             {remoteError && (
-              <div className="p-4 rounded-xl bg-destructive/10 border border-destructive/30 text-destructive text-xs space-y-1 flex items-start gap-3 animate-in fade-in">
+              <div className="p-4 rounded-md bg-destructive/10 border border-destructive/30 text-destructive text-xs space-y-1 flex items-start gap-3 animate-in fade-in">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <div className="space-y-1">
                   <span className="font-bold">{t("models.authErrorWith", { provider: selectedCloudProvider.toUpperCase() })}</span>
@@ -2907,7 +2907,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 
             {/* Remote Success feedback */}
             {remoteSuccessMsg && (
-              <div className="p-3.5 rounded-xl bg-sky-500/10 border border-sky-500/30 text-sky-300 text-xs flex items-center gap-2.5 animate-in fade-in">
+              <div className="p-3.5 rounded-md bg-sky-500/10 border border-sky-500/30 text-sky-300 text-xs flex items-center gap-2.5 animate-in fade-in">
                 <CheckCircle2 className="w-4 h-4 shrink-0 text-sky-400" />
                 <span>{remoteSuccessMsg}</span>
               </div>
@@ -2995,7 +2995,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                     return (
                       <div
                         key={m.id}
-                        className={`p-3.5 rounded-xl border transition-all flex flex-col justify-between gap-3 ${
+                        className={`p-3.5 rounded-md border transition-all flex flex-col justify-between gap-3 ${
                           isAdded
                             ? "bg-primary/10 border-primary/40"
                             : "glass-panel-subtle hover:bg-muted/40 border-border/70"
@@ -3070,7 +3070,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
         {/* TAB 3: SIMULATED TEST MODELS */}
         {activeAddTab === "simulated" && (
           <div className="space-y-4">
-            <div className="p-4 rounded-xl bg-muted/20 border border-border/60 space-y-2">
+            <div className="p-4 rounded-md bg-muted/20 border border-border/60 space-y-2">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-amber-400" />
                 <h5 className="font-bold text-xs text-foreground">
@@ -3088,7 +3088,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                 return (
                   <div
                     key={m.id}
-                    className={`p-3.5 rounded-xl border transition-all flex flex-col justify-between gap-3 ${
+                    className={`p-3.5 rounded-md border transition-all flex flex-col justify-between gap-3 ${
                       isAdded
                         ? "bg-emerald-500/10 border-emerald-500/40"
                         : "glass-panel-subtle hover:bg-muted/40 border-border/70"
@@ -3159,8 +3159,8 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
         </div>
 
         {selectedModelIds.length === 0 ? (
-          <div className="py-8 px-4 text-center border border-dashed border-border/70 rounded-2xl bg-muted/10 space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto">
+          <div className="py-8 px-4 text-center border border-dashed border-border/70 rounded-md bg-muted/10 space-y-3">
+            <div className="w-12 h-12 rounded-md bg-primary/10 text-primary flex items-center justify-center mx-auto">
               <Cpu className="w-6 h-6 animate-pulse" />
             </div>
             <div className="space-y-1">
@@ -3183,7 +3183,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
               return (
                 <div
                   key={id}
-                  className={`p-3.5 rounded-xl border shadow-sm transition-all flex flex-col justify-between gap-3 group relative ${
+                  className={`p-3.5 rounded-md border shadow-sm transition-all flex flex-col justify-between gap-3 group relative ${
                     exceedsVram
                       ? "border-destructive/50 bg-destructive/10"
                       : "border-primary/30 bg-primary/5 hover:bg-primary/10"
@@ -3209,7 +3209,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                       )}
                       <Button
                         variant="ghost"
-                        size="icon"
+                        size="icon" aria-label="Eliminar"
                         onClick={() => removeModelFromExperiment(id)}
                         className="w-7 h-7 ml-auto text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg"
                         title={t("models.removeModelTooltip")}
@@ -3333,7 +3333,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                 variant={sampleSize === maxSamples ? "default" : "secondary"}
                 onClick={() => setSampleSize(maxSamples)}
                 className={`h-8 px-3 text-xs font-semibold transition-all ${
-                  sampleSize === maxSamples ? "shadow-md shadow-primary/20 font-bold" : ""
+                  sampleSize === maxSamples ? "shadow-none font-bold" : ""
                 }`}
               >
                 {t("models.totalDatasetRows", { count: maxSamples })}
@@ -3349,7 +3349,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                   variant={sampleSize === num ? "default" : "outline"}
                   onClick={() => setSampleSize(Math.min(num, maxSamples))}
                   className={`h-8 px-2 text-xs font-mono font-semibold transition-all ${
-                    sampleSize === num ? "shadow-md shadow-primary/20 bg-primary text-primary-foreground" : ""
+                    sampleSize === num ? "shadow-none bg-primary text-primary-foreground" : ""
                   }`}
                 >
                   {num}

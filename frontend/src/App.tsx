@@ -35,20 +35,37 @@ import {
 } from "./services/api";
 import { LoginPage } from "./components/LoginPage";
 import { LandingPage } from "./components/LandingPage";
-import { DatasetViewer } from "./components/DatasetViewer";
-
+const DatasetViewer = React.lazy(() =>
+  import("./components/DatasetViewer").then((m) => ({ default: m.DatasetViewer }))
+);
 const SavedBenchmarksModal = React.lazy(() => import("./components/SavedBenchmarksModal"));
-import { PromptEditor } from "./components/PromptEditor";
-import { ModelSelector } from "./components/ModelSelector";
-import { Leaderboard } from "./components/Leaderboard";
+const PromptEditor = React.lazy(() =>
+  import("./components/PromptEditor").then((m) => ({ default: m.PromptEditor }))
+);
+const ModelSelector = React.lazy(() =>
+  import("./components/ModelSelector").then((m) => ({ default: m.ModelSelector }))
+);
+const Leaderboard = React.lazy(() =>
+  import("./components/Leaderboard").then((m) => ({ default: m.Leaderboard }))
+);
 import { ExperimentModelConfigBar } from "./components/ExperimentModelConfigBar";
-import { PairwiseMatrix } from "./components/PairwiseMatrix";
-import { LiveBenchmarkView } from "./components/LiveBenchmarkView";
-import { ExperimentDashboard } from "./components/ExperimentDashboard";
-import { LaunchExperimentView } from "./components/LaunchExperimentView";
+const PairwiseMatrix = React.lazy(() =>
+  import("./components/PairwiseMatrix").then((m) => ({ default: m.PairwiseMatrix }))
+);
+const LiveBenchmarkView = React.lazy(() =>
+  import("./components/LiveBenchmarkView").then((m) => ({ default: m.LiveBenchmarkView }))
+);
+const ExperimentDashboard = React.lazy(() =>
+  import("./components/ExperimentDashboard").then((m) => ({ default: m.ExperimentDashboard }))
+);
+const LaunchExperimentView = React.lazy(() =>
+  import("./components/LaunchExperimentView").then((m) => ({ default: m.LaunchExperimentView }))
+);
 import { LanguageSelector } from "./components/LanguageSelector";
 import { UserProfileModal } from "./components/UserProfileModal";
-import { ValidationMethodologyView } from "./components/ValidationMethodologyView";
+const ValidationMethodologyView = React.lazy(() =>
+  import("./components/ValidationMethodologyView").then((m) => ({ default: m.ValidationMethodologyView }))
+);
 import { AddModelsToExperimentModal } from "./components/AddModelsToExperimentModal";
 import { AddGroundTruthsModal } from "./components/AddGroundTruthsModal";
 import {
@@ -1054,7 +1071,7 @@ export function App() {
   if (checkingAuth) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background text-foreground spatial-mesh">
-        <Card className="glass-panel border-border/80 shadow-2xl p-6 flex items-center gap-3">
+        <Card className="glass-panel border-border/80 shadow-none p-6 flex items-center gap-3">
           <Database className="w-5 h-5 text-primary animate-pulse" />
           <span className="text-xs font-semibold text-muted-foreground">
             Verificando sesión segura con PostgreSQL...
@@ -1254,6 +1271,7 @@ export function App() {
                     <Button
                       variant="outline"
                       size="icon"
+                        aria-label={t("notifications.title")}
                       className="relative h-8 w-8 rounded-sm border-border bg-card text-foreground hover:bg-muted transition-colors"
                       title={t("notifications.title")}
                     >
@@ -1368,7 +1386,8 @@ export function App() {
                                     type="button"
                                     variant="ghost"
                                     size="icon"
-                                    className="h-7 w-7 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10"
+                        aria-label={t("notifications.markRead")}
+                                    className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10"
                                     title={t("notifications.markRead")}
                                     onClick={async (e) => {
                                       e.stopPropagation();
@@ -1395,7 +1414,8 @@ export function App() {
                                   type="button"
                                   variant="ghost"
                                   size="icon"
-                                  className="h-7 w-7 rounded-sm text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                        aria-label={t("notifications.deleteNotification")}
+                                  className="h-9 w-9 sm:h-7 sm:w-7 rounded-sm text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                                   title={t("notifications.deleteNotification")}
                                   onClick={async (e) => {
                                     e.stopPropagation();
@@ -1455,7 +1475,7 @@ export function App() {
             {/* Theme Toggle */}
             <Button
               variant="outline"
-              size="icon"
+              size="icon" aria-label="Cambiar tema"
               onClick={() => setIsDark(!isDark)}
               className="h-8 w-8 rounded-sm border-border bg-card text-foreground hover:bg-muted transition-colors"
               title={t("nav.toggleTheme")}
@@ -1467,6 +1487,7 @@ export function App() {
             <Button
               variant="ghost"
               size="icon"
+                        aria-label={t("auth.logout")}
               onClick={handleLogout}
               className="h-8 w-8 rounded-sm text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
               title={t("auth.logout")}
@@ -1708,6 +1729,14 @@ export function App() {
 
       {/* Main Content View */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex-1 w-full space-y-6 relative z-10">
+        <React.Suspense
+          fallback={
+            <div className="py-12 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Cargando vista...</span>
+            </div>
+          }
+        >
         {/* DASHBOARD MODE: Experiments List & Monitor */}
         {currentMode === "dashboard" && (
           <ExperimentDashboard
@@ -2260,6 +2289,7 @@ export function App() {
             )}
           </>
         )}
+        </React.Suspense>
       </main>
 
       {/* Add LLM to Completed Experiment Modal */}
@@ -2399,7 +2429,7 @@ export function App() {
                             <Button
                               type="button"
                               variant="ghost"
-                              size="icon"
+                              size="icon" aria-label="Eliminar"
                               onClick={(e) => handleDeleteTemplate(tpl.id, e)}
                               className="h-7 w-7 text-muted-foreground hover:text-destructive"
                               title={t("templates.deleteBtn")}

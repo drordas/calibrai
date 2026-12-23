@@ -78,7 +78,7 @@ export const AddGroundTruthsModal: React.FC<AddGroundTruthsModalProps> = ({
       onClick={onClose}
     >
       <Card
-        className="w-full max-w-lg bg-card border-border shadow-lg"
+        className="w-full max-w-lg bg-card border-border shadow-none"
         onClick={(e) => e.stopPropagation()}
       >
         <CardHeader className="pb-3 border-b border-border flex flex-row items-center justify-between">
@@ -94,6 +94,7 @@ export const AddGroundTruthsModal: React.FC<AddGroundTruthsModalProps> = ({
             type="button"
             variant="ghost"
             size="icon"
+            aria-label="Cerrar"
             onClick={onClose}
             className="h-9 w-9 sm:h-7 sm:w-7 cursor-pointer"
           >
