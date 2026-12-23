@@ -43,7 +43,11 @@ class ModelCatalogItem(BaseModel):
     thinking_default: Optional[Any] = None
     family: Optional[str] = None
 
-DEFAULT_NULL_TOKENS = {"blank", "none", "null", "n/a", "[]", '""', "['-']", "-", ""}
+DEFAULT_NULL_TOKENS = {
+    "blank", "none", "null", "n/a", "[]", '""', "['-']", "-", "",
+    "empty", "nil", "ninguno", "ninguna", "vacío", "vacio", "sin datos",
+    "(blank)", "(none)", "(null)", "(n/a)", "(empty)", "(nil)", "(ninguno)", "(ninguna)",
+}
 
 
 def _strip_md_emphasis(value: str) -> str:
@@ -64,8 +68,47 @@ def _strip_md_emphasis(value: str) -> str:
 def _strip_value_wrappers(value: str) -> str:
     """Strip outer quotes and Markdown emphasis wrappers around an extracted scalar/list fragment."""
     s = _strip_md_emphasis(value.strip())
-    s = s.strip(" \"'")
+    s = s.strip(" \"'\u201c\u201d\u2018\u2019")
     return _strip_md_emphasis(s)
+
+
+def _is_null_token(value: str, null_set: set) -> bool:
+    """Check if a value is effectively empty/null after stripping Markdown/parens/quotes."""
+    s = _strip_value_wrappers(value).lower()
+    if not s or s in null_set:
+        return True
+    if s.startswith("(") and s.endswith(")"):
+        inner = s[1:-1].strip()
+        if not inner or inner in null_set:
+            return True
+        if re.match(r"^(?:no\b|none\b|sin\b|ning[uú]n)", inner):
+            return True
+    return False
+
+
+def _clean_list_entry(raw_entry: str, null_set: set) -> str:
+    """
+    Format-agnostic cleaner for a single extracted list item.
+    Handles Markdown emphasis, quotes (straight/curly), and trailing parenthetical annotations
+    such as: *"Some quoted span"* (favorable discovery) -> Some quoted span
+    """
+    s = raw_entry.strip()
+    if not s or _is_null_token(s, null_set):
+        return ""
+    # Handle quoted span with optional emphasis and optional trailing parenthetical annotation
+    quoted_m = re.match(
+        r'^(?:\*\*|__|\*|_)?["\u201c](.+?)["\u201d](?:\*\*|__|\*|_)?(?:[ \t]*\([^)\r\n]{1,120}\))?[ \t]*$',
+        s,
+    )
+    if quoted_m:
+        cleaned_q = quoted_m.group(1).strip()
+        return "" if _is_null_token(cleaned_q, null_set) else cleaned_q
+    # Strip trailing horizontal-rule markers if accidentally attached
+    s = re.sub(r"[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*$", "", s).strip()
+    cleaned = _strip_value_wrappers(s)
+    if not cleaned or _is_null_token(cleaned, null_set):
+        return ""
+    return cleaned
 
 
 def _extract_enum_options(schema_def: Any) -> Optional[List[str]]:
@@ -200,23 +243,28 @@ def clean_marker_fragments(
         return []
     val = _strip_md_emphasis(val.strip())
     null_set = {t.strip().lower() for t in (null_tokens or [])} | DEFAULT_NULL_TOKENS
-    if val.lower() in null_set:
+    if _is_null_token(val, null_set):
         return []
     if val.startswith("[") and val.endswith("]"):
         try:
             parsed_list = json.loads(val)
             if isinstance(parsed_list, list):
-                return [
-                    _strip_value_wrappers(str(x))
-                    for x in parsed_list
-                    if _strip_value_wrappers(str(x)) and _strip_value_wrappers(str(x)).lower() not in null_set
-                ]
+                out = []
+                for x in parsed_list:
+                    cleaned = _clean_list_entry(str(x), null_set)
+                    if cleaned:
+                        out.append(cleaned)
+                return out
         except Exception:
             val = val.strip("[]")
 
     sep = separator if separator else "||"
-    frags = [_strip_value_wrappers(f) for f in val.split(sep)]
-    return [f for f in frags if f and f.lower() not in null_set]
+    out = []
+    for f in val.split(sep):
+        cleaned = _clean_list_entry(f, null_set)
+        if cleaned:
+            out.append(cleaned)
+    return out
 
 def extract_and_parse_json(text: str) -> Tuple[Optional[Dict[str, Any]], bool]:
     text = text.strip()
@@ -336,31 +384,40 @@ def parse_schema_structured_blocks(
         start_pos: int,
         field_sep: str,
     ) -> List[str]:
-        """Collect indented/bulleted continuation lines following an empty list-field label."""
+        """Collect continuation list items (bulleted, numbered, or quoted/italicized) after an empty list label."""
         items: List[str] = []
         tail = section_text[start_pos:]
         for line in tail.splitlines():
             stripped = line.strip()
             if not stripped:
                 continue
+            # Ignore/stop at horizontal rules
+            if re.match(r"^(?:-{3,}|\*{3,}|_{3,})$", stripped):
+                break
             # Stop at another field label or a standalone Markdown heading/section line
             if re.match(rf"(?i)^(?:[-*+•][ \t]+)?(?:\*\*|__|\*|`)?[A-Za-z0-9_ ]+(?:\*\*|__|\*|`)?[ \t]*(?:{kv_union})", stripped):
                 break
             if re.match(r"^(?:#{1,6}[ \t]+|\*\*[^*]+\*\*[ \t]*:?[ \t]*$)", stripped):
                 break
             bullet_m = re.match(r"^(?:[-*+•]|\d+[.)])[ \t]+(.+)$", stripped)
-            if not bullet_m:
-                break
-            entry = bullet_m.group(1).strip()
-            entry_clean = _strip_value_wrappers(entry)
-            if not entry_clean or entry_clean.lower() in null_set:
+            if bullet_m:
+                entry = bullet_m.group(1).strip()
+            elif re.match(r'^(?:\*["\u201c]|["\u201c]|_["\u201c])', stripped):
+                # Unbulleted italic/quoted continuation item (e.g. *"Some span"* (note))
+                entry = stripped
+            elif re.match(r"^\*\([^)]+\)\*$", stripped):
+                # Standalone italic parenthetical meta-note (e.g. *(No direct negative markers)*) -> skip
                 continue
+            else:
+                break
             if field_sep and field_sep in entry:
                 items.extend(clean_marker_fragments(entry, separator=field_sep, null_tokens=null_tokens))
             elif "||" in entry:
                 items.extend(clean_marker_fragments(entry, separator="||", null_tokens=null_tokens))
             else:
-                items.append(entry_clean)
+                entry_clean = _clean_list_entry(entry, null_set)
+                if entry_clean:
+                    items.append(entry_clean)
         return items
 
     dimensions: Dict[str, Any] = {}
@@ -384,7 +441,7 @@ def parse_schema_structured_blocks(
             matched_md_wrapper = False
             if not sub_match:
                 sub_match = re.search(
-                    rf"(?i)(?:\*\*|__|\*|`)?\b{re.escape(target_label)}\b(?:\*\*|__|\*|`)?[ \t]*(?:{kv_union})[ \t]*(?:\*\*|__|\*|`)?[ \t]*([^\n\r]*)",
+                    rf"(?i)(?:\*\*|__|\*|`)?\b{re.escape(target_label)}\b(?:\*\*|__|\*|`)?[ \t]*(?:{kv_union})[ \t]*([^\n\r]*)",
                     content,
                 )
                 matched_md_wrapper = bool(sub_match)
@@ -422,7 +479,7 @@ def parse_schema_structured_blocks(
                         section_obj[sub_k] = _extract_multiline_bullets(content, sub_match.end(), field_sep)
                     else:
                         section_obj[sub_k] = []
-                elif raw_val_norm.lower() in null_set:
+                elif _is_null_token(raw_val, null_set):
                     section_obj[sub_k] = []
                 elif field_sep and field_sep in raw_val:
                     section_obj[sub_k] = clean_marker_fragments(raw_val, separator=field_sep, null_tokens=null_tokens)
@@ -432,9 +489,9 @@ def parse_schema_structured_blocks(
                     section_obj[sub_k] = clean_marker_fragments(raw_val, separator=field_sep, null_tokens=null_tokens)
                 else:
                     section_obj[sub_k] = [
-                        _strip_value_wrappers(x.strip("[]"))
+                        cleaned
                         for x in raw_val.split(",")
-                        if _strip_value_wrappers(x.strip("[]")) and _strip_value_wrappers(x.strip("[]")).lower() not in null_set
+                        if (cleaned := _clean_list_entry(x.strip("[]"), null_set))
                     ]
             elif isinstance(sub_def, bool):
                 section_obj[sub_k] = any(w in raw_val.lower() for w in ("true", "si", "sí", "1", "yes")) if raw_val else bool(sub_def)

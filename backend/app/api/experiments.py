@@ -1779,11 +1779,25 @@ def export_experiment_models_json(
     if not resolved_items:
         raise HTTPException(status_code=404, detail="No se encontraron resultados JSON para los modelos seleccionados")
 
+    from backend.app.metrics.engine import apply_computed_specs_to_parsed
+    from backend.app.core.prompt_engine import prompt_engine
+    from backend.app.schemas.prompt import ComputedSpec
+
+    _, _extracted_spec = prompt_engine.extract_evaluation_spec(exp.template or "", exp.task_type)
     output_schema = None
     if exp.eval_spec and isinstance(exp.eval_spec, dict):
         schema_candidate = exp.eval_spec.get("output_schema")
         if isinstance(schema_candidate, dict) and len(schema_candidate) > 0:
             output_schema = schema_candidate
+    if not output_schema and _extracted_spec.output_schema:
+        output_schema = _extracted_spec.output_schema
+
+    export_computed_specs = list(_extracted_spec.computed_specs or [])
+    if exp.eval_spec and isinstance(exp.eval_spec, dict) and exp.eval_spec.get("computed_specs"):
+        export_computed_specs = [
+            cs if isinstance(cs, ComputedSpec) else ComputedSpec(**cs)
+            for cs in exp.eval_spec["computed_specs"]
+        ]
 
     def project_output_to_schema(raw_val: Any, schema: Optional[Dict[str, Any]]) -> Any:
         if not schema or not isinstance(raw_val, dict):
@@ -1822,27 +1836,30 @@ def export_experiment_models_json(
         return projected
 
     def build_model_payload(model_key: str, rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+        payload_results = []
+        for idx, r in enumerate(rows):
+            row_ctx = r.get("row_context") or {}
+            raw_parsed = r.get("parsed_json") if r.get("parsed_json") is not None else r.get("raw_output")
+            if isinstance(raw_parsed, dict) and export_computed_specs:
+                raw_parsed = apply_computed_specs_to_parsed(row_ctx, raw_parsed, export_computed_specs)
+            payload_results.append(
+                {
+                    "sample_id": _resolve_sample_id(r, idx, exp.id_column)[1],
+                    "input": row_ctx,
+                    "output": project_output_to_schema(raw_parsed, output_schema),
+                    "specs": {
+                        "latency_ms": r.get("latency_ms"),
+                        "error": r.get("error"),
+                    },
+                }
+            )
         return {
             "experiment_id": exp.id,
             "experiment_name": exp.name,
             "model_id": model_key,
             "dataset_id": exp.dataset_id,
             "total_samples": len(rows),
-            "results": [
-                {
-                    "sample_id": _resolve_sample_id(r, idx, exp.id_column)[1],
-                    "input": r.get("row_context") or {},
-                    "output": project_output_to_schema(
-                        r.get("parsed_json") if r.get("parsed_json") is not None else r.get("raw_output"),
-                        output_schema,
-                    ),
-                    "specs": {
-                        "latency_ms": r.get("latency_ms"),
-                        "error": r.get("error"),
-                    },
-                }
-                for idx, r in enumerate(rows)
-            ],
+            "results": payload_results,
         }
 
     def safe_slug(val: str) -> str:
