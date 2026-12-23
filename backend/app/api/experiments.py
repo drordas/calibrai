@@ -1541,6 +1541,7 @@ def audit_pairwise_discrepancies(
         return context_fields, spec_fields
 
     discrepancies = []
+    agreements = []
     agreements_count = 0
     total_evals = 0
     evaluated_fields = set()
@@ -1578,6 +1579,7 @@ def audit_pairwise_discrepancies(
         if aspects_a and aspects_b:
             all_dims = sorted(list(set(aspects_a.keys()) | set(aspects_b.keys())))
             sample_diffs = []
+            sample_matches = []
             for dk in all_dims:
                 evaluated_fields.add(f"{dk}.sentiment")
                 item_a = aspects_a.get(dk, {})
@@ -1595,6 +1597,17 @@ def audit_pairwise_discrepancies(
                 if pol_a == pol_b:
                     agreements_count += 1
                     dim_stats[dk]["agreements"] += 1
+                    typed_a = _build_typed_quotes(item_a, source_text)
+                    typed_b = _build_typed_quotes(item_b, source_text)
+                    sample_matches.append({
+                        "dimension": dk,
+                        "model_a_val": pol_a,
+                        "model_b_val": pol_b,
+                        "quotes_a": [t["quote"] for t in typed_a],
+                        "quotes_b": [t["quote"] for t in typed_b],
+                        "typed_quotes_a": typed_a,
+                        "typed_quotes_b": typed_b,
+                    })
                 else:
                     dim_stats[dk]["disagreements"] += 1
                     confusion_counts[(pol_a, pol_b)] += 1
@@ -1619,6 +1632,16 @@ def audit_pairwise_discrepancies(
                     "spec_fields": spec_fields,
                     "differences": sample_diffs
                 })
+            if sample_matches:
+                agreements.append({
+                    "sample_index": ra.get("sample_index", idx),
+                    "sample_id": resolved_sample_id,
+                    "id_column": resolved_id_col,
+                    "source_text": source_text,
+                    "context_fields": context_fields,
+                    "spec_fields": spec_fields,
+                    "differences": sample_matches
+                })
         else:
             target_field = "resultado_calculo"
             va = pa.get(target_field) if target_field in pa else pa.get("polaridad_global")
@@ -1631,6 +1654,21 @@ def audit_pairwise_discrepancies(
             total_evals += 1
             if va == vb:
                 agreements_count += 1
+                agreements.append({
+                    "sample_index": ra.get("sample_index", idx),
+                    "sample_id": resolved_sample_id,
+                    "id_column": resolved_id_col,
+                    "source_text": source_text,
+                    "context_fields": context_fields,
+                    "spec_fields": spec_fields,
+                    "differences": [{
+                        "dimension": "global",
+                        "model_a_val": str(va),
+                        "model_b_val": str(vb),
+                        "quotes_a": [],
+                        "quotes_b": []
+                    }]
+                })
             else:
                 confusion_counts[(pol_a, pol_b)] += 1
                 discrepancies.append({
@@ -1678,6 +1716,7 @@ def audit_pairwise_discrepancies(
         "agreements_count": agreements_count,
         "disagreements_count": total_evals - agreements_count,
         "samples_with_discrepancy": len(discrepancies),
+        "samples_with_agreement": len(agreements),
         "calculation_breakdown": {
             "po": round(po, 4),
             "pe": round(pe, 4),
@@ -1701,7 +1740,8 @@ def audit_pairwise_discrepancies(
                 for k, c in confusion_counts.most_common(6)
             ],
         },
-        "discrepancies": discrepancies
+        "discrepancies": discrepancies,
+        "agreements": agreements,
     }
 
 

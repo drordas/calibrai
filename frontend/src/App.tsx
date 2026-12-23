@@ -2105,8 +2105,18 @@ export function App() {
                   }
                 />
 
-                <div className="flex flex-col sm:flex-row items-center justify-end gap-3 pt-2">
-                  <div className="flex flex-wrap items-center gap-2 ml-auto">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
+                  <Button
+                    id="btn-back-to-experiments"
+                    variant="outline"
+                    onClick={() => setCurrentMode("dashboard")}
+                    className="gap-2 h-10 px-4 text-xs font-semibold rounded-sm border-border self-start sm:self-auto"
+                  >
+                    <ArrowLeft className="w-4 h-4 text-muted-foreground" />
+                    <span>Volver a Experimentos</span>
+                  </Button>
+
+                  <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
                     {currentExperimentId && Object.values(summaries).some((s) => !s.is_human_baseline) && (
                       <Button
                         id="btn-export-models-json"
@@ -2217,11 +2227,9 @@ export function App() {
                     <ArrowRight className="w-3.5 h-3.5" />
                   </Button>
                 </div>
-                <ExperimentModelConfigBar
+                <ValidationMethodologyView
                   experimentDetail={currentExperimentDetail}
                   hiddenModelIds={hiddenModelIds}
-                />
-                <ValidationMethodologyView
                   summaries={visibleSummaries}
                   pairwiseList={visiblePairwiseList}
                   selectedModelIds={visibleSelectedModelIds}

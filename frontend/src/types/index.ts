@@ -394,6 +394,7 @@ export interface PairwiseAuditResponse {
   agreements_count: number;
   disagreements_count: number;
   samples_with_discrepancy: number;
+  samples_with_agreement?: number;
   calculation_breakdown?: {
     po: number;
     pe: number;
@@ -432,6 +433,7 @@ export interface PairwiseAuditResponse {
       typed_quotes_b?: { quote: string; polarity: "positive" | "negative" | "neutral"; is_verbatim: boolean }[];
     }[];
   }[];
+  agreements?: PairwiseAuditResponse["discrepancies"];
 }
 
 export interface MetricParameterSlot {

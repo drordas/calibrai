@@ -6,6 +6,7 @@ import {
   ExperimentDetail,
 } from "../types";
 import { useTranslation } from "../i18n";
+import { ExperimentModelConfigBar } from "./ExperimentModelConfigBar";
 import {
   ShieldCheck,
   CheckCircle2,
@@ -108,6 +109,8 @@ interface ValidationMethodologyViewProps {
   evalSpec?: Record<string, any>;
   onRecalculate?: (newSpec: Record<string, any>) => Promise<void>;
   onGroundTruthsAdded?: (updated: ExperimentDetail) => void;
+  experimentDetail?: ExperimentDetail | null;
+  hiddenModelIds?: string[];
 }
 
 export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps> = ({
@@ -119,6 +122,8 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
   evalSpec,
   onRecalculate,
   onGroundTruthsAdded,
+  experimentDetail,
+  hiddenModelIds = [],
 }) => {
   const { t } = useTranslation();
   const [auditConfig, setAuditConfig] = React.useState<AuditModalConfig>(null);
@@ -429,6 +434,12 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
           </div>
         </div>
       </Card>
+
+      {/* Ollama Models Configuration Bar (below Protocolo de Validación Estadística header) */}
+      <ExperimentModelConfigBar
+        experimentDetail={experimentDetail}
+        hiddenModelIds={hiddenModelIds}
+      />
 
       {/* ──────────────────────────────────────────────────────────── */}
       {/* FILTER & ADJUST TOOLBAR */}
@@ -922,7 +933,7 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
           <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground font-mono">
             <span>Haz clic en</span>
             <Eye className="w-3.5 h-3.5 text-primary inline-block shrink-0" />
-            <span>para ver discrepancias</span>
+            <span>para ver concordancias y discrepancias</span>
           </span>
         </div>
 
@@ -997,6 +1008,11 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
                     />
                   </span>
                 </TableHead>
+                {experimentId && (
+                  <TableHead className="text-xs font-medium text-center w-20">
+                    Detalle
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1045,110 +1061,43 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
                       </div>
                     </TableCell>
                     <TableCell className="text-xs text-center font-mono">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <span className="font-bold text-primary">{p.cohens_kappa.toFixed(4)}</span>
-                        {experimentId && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleOpenPairwiseAudit(p, {
-                                key: "kappa",
-                                name: "Cohen's Kappa (κ)",
-                                value: p.cohens_kappa,
-                                displayValue: p.cohens_kappa.toFixed(4),
-                                explanation: `Acuerdo corregido por azar (κ = (Po − Pe) / (1 − Pe)) con Po = ${p.raw_agreement_rate.toFixed(1)}%.`,
-                              })
-                            }
-                            title="Ver cálculo y discrepancias de Cohen's Kappa (κ)"
-                            aria-label={`Ver detalle de Cohen's Kappa entre ${formatName(llmName)} y ${formatName(humanName)}`}
-                            className="p-1 rounded hover:bg-muted/60 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
+                      <span className="font-bold text-primary">{p.cohens_kappa.toFixed(4)}</span>
                     </TableCell>
                     <TableCell className="text-xs text-center font-mono font-bold text-blue-400">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <span>{(p.krippendorff_alpha ?? p.cohens_kappa).toFixed(4)}</span>
-                        {experimentId && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const alpha = p.krippendorff_alpha ?? p.cohens_kappa;
-                              handleOpenPairwiseAudit(p, {
-                                key: "alpha",
-                                name: "Krippendorff's Alpha (α)",
-                                value: alpha,
-                                displayValue: alpha.toFixed(4),
-                                explanation: `Fiabilidad α = 1 − (Do / De) calculada sobre los desacuerdos observados frente al azar.`,
-                              });
-                            }}
-                            title="Ver cálculo y discrepancias de Krippendorff's Alpha (α)"
-                            aria-label={`Ver detalle de Krippendorff's Alpha entre ${formatName(llmName)} y ${formatName(humanName)}`}
-                            className="p-1 rounded hover:bg-muted/60 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
+                      <span>{(p.krippendorff_alpha ?? p.cohens_kappa).toFixed(4)}</span>
                     </TableCell>
                     <TableCell className="text-xs text-center font-mono text-emerald-400">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <span>{p.raw_agreement_rate.toFixed(1)}%</span>
-                        {experimentId && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleOpenPairwiseAudit(p, {
-                                key: "raw_agreement",
-                                name: "Concordancia Bruta",
-                                value: p.raw_agreement_rate,
-                                displayValue: `${p.raw_agreement_rate.toFixed(1)}%`,
-                                explanation: "Porcentaje exacto de evaluaciones coincidentes (Po = Acuerdos / Total evaluaciones × 100%).",
-                              })
-                            }
-                            title="Ver cálculo y discrepancias de Concordancia Bruta"
-                            aria-label={`Ver detalle de Concordancia Bruta entre ${formatName(llmName)} y ${formatName(humanName)}`}
-                            className="p-1 rounded hover:bg-muted/60 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
+                      <span>{p.raw_agreement_rate.toFixed(1)}%</span>
                     </TableCell>
                     <TableCell className="text-xs text-center font-mono font-bold text-purple-400">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <span>{ratio !== undefined ? `${(ratio * 100).toFixed(1)}%` : "N/D"}</span>
-                        {experimentId && ratio !== undefined && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleOpenPairwiseAudit(p, {
-                                key: "baseline_ratio",
-                                name: "Ratio vs Línea Base Humana",
-                                value: ratio * 100,
-                                displayValue: `${(ratio * 100).toFixed(1)}%`,
-                                baselineKappa: humanBaselinePair?.cohens_kappa,
-                                explanation: humanBaselinePair
-                                  ? `Ratio = κ(${p.cohens_kappa.toFixed(4)}) / κ_humana(${humanBaselinePair.cohens_kappa.toFixed(4)}) × 100%.`
-                                  : "Proporción del acuerdo inter-humano alcanzada por el modelo.",
-                              })
-                            }
-                            title="Ver cálculo y discrepancias de Ratio vs Línea Base Humana"
-                            aria-label={`Ver detalle de Ratio vs Línea Base Humana entre ${formatName(llmName)} y ${formatName(humanName)}`}
-                            className="p-1 rounded hover:bg-muted/60 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
+                      <span>{ratio !== undefined ? `${(ratio * 100).toFixed(1)}%` : "N/D"}</span>
                     </TableCell>
                     <TableCell className="text-xs text-center">
                       <Badge variant="outline" className={`font-mono text-[10px] ${badgeColor}`}>
                         {badgeLabel}
                       </Badge>
                     </TableCell>
+                    {experimentId && (
+                      <TableCell className="text-xs text-center">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleOpenPairwiseAudit(p, {
+                              key: "kappa",
+                              name: "Cohen's Kappa (κ)",
+                              value: p.cohens_kappa,
+                              displayValue: p.cohens_kappa.toFixed(4),
+                              explanation: `Acuerdo corregido por azar (κ = (Po − Pe) / (1 − Pe)) con Po = ${p.raw_agreement_rate.toFixed(1)}%.`,
+                            })
+                          }
+                          title="Ver concordancias y discrepancias entre el modelo y el Ground Truth"
+                          aria-label={`Ver concordancias y discrepancias entre ${formatName(llmName)} y ${formatName(humanName)}`}
+                          className="inline-flex items-center justify-center p-1.5 rounded-sm border border-border/60 bg-background hover:bg-primary/10 hover:border-primary/40 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                      </TableCell>
+                    )}
                   </TableRow>
                 );
               })}

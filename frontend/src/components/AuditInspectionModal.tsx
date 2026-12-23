@@ -67,6 +67,7 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
 
   // Pairwise audit state
   const [pairwiseAudit, setPairwiseAudit] = useState<PairwiseAuditResponse | null>(null);
+  const [pairwiseViewMode, setPairwiseViewMode] = useState<"discrepancies" | "agreements" | "both">("discrepancies");
   const [selectedDimension, setSelectedDimension] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
@@ -303,6 +304,7 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
         .finally(() => setLoading(false));
     } else {
       setSelectedDimension("all");
+      setPairwiseViewMode("discrepancies");
       fetchPairwiseAudit(config.experimentId, config.modelA, config.modelB)
         .then((data) => setPairwiseAudit(data))
         .catch((err) => setError(err.message || "Error al cargar discrepancias inter-juez"))
@@ -313,14 +315,25 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
   if (!config) return null;
 
   const isModelMode = config.type === "model";
-  const pairwiseDimensions = pairwiseAudit
-    ? Array.from(new Set(pairwiseAudit.discrepancies.flatMap((d) => d.differences.map((diff) => diff.dimension))))
+  const allPairwiseRows = pairwiseAudit
+    ? [
+        ...pairwiseAudit.discrepancies.map((d) => ({ ...d, _kind: "discrepancy" as const })),
+        ...(pairwiseAudit.agreements || []).map((a) => ({ ...a, _kind: "agreement" as const })),
+      ]
     : [];
-  const visibleDiscrepancySamples = pairwiseAudit
-    ? selectedDimension === "all"
-      ? pairwiseAudit.discrepancies.length
-      : pairwiseAudit.discrepancies.filter((d) => d.differences.some((diff) => diff.dimension === selectedDimension)).length
-    : 0;
+  const activePairwiseRows =
+    pairwiseViewMode === "discrepancies"
+      ? (pairwiseAudit?.discrepancies || []).map((d) => ({ ...d, _kind: "discrepancy" as const }))
+      : pairwiseViewMode === "agreements"
+      ? (pairwiseAudit?.agreements || []).map((a) => ({ ...a, _kind: "agreement" as const }))
+      : allPairwiseRows.sort((a, b) => a.sample_index - b.sample_index);
+  const pairwiseDimensions = pairwiseAudit
+    ? Array.from(new Set(allPairwiseRows.flatMap((d) => d.differences.map((diff) => diff.dimension))))
+    : [];
+  const visibleDiscrepancySamples =
+    selectedDimension === "all"
+      ? activePairwiseRows.length
+      : activePairwiseRows.filter((d) => d.differences.some((diff) => diff.dimension === selectedDimension)).length;
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
@@ -336,11 +349,15 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
                 <DialogTitle className="text-base font-bold text-foreground">
                   {isModelMode
                     ? `Auditoría de Errores: ${config.modelName || config.modelId.split("/").pop() || config.modelId}`
-                    : `Discrepancias: ${config.modelAName || config.modelA.split("/").pop() || config.modelA} vs ${config.modelBName || config.modelB.split("/").pop() || config.modelB}`}
+                    : `${pairwiseViewMode === "agreements" ? "Concordancias" : pairwiseViewMode === "both" ? "Concordancias y Discrepancias" : "Discrepancias"}: ${config.modelAName || config.modelA.split("/").pop() || config.modelA} vs ${config.modelBName || config.modelB.split("/").pop() || config.modelB}`}
                 </DialogTitle>
                 <DialogDescription className="text-xs text-muted-foreground mt-0.5">
                   {isModelMode
                     ? "Inspección fila a fila de citas alucinadas, contradicciones lógicas y fallos de extracción."
+                    : pairwiseViewMode === "agreements"
+                    ? "Inspección detallada de filas donde los anotadores coincidieron en polaridad o asignación."
+                    : pairwiseViewMode === "both"
+                    ? "Inspección completa de coincidencias y discrepancias fila a fila entre ambos anotadores."
                     : "Inspección detallada de filas donde los anotadores discreparon en polaridad o asignación."}
                 </DialogDescription>
               </div>
@@ -562,37 +579,75 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
           )}
 
           {!isModelMode && pairwiseAudit && (
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/60">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold text-muted-foreground">Filtrar por Variable:</span>
-                <select
-                  value={selectedDimension}
-                  onChange={(e) => setSelectedDimension(e.target.value)}
-                  className="h-7 text-xs rounded-md border border-border bg-card px-2 text-foreground font-mono focus:outline-none focus:ring-1 focus:ring-ring"
-                >
-                  <option value="all">Todas las variables ({pairwiseDimensions.length})</option>
-                  {pairwiseDimensions.map((dim) => (
-                    <option key={dim} value={dim}>
-                      {dim.replace(/_/g, " ").toUpperCase()}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div className="space-y-2.5 pt-2 border-t border-border/60">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-muted-foreground whitespace-nowrap">Filtrar por Variable:</span>
+                  <select
+                    value={selectedDimension}
+                    onChange={(e) => setSelectedDimension(e.target.value)}
+                    className="h-7 text-xs rounded-md border border-border bg-card px-2 text-foreground font-mono focus:outline-none focus:ring-1 focus:ring-ring"
+                  >
+                    <option value="all">Todas las variables ({pairwiseDimensions.length})</option>
+                    {pairwiseDimensions.map((dim) => (
+                      <option key={dim} value={dim}>
+                        {dim.replace(/_/g, " ").toUpperCase()}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-              <div className="flex flex-col items-end gap-0.5 text-xs font-mono">
-                <span className="text-[11px] text-muted-foreground">
-                  Total muestras: {visibleDiscrepancySamples}
-                </span>
-                <div className="flex items-center gap-3">
-                  <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono sm:justify-end">
+                  <span className="text-muted-foreground whitespace-nowrap">
+                    Total muestras: <strong className="text-foreground">{visibleDiscrepancySamples}</strong>
+                  </span>
+                  <span className="text-emerald-700 dark:text-emerald-400 font-semibold whitespace-nowrap">
                     Acuerdos: {pairwiseAudit.agreements_count}
                   </span>
-                  <span className="text-destructive font-semibold">
+                  <span className="text-destructive font-semibold whitespace-nowrap">
                     Desacuerdos: {pairwiseAudit.disagreements_count}
                   </span>
-                  <span className="text-muted-foreground">
+                  <span className="text-muted-foreground whitespace-nowrap">
                     ({((pairwiseAudit.agreements_count / (pairwiseAudit.total_aspect_evaluations || 1)) * 100).toFixed(1)}% consenso)
                   </span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <div className="inline-flex rounded-sm border border-border bg-background overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setPairwiseViewMode("discrepancies")}
+                    className={`px-3 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                      pairwiseViewMode === "discrepancies"
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                    }`}
+                  >
+                    Discrepancias ({pairwiseAudit.discrepancies.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPairwiseViewMode("agreements")}
+                    className={`px-3 py-1 text-[11px] font-medium border-x border-border transition-colors cursor-pointer ${
+                      pairwiseViewMode === "agreements"
+                        ? "bg-emerald-600 text-white"
+                        : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                    }`}
+                  >
+                    Concordancias ({(pairwiseAudit.agreements || []).length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPairwiseViewMode("both")}
+                    className={`px-3 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                      pairwiseViewMode === "both"
+                        ? "bg-foreground text-background"
+                        : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                    }`}
+                  >
+                    Ambas
+                  </button>
                 </div>
               </div>
             </div>
@@ -911,7 +966,7 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
           {/* ══════════════════════════════════════════════════════════ */}
           {!isModelMode && pairwiseAudit && !loading && (
             <div className="space-y-3">
-              {pairwiseAudit.discrepancies
+              {activePairwiseRows
                 .filter((d) =>
                   selectedDimension === "all"
                     ? true
@@ -933,7 +988,7 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
 
                   return (
                     <div
-                      key={item.sample_index}
+                      key={`${item._kind}-${item.sample_index}`}
                       className="p-4 rounded-sm border border-border bg-card/80 hover:border-primary/40 space-y-3 transition-all"
                     >
                       <div className="flex items-center justify-between border-b border-border/60 pb-2">
@@ -942,7 +997,9 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
                             {formatSampleIdLabel(item)}
                           </Badge>
                           <span className="text-xs font-semibold text-foreground">
-                            {filteredDiffs.length} discrepancia(s) en esta muestra
+                            {item._kind === "agreement"
+                              ? `${filteredDiffs.length} concordancia(s) en esta muestra`
+                              : `${filteredDiffs.length} discrepancia(s) en esta muestra`}
                           </span>
                         </div>
                       </div>
