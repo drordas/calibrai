@@ -4843,39 +4843,40 @@ const calibraiJsonEditorTheme = EditorView.theme({
                                 <button
                                   type="button"
                                   onClick={() => setOpenOutputFormatGuide((prev) => !prev)}
-                                  className="inline-flex items-center gap-1.5 font-medium text-muted-foreground hover:text-foreground transition-colors"
+                                  className="inline-flex h-6 items-center gap-1.5 font-medium text-muted-foreground hover:text-foreground transition-colors whitespace-nowrap shrink-0"
+                                  title="Guía de formato válido para mapear al JSON de salida"
                                 >
-                                  <Info className="w-3.5 h-3.5 text-primary shrink-0" />
-                                  <span>Guía de formato válido para mapear al JSON de salida</span>
+                                  <Info className="w-3.5 h-3.5 text-primary shrink-0 block" />
+                                  <span className="inline-block leading-none pt-[1px]">Guía de formato</span>
                                   {openOutputFormatGuide ? (
-                                    <ChevronDown className="w-3 h-3 shrink-0" />
+                                    <ChevronDown className="w-3 h-3 shrink-0 block" />
                                   ) : (
-                                    <ChevronRight className="w-3 h-3 shrink-0" />
+                                    <ChevronRight className="w-3 h-3 shrink-0 block" />
                                   )}
                                 </button>
 
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-border bg-background text-muted-foreground font-mono text-[10px]">
+                                <div className="flex flex-wrap items-center justify-end gap-1.5 ml-auto">
+                                  <span className="inline-flex h-6 items-center gap-1 px-1.5 rounded-sm border border-border bg-background text-muted-foreground font-mono text-[10px] leading-none">
                                     Bloques: <strong className="text-foreground">{blockMode}</strong>
                                   </span>
 
                                   {detectedSep ? (
-                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-mono text-[10px]">
-                                      Separador detectado: <strong>{detectedSep}</strong>
+                                    <span className="inline-flex h-6 items-center gap-1 px-1.5 rounded-sm border border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-mono text-[10px] leading-none">
+                                      Separador: <strong>{detectedSep}</strong>
                                     </span>
                                   ) : schemaHasArrays ? (
-                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px]">
-                                      Sin separador explícito (usará <code className="font-mono font-bold">{defaultListSep}</code>)
+                                    <span className="inline-flex h-6 items-center gap-1 px-1.5 rounded-sm border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px] leading-none">
+                                      Sin separador (usará <code className="font-mono font-bold">{defaultListSep}</code>)
                                     </span>
                                   ) : null}
 
                                   <button
                                     type="button"
                                     onClick={openFormatConfigEditor}
-                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-primary/35 bg-primary/10 text-primary hover:bg-primary/20 text-[10px] font-medium transition-colors"
+                                    className="inline-flex h-6 items-center gap-1 px-1.5 rounded-sm border border-primary/35 bg-primary/10 text-primary hover:bg-primary/20 text-[10px] font-medium transition-colors leading-none"
                                     title="Editar reglas y tipos permitidos (solo para tu usuario)"
                                   >
-                                    <Sliders className="w-3 h-3" />
+                                    <Sliders className="w-3 h-3 shrink-0" />
                                     <span>{isCustomOutputFormatConfig ? "Config. personalizada" : "Configurar JSON"}</span>
                                   </button>
                                 </div>
@@ -5211,6 +5212,41 @@ const calibraiJsonEditorTheme = EditorView.theme({
                       </button>
                     </div>
                   )}
+                  <div className="mt-2.5 px-3 py-2 rounded-sm border border-border/80 bg-muted/20 flex items-center justify-end gap-3">
+                    {(() => {
+                      const enforceJsonFormat = outputFormatConfig?.enforce_json_format !== false;
+                      return (
+                        <>
+                          <Label
+                            htmlFor="switch-enforce-json-format"
+                            className="text-xs font-semibold text-foreground cursor-pointer select-none"
+                            title="Cuando está activo, envía el esquema JSON en el parámetro format de Ollama para forzar salida JSON estricta (excluyendo campos computed_spec)."
+                          >
+                            Forzar JSON
+                          </Label>
+                          <Switch
+                            id="switch-enforce-json-format"
+                            checked={enforceJsonFormat}
+                            onCheckedChange={async (checked) => {
+                              const prevCfg = outputFormatConfig;
+                              const nextCfg = {
+                                ...(outputFormatConfig || { types: {} }),
+                                enforce_json_format: checked,
+                              };
+                              setOutputFormatConfig(nextCfg);
+                              try {
+                                const res = await saveOutputFormatConfig(nextCfg);
+                                setOutputFormatConfig(res.config);
+                                setIsCustomOutputFormatConfig(res.is_custom);
+                              } catch {
+                                setOutputFormatConfig(prevCfg);
+                              }
+                            }}
+                          />
+                        </>
+                      );
+                    })()}
+                  </div>
                 </CardContent>
               </Card>
 

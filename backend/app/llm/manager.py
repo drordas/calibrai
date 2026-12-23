@@ -5,7 +5,13 @@ import httpx
 import asyncio
 from typing import List, Dict, Any, Optional, AsyncGenerator
 from backend.app.core.config import settings
-from backend.app.llm.base import BaseLLM, LLMResponse, ModelCatalogItem, extract_and_parse_response
+from backend.app.llm.base import (
+    BaseLLM,
+    LLMResponse,
+    ModelCatalogItem,
+    build_json_schema_from_output_schema,
+    extract_and_parse_response,
+)
 
 # Pre-defined catalog of popular models
 CATALOG: List[ModelCatalogItem] = [
@@ -1220,12 +1226,47 @@ class LLMManager:
                                 elif low_think:
                                     req_payload["think"] = low_think
 
+                        # Enforce structured JSON output via Ollama's native `format` parameter
+                        # only when explicitly enabled via `enforce_json_format` in parsing_spec
+                        # or output_format_config (excluding computed_specs injected later).
+                        _pspec_dict = parsing_spec if isinstance(parsing_spec, dict) else {}
+                        _fmt_cfg_dict = (
+                            _pspec_dict.get("output_format_config")
+                            if isinstance(_pspec_dict.get("output_format_config"), dict)
+                            else {}
+                        )
+                        _enforce_json_fmt = bool(
+                            _pspec_dict.get("enforce_json_format")
+                            if "enforce_json_format" in _pspec_dict
+                            else _fmt_cfg_dict.get("enforce_json_format", True)
+                        )
+                        if _enforce_json_fmt:
+                            ollama_computed_specs = getattr(eval_spec, "computed_specs", None) if eval_spec else None
+                            ollama_json_schema = build_json_schema_from_output_schema(
+                                output_schema,
+                                computed_specs=ollama_computed_specs,
+                            )
+                            if ollama_json_schema:
+                                req_payload["format"] = ollama_json_schema
+
                         resp = await self._post_with_retry(
                             client,
                             f"{self.ollama_base_url}/api/chat",
                             max_retries=ollama_retries,
                             json=req_payload
                         )
+                        if (
+                            resp.status_code == 400
+                            and "format" in req_payload
+                            and "format" in (resp.text or "").lower()
+                        ):
+                            req_payload.pop("format", None)
+                            resp = await self._post_with_retry(
+                                client,
+                                f"{self.ollama_base_url}/api/chat",
+                                max_retries=ollama_retries,
+                                json=req_payload
+                            )
                         if resp.status_code == 200:
                             data = resp.json()
                             content = data.get("message", {}).get("content", "")

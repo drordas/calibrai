@@ -1,5 +1,6 @@
 {
   "version": "1.0",
+  "enforce_json_format": true,
   "syntax": {
     "block_format": {
       "mode": "header_line",

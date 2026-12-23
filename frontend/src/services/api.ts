@@ -1346,6 +1346,7 @@ export type LocalizedGuideText = string | { es?: string; en?: string; [key: stri
 export interface OutputFormatConfigResponse {
   config: {
     version?: string;
+    enforce_json_format?: boolean;
     syntax?: {
       block_format?: {
         mode?: "header_line" | "xml_tag" | "markdown_heading" | "custom_wrapper" | string;

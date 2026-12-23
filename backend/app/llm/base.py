@@ -586,6 +586,100 @@ def parse_schema_structured_blocks(
     return {"format": "structured_blocks", "dimensions": dimensions}
 
 
+def build_json_schema_from_output_schema(
+    output_schema: Optional[Dict[str, Any]],
+    computed_specs: Optional[List[Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Converts an evaluation `output_schema` into a strict JSON Schema dict suitable for
+    Ollama's `format` parameter (constrained decoding).
+    Automatically excludes fields that are populated by `computed_specs` with
+    `inject_into_output=True` so the LLM does not emit derived fields.
+    """
+    if not isinstance(output_schema, dict) or not output_schema:
+        return None
+
+    top_excluded: set = set()
+    nested_excluded_all: set = set()
+    nested_excluded_by_block: Dict[str, set] = {}
+
+    for spec in computed_specs or []:
+        if isinstance(spec, dict):
+            inject = bool(spec.get("inject_into_output", False))
+            name = str(spec.get("name") or "").strip()
+            apply_nested = bool(spec.get("apply_to_nested", False))
+            target_blocks = spec.get("target_blocks") or []
+        else:
+            inject = bool(getattr(spec, "inject_into_output", False))
+            name = str(getattr(spec, "name", "") or "").strip()
+            apply_nested = bool(getattr(spec, "apply_to_nested", False))
+            target_blocks = getattr(spec, "target_blocks", None) or []
+
+        if not inject or not name:
+            continue
+        name_low = name.lower()
+        if apply_nested:
+            blocks = [str(b).strip().lower() for b in target_blocks if str(b).strip()]
+            if blocks:
+                for b in blocks:
+                    nested_excluded_by_block.setdefault(b, set()).add(name_low)
+            else:
+                nested_excluded_all.add(name_low)
+        else:
+            top_excluded.add(name_low)
+
+    def _convert_node(node: Any, depth: int = 0, block_name: Optional[str] = None) -> Dict[str, Any]:
+        if isinstance(node, dict):
+            props: Dict[str, Any] = {}
+            req: List[str] = []
+            for k, v in node.items():
+                k_low = str(k).strip().lower()
+                if depth == 0 and k_low in top_excluded:
+                    continue
+                if depth > 0:
+                    if k_low in nested_excluded_all:
+                        continue
+                    if block_name and k_low in nested_excluded_by_block.get(block_name, set()):
+                        continue
+                child_block = k_low if depth == 0 and isinstance(v, dict) else block_name
+                props[k] = _convert_node(v, depth=depth + 1, block_name=child_block)
+                req.append(k)
+            return {
+                "type": "object",
+                "properties": props,
+                "required": req,
+                "additionalProperties": False,
+            }
+        if isinstance(node, list):
+            item_schema: Dict[str, Any] = {"type": "string"}
+            if node:
+                first = node[0]
+                if isinstance(first, dict):
+                    item_schema = _convert_node(first, depth=depth + 1, block_name=block_name)
+                elif isinstance(first, bool):
+                    item_schema = {"type": "boolean"}
+                elif isinstance(first, int):
+                    item_schema = {"type": "integer"}
+                elif isinstance(first, float):
+                    item_schema = {"type": "number"}
+            return {"type": "array", "items": item_schema}
+        if isinstance(node, bool):
+            return {"type": "boolean"}
+        if isinstance(node, int):
+            return {"type": "integer"}
+        if isinstance(node, float):
+            return {"type": "number"}
+        opts = _extract_enum_options(node)
+        if opts:
+            return {"type": "string", "enum": opts}
+        return {"type": "string"}
+
+    schema_obj = _convert_node(output_schema, depth=0)
+    if not schema_obj.get("properties"):
+        return None
+    return schema_obj
+
+
 def _neutral_default_for_schema(schema_def: Any) -> Any:
     """Return a neutral, type-safe default value for any schema node without leaking schema descriptors."""
     if isinstance(schema_def, dict):
