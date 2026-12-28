@@ -62,6 +62,7 @@ const LaunchExperimentView = React.lazy(() =>
   import("./components/LaunchExperimentView").then((m) => ({ default: m.LaunchExperimentView }))
 );
 import { LanguageSelector } from "./components/LanguageSelector";
+import { buildLeaderboardLatexTable } from "./utils/latexExport";
 import { UserProfileModal } from "./components/UserProfileModal";
 const ValidationMethodologyView = React.lazy(() =>
   import("./components/ValidationMethodologyView").then((m) => ({ default: m.ValidationMethodologyView }))
@@ -2162,6 +2163,38 @@ export function App() {
                       >
                         <Download className="w-4 h-4 text-muted-foreground" />
                         <span>Exportar JSON</span>
+                      </Button>
+                    )}
+
+                    {Object.keys(summaries).length > 0 && (
+                      <Button
+                        id="btn-export-models-latex"
+                        onClick={() => {
+                          const expLabel = currentExperimentDetail?.name || currentExperimentId || undefined;
+                          const tex = buildLeaderboardLatexTable(
+                            summaries,
+                            pairwiseList,
+                            expLabel
+                          );
+                          const blob = new Blob([tex], { type: "text/x-tex;charset=utf-8" });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement("a");
+                          const slug = (expLabel || "calibrai")
+                            .toLowerCase()
+                            .replace(/[^a-z0-9]+/g, "_")
+                            .replace(/^_|_$/g, "");
+                          a.href = url;
+                          a.download = `${slug || "calibrai"}_leaderboard.tex`;
+                          document.body.appendChild(a);
+                          a.click();
+                          a.remove();
+                          URL.revokeObjectURL(url);
+                        }}
+                        variant="secondary"
+                        className="gap-2 h-10 px-4 text-xs font-semibold rounded-sm border border-border"
+                      >
+                        <Download className="w-4 h-4 text-muted-foreground" />
+                        <span>Exportar LaTeX</span>
                       </Button>
                     )}
 

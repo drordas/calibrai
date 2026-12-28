@@ -276,7 +276,32 @@ export const PairwiseMatrix: React.FC<PairwiseMatrixProps> = ({
                   ? (selectedPair.pearson_correlation ?? selectedPair.cohens_kappa).toFixed(4)
                   : selectedPair.cohens_kappa.toFixed(4)}
               </span>
+              {!isNumericTask &&
+                selectedPair.cohens_kappa_ci_low != null &&
+                selectedPair.cohens_kappa_ci_high != null && (
+                  <span className="text-[10px] font-mono text-muted-foreground block mt-0.5">
+                    IC 95%: [{selectedPair.cohens_kappa_ci_low.toFixed(3)}, {selectedPair.cohens_kappa_ci_high.toFixed(3)}]
+                  </span>
+                )}
             </div>
+
+            {!isNumericTask && selectedPair.symmetry_p_value != null && (
+              <div className="glass-panel-subtle p-3 rounded-md border border-border/60">
+                <span className="text-[10px] text-muted-foreground uppercase font-semibold block">
+                  {selectedPair.symmetry_test_name || "Simetría"}
+                </span>
+                <span className="text-lg font-bold font-mono text-foreground">
+                  {selectedPair.symmetry_p_value < 0.001
+                    ? "p < 0.001"
+                    : `p = ${selectedPair.symmetry_p_value.toFixed(4)}`}
+                </span>
+                <span className="text-[10px] text-muted-foreground block mt-0.5">
+                  {selectedPair.symmetry_p_value < 0.05
+                    ? "Asimetría significativa (sesgo)"
+                    : "Sin sesgo marginal significativo"}
+                </span>
+              </div>
+            )}
 
             {!isNumericTask && (
               <div className="glass-panel-subtle p-3 rounded-md border border-border/60">

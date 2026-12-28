@@ -856,6 +856,36 @@ def assemble_backend_json(
 
     return constructed, True
 
+_REASONING_SCHEMA_KEYS = {
+    "think", "thinking", "reasoning", "reasoning_content",
+    "thought", "thoughts", "chain_of_thought", "cot",
+}
+
+
+def _schema_expects_reasoning(schema: Any) -> bool:
+    """Returns True if output_schema explicitly defines a reasoning/thinking field."""
+    if isinstance(schema, dict):
+        for k, v in schema.items():
+            if str(k).strip().lower() in _REASONING_SCHEMA_KEYS:
+                return True
+            if _schema_expects_reasoning(v):
+                return True
+    elif isinstance(schema, list):
+        return any(_schema_expects_reasoning(item) for item in schema)
+    return False
+
+
+def _strip_think_blocks(text: str) -> str:
+    """Removes inline <think>...</think> (and unclosed trailing <think>) blocks before parsing."""
+    if not text or "<think" not in text.lower():
+        return text
+    cleaned = re.sub(r"<think\b[^>]*>.*?</think\s*>", "", text, flags=re.IGNORECASE | re.DOTALL)
+    # Only strip an unclosed <think> if nothing looks like valid JSON after it
+    if "<think" in cleaned.lower():
+        cleaned = re.sub(r"<think\b[^>]*>.*$", "", cleaned, flags=re.IGNORECASE | re.DOTALL)
+    return cleaned.strip()
+
+
 def extract_and_parse_response(
     text: str,
     output_schema: Optional[Dict[str, Any]] = None,
@@ -869,7 +899,8 @@ def extract_and_parse_response(
     4. Key-Value colon lines
     """
     if output_schema:
-        return assemble_backend_json(text, output_schema, parsing_spec=parsing_spec)
+        text_for_parse = text if _schema_expects_reasoning(output_schema) else _strip_think_blocks(text)
+        return assemble_backend_json(text_for_parse, output_schema, parsing_spec=parsing_spec)
 
     text_clean = text.strip()
 

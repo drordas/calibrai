@@ -760,7 +760,11 @@ class PairwiseComparison(BaseModel):
     model_a: str
     model_b: str
     cohens_kappa: float = 0.0
+    cohens_kappa_ci_low: Optional[float] = None
+    cohens_kappa_ci_high: Optional[float] = None
     krippendorff_alpha: float = 0.0
+    symmetry_test_name: Optional[str] = None
+    symmetry_p_value: Optional[float] = None
     polarity_count_agreement: float = 0.0
     icc_2_1: float = 0.0
     raw_agreement_rate: float = 0.0
@@ -772,6 +776,86 @@ class PairwiseComparison(BaseModel):
     task_type: str = "generic"
     is_vs_human: bool = False
     human_baseline_ratio: Optional[float] = None
+
+
+def calculate_cohens_kappa_bootstrap_ci(
+    labels_a: List[str],
+    labels_b: List[str],
+    categories: List[str],
+    n_bootstrap: int = 500,
+    confidence: float = 0.95,
+    seed: int = 42,
+) -> Tuple[Optional[float], Optional[float]]:
+    """Deterministic percentile bootstrap confidence interval for Cohen's kappa."""
+    n = len(labels_a)
+    if n < 5 or n != len(labels_b):
+        return None, None
+    import random
+    rng = random.Random(seed)
+    idx_range = list(range(n))
+    samples: List[float] = []
+    for _ in range(n_bootstrap):
+        idxs = rng.choices(idx_range, k=n)
+        sa = [labels_a[i] for i in idxs]
+        sb = [labels_b[i] for i in idxs]
+        samples.append(calculate_cohens_kappa(sa, sb, categories))
+    samples.sort()
+    alpha = (1.0 - confidence) / 2.0
+    low_idx = max(0, min(len(samples) - 1, int(alpha * len(samples))))
+    high_idx = max(0, min(len(samples) - 1, int((1.0 - alpha) * len(samples)) - 1))
+    return round(samples[low_idx], 4), round(samples[high_idx], 4)
+
+
+def calculate_symmetry_test(
+    labels_a: List[str],
+    labels_b: List[str],
+) -> Tuple[Optional[str], Optional[float]]:
+    """
+    Tests marginal symmetry of disagreements between two raters/models:
+    - 2 observed categories: exact McNemar test (binomial test on discordant pairs).
+    - >2 observed categories: Bowker's test of symmetry (chi-square over off-diagonal pairs).
+    """
+    n = len(labels_a)
+    if n < 5 or n != len(labels_b):
+        return None, None
+    cats = sorted(set(labels_a) | set(labels_b))
+    if len(cats) < 2:
+        return None, None
+
+    counts: Dict[Tuple[str, str], int] = {}
+    for a, b in zip(labels_a, labels_b):
+        counts[(a, b)] = counts.get((a, b), 0) + 1
+
+    try:
+        if len(cats) == 2:
+            c0, c1 = cats[0], cats[1]
+            b_cnt = counts.get((c0, c1), 0)
+            c_cnt = counts.get((c1, c0), 0)
+            disc = b_cnt + c_cnt
+            if disc == 0:
+                return "McNemar exact", 1.0
+            from scipy.stats import binomtest
+            p_val = float(binomtest(min(b_cnt, c_cnt), n=disc, p=0.5, alternative="two-sided").pvalue)
+            return "McNemar exact", round(p_val, 6)
+
+        # Bowker's test for k x k table
+        chi2_stat = 0.0
+        df = 0
+        for i in range(len(cats)):
+            for j in range(i + 1, len(cats)):
+                nij = counts.get((cats[i], cats[j]), 0)
+                nji = counts.get((cats[j], cats[i]), 0)
+                denom = nij + nji
+                if denom > 0:
+                    chi2_stat += ((nij - nji) ** 2) / float(denom)
+                    df += 1
+        if df == 0:
+            return "Bowker symmetry", 1.0
+        from scipy.stats import chi2
+        p_val = float(chi2.sf(chi2_stat, df))
+        return "Bowker symmetry", round(p_val, 6)
+    except Exception:
+        return None, None
 
 def calculate_krippendorff_alpha_nominal(labels_a: List[str], labels_b: List[str]) -> float:
     """Calculates Krippendorff's alpha for nominal categorical agreement."""
@@ -1917,6 +2001,8 @@ class MetricsEngine:
                 counts_b.append(snips_b_count)
 
         kappa = calculate_cohens_kappa(labels_a, labels_b, categories)
+        ci_low, ci_high = calculate_cohens_kappa_bootstrap_ci(labels_a, labels_b, categories)
+        sym_name, sym_p = calculate_symmetry_test(labels_a, labels_b)
         alpha = calculate_krippendorff_alpha_nominal(labels_a, labels_b)
         icc_val = calculate_polarity_icc(counts_a, counts_b)
         raw_agree = (matches / total_items * 100.0) if total_items > 0 else 0.0
@@ -1932,7 +2018,11 @@ class MetricsEngine:
             model_a=model_a,
             model_b=model_b,
             cohens_kappa=kappa,
+            cohens_kappa_ci_low=ci_low,
+            cohens_kappa_ci_high=ci_high,
             krippendorff_alpha=alpha,
+            symmetry_test_name=sym_name,
+            symmetry_p_value=sym_p,
             polarity_count_agreement=round(raw_agree, 1),
             icc_2_1=icc_val,
             raw_agreement_rate=round(raw_agree, 1),

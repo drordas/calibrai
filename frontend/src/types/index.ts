@@ -319,7 +319,11 @@ export interface PairwiseComparison {
   model_a: string;
   model_b: string;
   cohens_kappa: number;
+  cohens_kappa_ci_low?: number | null;
+  cohens_kappa_ci_high?: number | null;
   krippendorff_alpha?: number;
+  symmetry_test_name?: string | null;
+  symmetry_p_value?: number | null;
   polarity_count_agreement: number;
   icc_2_1?: number;
   raw_agreement_rate: number;
