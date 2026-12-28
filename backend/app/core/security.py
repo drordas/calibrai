@@ -12,6 +12,8 @@ SECRET_KEY = os.getenv("JWT_SECRET_KEY", _DEFAULT_DEV_JWT_SECRET)
 if SECRET_KEY == _DEFAULT_DEV_JWT_SECRET:
     print("[security] WARNING: Using default development JWT_SECRET_KEY; set JWT_SECRET_KEY in production.")
 API_KEY_ENCRYPTION_KEY = os.getenv("API_KEY_ENCRYPTION_KEY", "")
+if not API_KEY_ENCRYPTION_KEY.strip():
+    print("[security] WARNING: API_KEY_ENCRYPTION_KEY is not set; falling back to JWT_SECRET_KEY for Fernet encryption.")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days
 _ENC_PREFIX = "enc:v1:"

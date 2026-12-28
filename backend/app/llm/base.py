@@ -35,6 +35,8 @@ class ModelCatalogItem(BaseModel):
     parameter_size: Optional[str] = None
     quantization_level: Optional[str] = None
     estimated_vram_gb: Optional[float] = None
+    kv_bytes_per_token: Optional[float] = None
+    vram_source: Optional[str] = None  # "api_show" | "heuristic"
     category: str = "texto"  # "texto" | "programacion" | "imagenes" | "omnimodales"
     billing_tier: Optional[str] = None  # "free" | "paid" | None
     rpm_limit: Optional[int] = None

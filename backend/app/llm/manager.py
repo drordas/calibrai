@@ -165,15 +165,104 @@ def parse_parameter_billions(param_str: Optional[str], model_name: str = "") -> 
                 pass
     return 7.0
 
-def estimate_model_vram_gb(size_bytes: int, param_size_str: Optional[str] = None, model_name: str = "", context_tokens: int = 2048) -> float:
+def extract_ollama_kv_info(show_data: Dict[str, Any]) -> tuple[Optional[float], Optional[int]]:
     """
-    Computes total VRAM required in GB:
-    VRAM_total = Weights (size_bytes * 1.05) + KV Cache (context_tokens * param_B * 35e-6) + CUDA overhead (0.6 GB)
+    Extracts exact fp16 KV cache bytes per token and context length from Ollama /api/show model_info.
+    Handles standard and GQA/hybrid architectures (where head_count_kv may be a scalar or per-layer list).
+    Returns (kv_bytes_per_token, context_length).
     """
-    weights_gb = (size_bytes / (1024 ** 3)) * 1.05 if size_bytes else 4.0
-    param_b = parse_parameter_billions(param_size_str, model_name)
-    kv_cache_gb = (context_tokens * max(param_b, 3.0) * 0.000035)
-    overhead_gb = 0.6
+    if not isinstance(show_data, dict):
+        return None, None
+    model_info = show_data.get("model_info")
+    if not isinstance(model_info, dict) or not model_info:
+        return None, None
+
+    def _find_suffix(suffix: str) -> Any:
+        for k, v in model_info.items():
+            if k.endswith(suffix):
+                return v
+        return None
+
+    context_length_raw = _find_suffix(".context_length")
+    context_length: Optional[int] = None
+    try:
+        if context_length_raw is not None:
+            context_length = int(context_length_raw)
+    except (TypeError, ValueError):
+        context_length = None
+
+    block_count_raw = _find_suffix(".block_count")
+    head_count_raw = _find_suffix(".attention.head_count")
+    kv_heads_raw = _find_suffix(".attention.head_count_kv")
+    key_len_raw = _find_suffix(".attention.key_length")
+    val_len_raw = _find_suffix(".attention.value_length")
+    emb_len_raw = _find_suffix(".embedding_length")
+
+    try:
+        n_layers = int(block_count_raw) if block_count_raw is not None else 0
+    except (TypeError, ValueError):
+        n_layers = 0
+    if n_layers <= 0:
+        return None, context_length
+
+    def _as_head_count(raw: Any) -> Optional[float]:
+        if isinstance(raw, (int, float)) and raw > 0:
+            return float(raw)
+        if isinstance(raw, list) and raw:
+            nums = [float(x) for x in raw if isinstance(x, (int, float)) and x >= 0]
+            if nums:
+                return sum(nums) / len(nums)
+        return None
+
+    n_heads = _as_head_count(head_count_raw)
+    n_kv_heads = _as_head_count(kv_heads_raw) if kv_heads_raw is not None else n_heads
+    if not n_kv_heads or n_kv_heads <= 0:
+        return None, context_length
+
+    def _as_positive_float(raw: Any) -> Optional[float]:
+        if isinstance(raw, (int, float)) and raw > 0:
+            return float(raw)
+        return None
+
+    key_len = _as_positive_float(key_len_raw)
+    val_len = _as_positive_float(val_len_raw)
+    if key_len is None or val_len is None:
+        emb_len = _as_positive_float(emb_len_raw)
+        if emb_len and n_heads and n_heads > 0:
+            derived = emb_len / n_heads
+            key_len = key_len or derived
+            val_len = val_len or derived
+        else:
+            return None, context_length
+
+    # Exact fp16 KV cache bytes per token: sum across layers of n_kv_heads * (key_len + val_len) * 2 bytes
+    kv_bytes_per_token = n_layers * n_kv_heads * (key_len + val_len) * 2.0
+    if kv_bytes_per_token <= 0:
+        return None, context_length
+    return round(kv_bytes_per_token, 2), context_length
+
+
+def estimate_model_vram_gb(
+    size_bytes: int,
+    param_size_str: Optional[str] = None,
+    model_name: str = "",
+    context_tokens: int = 2048,
+    kv_bytes_per_token: Optional[float] = None,
+) -> float:
+    """
+    Computes total VRAM required in GB (GiB):
+    - Weights: size_bytes / 1024^3 (plus 0.6 GB CUDA + small compute buffer scaling with weights)
+    - KV Cache: exact (context_tokens * kv_bytes_per_token) / 1024^3 when /api/show metadata is
+      available, falling back to heuristic (context_tokens * max(param_B, 3) * 35e-6) otherwise.
+    """
+    weights_gb = (size_bytes / (1024 ** 3)) if size_bytes else 4.0
+    if kv_bytes_per_token and kv_bytes_per_token > 0:
+        kv_cache_gb = (context_tokens * kv_bytes_per_token) / (1024 ** 3)
+    else:
+        param_b = parse_parameter_billions(param_size_str, model_name)
+        kv_cache_gb = context_tokens * max(param_b, 3.0) * 0.000035
+    # CUDA context + llama.cpp compute/activation buffer
+    overhead_gb = 0.6 + min(1.5, weights_gb * 0.05)
     return round(weights_gb + kv_cache_gb + overhead_gb, 1)
 
 class LLMManager:
@@ -471,9 +560,11 @@ class LLMManager:
 
                         sem = asyncio.Semaphore(6)
 
-                        async def _fetch_thinking(model_name: str) -> tuple[Optional[List[Any]], Optional[Any]]:
+                        async def _fetch_show_meta(
+                            model_name: str,
+                        ) -> tuple[Optional[List[Any]], Optional[Any], Optional[float], Optional[int]]:
                             if not model_name:
-                                return None, None
+                                return None, None, None, None
                             async with sem:
                                 try:
                                     show_res = await client.post(
@@ -482,17 +573,20 @@ class LLMManager:
                                         timeout=4.0,
                                     )
                                     if show_res.status_code == 200:
-                                        return self._extract_ollama_thinking(show_res.json())
+                                        show_data = show_res.json()
+                                        t_vals, t_def = self._extract_ollama_thinking(show_data)
+                                        kv_bpt, ctx_len = extract_ollama_kv_info(show_data)
+                                        return t_vals, t_def, kv_bpt, ctx_len
                                 except Exception:
                                     pass
-                            return None, None
+                            return None, None, None, None
 
-                        thinking_results = await asyncio.gather(
-                            *[_fetch_thinking(m.get("name", "")) for m in local_models]
+                        show_results = await asyncio.gather(
+                            *[_fetch_show_meta(m.get("name", "")) for m in local_models]
                         )
 
                         items: List[ModelCatalogItem] = []
-                        for m, (thinking_vals, thinking_def) in zip(local_models, thinking_results):
+                        for m, (thinking_vals, thinking_def, kv_bpt, show_ctx_len) in zip(local_models, show_results):
                             name = m.get("name", "")
                             size_bytes = m.get("size", 0)
                             size_gb = round(size_bytes / (1024 ** 3), 2) if size_bytes else 0
@@ -501,9 +595,15 @@ class LLMManager:
                             param_size = details.get("parameter_size", "")
                             quant = details.get("quantization_level", "")
                             quant_str = f" ({quant})" if quant else ""
-                            context_length = details.get("context_length") or 128000
+                            context_length = show_ctx_len or details.get("context_length") or 128000
                             param_b = parse_parameter_billions(param_size, name)
-                            est_vram = estimate_model_vram_gb(size_bytes, param_size, name, context_tokens=2048)
+                            est_vram = estimate_model_vram_gb(
+                                size_bytes,
+                                param_size,
+                                name,
+                                context_tokens=2048,
+                                kv_bytes_per_token=kv_bpt,
+                            )
 
                             desc = f"Modelo local ({family} {param_size}{quant_str}). Espacio en disco: {size_gb} GB."
                             items.append(
@@ -521,6 +621,8 @@ class LLMManager:
                                     parameter_size=param_size or f"{param_b}B",
                                     quantization_level=quant,
                                     estimated_vram_gb=est_vram,
+                                    kv_bytes_per_token=kv_bpt,
+                                    vram_source="api_show" if kv_bpt else "heuristic",
                                     thinking_values=thinking_vals,
                                     thinking_default=thinking_def,
                                     family=family,

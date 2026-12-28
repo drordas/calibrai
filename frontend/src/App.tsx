@@ -1234,7 +1234,7 @@ export function App() {
             )}
 
             {/* Save Current Benchmark Button */}
-            {hasBenchmarkResults && (
+            {currentMode === "results" && hasBenchmarkResults && (
               <Button
                 size="sm"
                 onClick={() => setShowSavedModal(true)}

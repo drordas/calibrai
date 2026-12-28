@@ -1,6 +1,14 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from "react";
-import CodeMirror, { EditorView } from "@uiw/react-codemirror";
+import CodeMirror, {
+  Decoration,
+  DecorationSet,
+  EditorView,
+  RangeSetBuilder,
+  ViewPlugin,
+  ViewUpdate,
+} from "@uiw/react-codemirror";
 import { json as jsonLang } from "@codemirror/lang-json";
+import { findJsonSyntaxErrors } from "../utils/jsonDiagnostics";
 import { DatasetSummary, PromptValidationResponse, MetricCatalogItem, ComputedSpec } from "../types";
 import {
   generatePromptTemplate,
@@ -1586,15 +1594,26 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
     return issues;
   }, [outputSchemaText, outputFormatConfig]);
 
-  // JSON Schema validity indicator
-  const isSchemaJsonValid = useMemo<boolean>(() => {
-    try {
-      JSON.parse(outputSchemaText);
-      return true;
-    } catch {
-      return false;
-    }
-  }, [outputSchemaText]);
+  // JSON Schema validity indicator & exact error line list
+  const jsonSyntaxErrors = useMemo(
+    () => findJsonSyntaxErrors(outputSchemaText),
+    [outputSchemaText]
+  );
+  const isSchemaJsonValid = jsonSyntaxErrors.length === 0;
+  const jsonSchemaEditorViewRef = useRef<EditorView | null>(null);
+
+  const jumpToSchemaLine = (line: number, column = 1) => {
+    const view = jsonSchemaEditorViewRef.current;
+    if (!view) return;
+    const clampedLine = Math.max(1, Math.min(line, view.state.doc.lines));
+    const lineInfo = view.state.doc.line(clampedLine);
+    const pos = Math.min(lineInfo.from + Math.max(0, column - 1), lineInfo.to);
+    view.dispatch({
+      selection: { anchor: pos },
+      scrollIntoView: true,
+    });
+    view.focus();
+  };
 
   // Candidate variables for Spec arguments:
   // 1. Output keys from Part 2 (LLM outputs)
@@ -2111,7 +2130,49 @@ const calibraiJsonEditorTheme = EditorView.theme({
   ".cm-line": {
     padding: "0",
   },
+  ".cm-lineNumbers .cm-gutterElement": {
+    padding: "0 8px 0 6px",
+    fontSize: "11px",
+    color: "hsl(var(--muted-foreground) / 0.7)",
+  },
+  ".cm-json-error-line": {
+    backgroundColor: "hsl(var(--destructive) / 0.14)",
+    boxShadow: "inset 3px 0 0 0 hsl(var(--destructive))",
+  },
 });
+
+const jsonErrorLineDeco = Decoration.line({
+  attributes: { class: "cm-json-error-line" },
+});
+
+const jsonErrorHighlightPlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = this.build(view);
+    }
+    update(update: ViewUpdate) {
+      if (update.docChanged) {
+        this.decorations = this.build(update.view);
+      }
+    }
+    build(view: EditorView): DecorationSet {
+      const builder = new RangeSetBuilder<Decoration>();
+      const text = view.state.doc.toString();
+      const errors = findJsonSyntaxErrors(text);
+      if (errors.length === 0) return builder.finish();
+      const errorLines = Array.from(new Set(errors.map((e) => e.line))).sort((a, b) => a - b);
+      for (const lineNum of errorLines) {
+        if (lineNum >= 1 && lineNum <= view.state.doc.lines) {
+          const line = view.state.doc.line(lineNum);
+          builder.add(line.from, line.from, jsonErrorLineDeco);
+        }
+      }
+      return builder.finish();
+    }
+  },
+  { decorations: (v) => v.decorations }
+);
 
   const jsonPromptCoherence = useMemo(() => {
     const emptyResult = {
@@ -5171,17 +5232,25 @@ const calibraiJsonEditorTheme = EditorView.theme({
                       height="100%"
                       className="h-full"
                       editable={isManualJsonEdit}
-                      extensions={[jsonLang(), calibraiJsonEditorTheme, EditorView.lineWrapping]}
+                      extensions={[
+                        jsonLang(),
+                        calibraiJsonEditorTheme,
+                        jsonErrorHighlightPlugin,
+                        EditorView.lineWrapping,
+                      ]}
+                      onCreateEditor={(view) => {
+                        jsonSchemaEditorViewRef.current = view;
+                      }}
                       placeholder={
                         isManualJsonEdit
                           ? t("prompt.part2SchemaPlaceholder")
                           : 'Sin estructura JSON definida. Pulsa "Generar JSON" para crearla o editarla manualmente.'
                       }
                       basicSetup={{
-                        lineNumbers: false,
+                        lineNumbers: true,
                         foldGutter: false,
                         highlightActiveLine: isManualJsonEdit,
-                        highlightActiveLineGutter: false,
+                        highlightActiveLineGutter: isManualJsonEdit,
                         dropCursor: isManualJsonEdit,
                       }}
                       onChange={(val) => {
@@ -5191,6 +5260,32 @@ const calibraiJsonEditorTheme = EditorView.theme({
                       }}
                     />
                   </div>
+                  {jsonSyntaxErrors.length > 0 && (
+                    <div className="mt-2 rounded-sm border border-destructive/40 bg-destructive/5 px-2.5 py-2 text-[11px] text-destructive space-y-1">
+                      <div className="font-semibold flex items-center gap-1.5">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {jsonSyntaxErrors.length === 1
+                            ? "1 error de sintaxis JSON detectado:"
+                            : `${jsonSyntaxErrors.length} errores de sintaxis JSON detectados:`}
+                        </span>
+                      </div>
+                      <ul className="space-y-0.5 pl-5">
+                        {jsonSyntaxErrors.slice(0, 6).map((err, idx) => (
+                          <li key={`${err.line}-${err.column}-${idx}`}>
+                            <button
+                              type="button"
+                              onClick={() => jumpToSchemaLine(err.line, err.column)}
+                              className="text-left hover:underline font-mono"
+                            >
+                              <span className="font-semibold">Línea {err.line}:</span>{" "}
+                              {err.message}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                   {unsupportedSchemaTypes.length > 0 && (
                     <div className="mt-2 rounded-sm border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-800 dark:text-amber-300 flex flex-wrap items-center justify-between gap-2">
                       <span>
@@ -6015,13 +6110,30 @@ const calibraiJsonEditorTheme = EditorView.theme({
                 ) : jsonPromptCoherence.invalidJson ? (
                   <div className="flex items-start gap-2.5 px-3 py-2.5 rounded-lg border border-destructive/50 bg-destructive/5 text-destructive text-xs">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <div className="space-y-0.5">
+                    <div className="space-y-1">
                       <div className="font-semibold leading-snug">
                         El JSON de salida no tiene una sintaxis válida.
                       </div>
-                      <div className="text-[11px] opacity-85">
-                        Revisa comillas, comas o llaves en el bloque de Estructura de Salida.
-                      </div>
+                      {jsonSyntaxErrors.length > 0 ? (
+                        <ul className="space-y-0.5 text-[11px] opacity-90">
+                          {jsonSyntaxErrors.slice(0, 5).map((err, idx) => (
+                            <li key={`${err.line}-${err.column}-${idx}`}>
+                              <button
+                                type="button"
+                                onClick={() => jumpToSchemaLine(err.line, err.column)}
+                                className="text-left hover:underline font-mono"
+                              >
+                                <span className="font-semibold">Línea {err.line}:</span>{" "}
+                                {err.message}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <div className="text-[11px] opacity-85">
+                          Revisa comillas, comas o llaves en el bloque de Estructura de Salida.
+                        </div>
+                      )}
                     </div>
                   </div>
                 ) : (

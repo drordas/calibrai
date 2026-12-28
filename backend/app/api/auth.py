@@ -57,6 +57,7 @@ def _normalize_language(lang: Optional[str]) -> str:
 
 
 def _build_user_out(user: User) -> UserOut:
+    from backend.app.core.email_service import _is_smtp_configured
     return UserOut(
         id=user.id,
         username=user.username,
@@ -67,6 +68,7 @@ def _build_user_out(user: User) -> UserOut:
         email_notifications_enabled=bool(user.email_notifications_enabled),
         email_notify_shares=True if user.email_notify_shares is None else bool(user.email_notify_shares),
         email_notify_experiments=True if user.email_notify_experiments is None else bool(user.email_notify_experiments),
+        smtp_configured=_is_smtp_configured(),
     )
 
 
@@ -297,6 +299,12 @@ def update_user_profile(
         user.allow_dataset_sharing = bool(update.allow_dataset_sharing)
 
     if update.email_notifications_enabled is not None:
+        from backend.app.core.email_service import _is_smtp_configured
+        if bool(update.email_notifications_enabled) and not _is_smtp_configured():
+            raise HTTPException(
+                status_code=400,
+                detail="El servidor de correo electrónico (SMTP) no está configurado. Contacta con el administrador para habilitarlo.",
+            )
         user.email_notifications_enabled = bool(update.email_notifications_enabled)
 
     if update.email_notify_shares is not None:

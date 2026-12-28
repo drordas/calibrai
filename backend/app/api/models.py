@@ -131,18 +131,30 @@ def _validate_ollama_url(raw_url: Optional[str]) -> Optional[str]:
         return raw_url
     from urllib.parse import urlparse
     import ipaddress
+    import socket
     parsed = urlparse(raw_url.strip())
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise HTTPException(status_code=400, detail="URL de servidor inválida (solo se permite http/https).")
-    host = parsed.hostname.lower()
-    if host in ("db", "metadata.google.internal", "metadata"):
+    host = parsed.hostname.lower().rstrip(".")
+    blocked_hosts = {"db", "metadata.google.internal", "metadata", "metadata.azure.internal", "169.254.169.254"}
+    if host in blocked_hosts or host.endswith(".internal") and host != "host.docker.internal":
         raise HTTPException(status_code=400, detail="Destino de red no permitido.")
     try:
         ip = ipaddress.ip_address(host)
-        if ip.is_link_local:
-            raise HTTPException(status_code=400, detail="Destino link-local no permitido.")
+        if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+            raise HTTPException(status_code=400, detail="Destino de red no permitido.")
     except ValueError:
-        pass
+        # Resolve DNS to prevent DNS-based bypasses to link-local/metadata addresses
+        try:
+            infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
+            for info in infos:
+                resolved_ip = ipaddress.ip_address(info[4][0])
+                if resolved_ip.is_link_local or resolved_ip.is_multicast or resolved_ip.is_unspecified:
+                    raise HTTPException(status_code=400, detail="Destino de red resuelto no permitido.")
+        except HTTPException:
+            raise
+        except Exception:
+            pass
     return raw_url.strip()
 
 
@@ -248,6 +260,9 @@ async def discover_remote(
         uc = db.query(UserConfiguration).filter(UserConfiguration.user_id == current_user.id).first()
         decrypted_keys = decrypt_api_keys_dict(uc.api_keys if uc else None)
         target_key = decrypted_keys.get(target_provider.strip().lower(), "")
+
+    if target_base_url:
+        target_base_url = _validate_ollama_url(target_base_url)
 
     is_valid, models, err = await llm_manager.discover_remote_models(
         target_provider, target_key, base_url=target_base_url, config_json=target_config
@@ -406,6 +421,7 @@ def create_connection_profile(
     elif clean_provider == "openai_compatible":
         if not clean_url:
             raise HTTPException(status_code=400, detail="La Base URL es obligatoria para un conector OpenAI-compatible.")
+        clean_url = _validate_ollama_url(clean_url) or clean_url
     else:
         if not clean_key:
             raise HTTPException(status_code=400, detail="La API-Key es obligatoria para un perfil en la nube.")
@@ -622,6 +638,7 @@ def update_connection_profile(
     elif row.provider == "openai_compatible":
         if not clean_url:
             raise HTTPException(status_code=400, detail="La Base URL es obligatoria para un conector OpenAI-compatible.")
+        clean_url = _validate_ollama_url(clean_url) or clean_url
         row.ollama_url = clean_url.rstrip("/")
         if clean_key and not is_masked_secret(clean_key):
             row.api_key = encrypt_secret(clean_key)

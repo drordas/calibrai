@@ -154,6 +154,17 @@ class ExperimentQueueManager:
         """Resumes a paused experiment from its row checkpoint."""
         await self.enqueue_or_start(exp_id)
 
+    @staticmethod
+    def _get_fresh_eval_spec(db: Session, exp_id: str, fallback: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Read the latest eval_spec directly from DB so concurrent updates (e.g. retry_config) are never overwritten."""
+        try:
+            fresh = db.query(Experiment.eval_spec).filter(Experiment.id == exp_id).scalar()
+            if isinstance(fresh, dict):
+                return dict(fresh)
+        except Exception:
+            pass
+        return dict(fallback or {}) if isinstance(fallback, dict) else {}
+
     async def retry_failed_samples(self, exp_id: str, target_model_ids: Optional[List[str]] = None):
         """Re-runs only failed or missing samples for a completed/failed/stalled experiment."""
         old_task = self._active_tasks.get(exp_id)
@@ -778,7 +789,7 @@ class ExperimentQueueManager:
                     exp.progress_pct = progress_pct
                     exp.raw_results = raw_results
                     exp.summaries = summaries
-                    eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+                    eval_spec_dict = self._get_fresh_eval_spec(db, exp_id, exp.eval_spec)
                     eval_spec_dict["_runtime_phase"] = "processing_rows"
                     eval_spec_dict["_current_row"] = s_idx + 1
                     exp.eval_spec = eval_spec_dict
@@ -1346,11 +1357,12 @@ class ExperimentQueueManager:
                 row_start = start_sample_idx if m_idx == start_model_idx else 0
                 exp.current_model_index = m_idx
                 exp.current_sample_index = row_start
-                eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+                eval_spec_dict = self._get_fresh_eval_spec(db, exp_id, exp.eval_spec)
                 eval_spec_dict["_runtime_phase"] = "loading_vram"
                 eval_spec_dict["_loading_model"] = model_id
                 eval_spec_dict["_current_row"] = row_start
                 exp.eval_spec = eval_spec_dict
+                flag_modified(exp, "eval_spec")
                 db.commit()
 
                 await self.broadcast(exp_id, "model_loading_vram", {
@@ -1394,10 +1406,11 @@ class ExperimentQueueManager:
                     api_key=ollama_api_key,
                 )
 
-                eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+                eval_spec_dict = self._get_fresh_eval_spec(db, exp_id, exp.eval_spec)
                 eval_spec_dict["_runtime_phase"] = "processing_rows"
                 eval_spec_dict["_current_row"] = min(row_start + 1, total_rows)
                 exp.eval_spec = eval_spec_dict
+                flag_modified(exp, "eval_spec")
                 db.commit()
 
                 await self.broadcast(exp_id, "model_start", {
@@ -1516,7 +1529,7 @@ class ExperimentQueueManager:
                     exp.progress_pct = progress_pct
                     exp.raw_results = raw_results
                     exp.summaries = summaries
-                    eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+                    eval_spec_dict = self._get_fresh_eval_spec(db, exp_id, exp.eval_spec)
                     eval_spec_dict["_runtime_phase"] = "processing_rows"
                     eval_spec_dict["_current_row"] = min(s_idx + 2, total_rows)
                     exp.eval_spec = eval_spec_dict
@@ -1644,9 +1657,10 @@ class ExperimentQueueManager:
             exp.completed_at = _utcnow_naive()
             exp.pairwise_matrix = [p.model_dump() for p in pairwise_list]
             exp.best_performers = best_performers
-            eval_spec_dict = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+            eval_spec_dict = self._get_fresh_eval_spec(db, exp_id, exp.eval_spec)
             eval_spec_dict["_runtime_phase"] = "completed"
             exp.eval_spec = eval_spec_dict
+            flag_modified(exp, "eval_spec")
             db.commit()
 
             completion_payload = {

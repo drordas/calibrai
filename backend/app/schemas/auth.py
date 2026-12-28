@@ -22,6 +22,7 @@ class UserOut(BaseModel):
     email_notifications_enabled: bool = False
     email_notify_shares: bool = True
     email_notify_experiments: bool = True
+    smtp_configured: bool = False
 
 class UserConfigOut(BaseModel):
     ollama_url: str

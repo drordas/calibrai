@@ -77,6 +77,8 @@ export interface ModelCatalogItem {
   parameter_size?: string;
   quantization_level?: string;
   estimated_vram_gb?: number;
+  kv_bytes_per_token?: number;
+  vram_source?: "api_show" | "heuristic" | string;
   category?: "texto" | "programacion" | "imagenes" | "omnimodales" | string;
   billing_tier?: "free" | "paid" | string | null;
   rpm_limit?: number | null;
@@ -470,6 +472,7 @@ export interface User {
   email_notifications_enabled?: boolean;
   email_notify_shares?: boolean;
   email_notify_experiments?: boolean;
+  smtp_configured?: boolean;
 }
 
 export interface UserConfig {

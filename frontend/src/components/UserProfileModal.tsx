@@ -142,7 +142,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
         email: trimmedEmail,
         language: defaultLanguage,
         allow_dataset_sharing: allowDatasetSharing,
-        email_notifications_enabled: emailNotificationsEnabled,
+        email_notifications_enabled: Boolean(user.smtp_configured) ? emailNotificationsEnabled : false,
         email_notify_shares: emailNotifyShares,
         email_notify_experiments: emailNotifyExperiments,
         ...(newPassword ? { current_password: currentPassword, new_password: newPassword } : {}),
@@ -290,12 +290,19 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               </div>
               <Switch
                 id="profile-email-notifications"
-                checked={emailNotificationsEnabled}
+                checked={emailNotificationsEnabled && Boolean(user.smtp_configured)}
+                disabled={!user.smtp_configured}
                 onCheckedChange={setEmailNotificationsEnabled}
               />
             </div>
 
-            {emailNotificationsEnabled && (
+            {!user.smtp_configured && (
+              <div className="rounded-sm border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
+                <strong>Servidor de correo no configurado.</strong> Para activar las notificaciones por correo electrónico es necesario configurar <code className="font-mono">SMTP_HOST</code> y <code className="font-mono">SMTP_FROM_EMAIL</code> en el fichero <code className="font-mono">.env</code> del servidor.
+              </div>
+            )}
+
+            {Boolean(user.smtp_configured) && emailNotificationsEnabled && (
               <div className="pt-2 border-t border-border/60 space-y-2 pl-5">
                 <div className="flex items-center justify-between gap-3">
                   <Label

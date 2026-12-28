@@ -694,30 +694,37 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     contextTokens: number
   ) => {
     const sizeBytes = model.size_bytes || 0;
-    let weightsGb = 0;
+    let weightsGbRaw = 0;
     if (sizeBytes > 0) {
-      weightsGb = (sizeBytes / (1024 * 1024 * 1024)) * 1.05;
+      weightsGbRaw = sizeBytes / (1024 * 1024 * 1024);
     } else if (model.estimated_vram_gb) {
-      weightsGb = model.estimated_vram_gb * 0.8;
+      weightsGbRaw = model.estimated_vram_gb * 0.8;
     } else {
-      weightsGb = 4.5;
+      weightsGbRaw = 4.5;
     }
 
     const paramB = parseParameterBillions(model.parameter_size, model.name || model.id);
-    const paramFactor = Math.max(paramB, 3.0);
-    // ~35KB per token per billion parameters for fp16 KV cache
-    const kvCacheGb = contextTokens * paramFactor * 0.000035;
-    const overheadGb = 0.6;
-    const totalVramGb = Math.round((weightsGb + kvCacheGb + overheadGb) * 10) / 10;
+    // Use exact fp16 KV cache bytes/token from Ollama /api/show when available; fallback to heuristic
+    const hasExactKv = typeof model.kv_bytes_per_token === "number" && model.kv_bytes_per_token > 0;
+    const kvCacheGbRaw = hasExactKv
+      ? (contextTokens * (model.kv_bytes_per_token as number)) / (1024 * 1024 * 1024)
+      : contextTokens * Math.max(paramB, 3.0) * 0.000035;
+    // CUDA context + llama.cpp compute/activation buffer
+    const overheadGbRaw = 0.6 + Math.min(1.5, weightsGbRaw * 0.05);
+    const totalVramGb = Math.round((weightsGbRaw + kvCacheGbRaw + overheadGbRaw) * 10) / 10;
     const fitsInVram = systemVramGb !== null ? totalVramGb <= systemVramGb : true;
 
     return {
-      weightsGb: Math.round(weightsGb * 10) / 10,
-      kvCacheGb: Math.round(kvCacheGb * 10) / 10,
-      overheadGb,
+      weightsGb: Math.round(weightsGbRaw * 10) / 10,
+      kvCacheGb: Math.round(kvCacheGbRaw * 100) / 100,
+      overheadGb: Math.round(overheadGbRaw * 10) / 10,
+      weightsGbRaw,
+      kvCacheGbRaw,
+      overheadGbRaw,
       totalVramGb,
       fitsInVram,
       paramB,
+      vramSource: hasExactKv ? "api_show" : "heuristic",
     };
   };
 
@@ -1275,6 +1282,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     let bottleneck = "";
     let maxWeights = 0;
     let maxKvPerStream = 0;
+    let maxOverhead = 0.6;
 
     for (const m of selectedLocalDetails) {
       const vramReq = computeModelVramRequirement(m, requiredContextTokens);
@@ -1286,20 +1294,22 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
           estimatedVramWithBatch: vramReq.totalVramGb,
         };
       }
-      const vramFree = Math.max(0, (systemVramGb ?? 16) - vramReq.weightsGb - vramReq.overheadGb);
-      const kvPerStream = Math.max(0.01, vramReq.kvCacheGb);
+      const vramFree = Math.max(0, (systemVramGb ?? 16) - vramReq.weightsGbRaw - vramReq.overheadGbRaw);
+      // Avoid dividing by 0 / rounded 0.01 GB that previously inflated maxBatchSize on small models
+      const kvPerStream = Math.max(0.02, vramReq.kvCacheGbRaw);
       const modelBatchLimit = Math.max(1, Math.floor(vramFree / kvPerStream));
       if (modelBatchLimit < minBatchCap) {
         minBatchCap = modelBatchLimit;
         bottleneck = m.name;
-        maxWeights = vramReq.weightsGb;
+        maxWeights = vramReq.weightsGbRaw;
         maxKvPerStream = kvPerStream;
+        maxOverhead = vramReq.overheadGbRaw;
       }
     }
 
     const finalMaxBatch = Math.max(1, Math.min(minBatchCap, sampleSize, 32));
     const estVram = maxWeights > 0
-      ? Math.round((maxWeights + (batchSize * maxKvPerStream) + 0.6) * 10) / 10
+      ? Math.round((maxWeights + (batchSize * maxKvPerStream) + maxOverhead) * 10) / 10
       : null;
 
     return {
