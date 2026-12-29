@@ -39,83 +39,107 @@ export interface TutorialVideoItem {
 export const CALIBRAI_TUTORIAL_VIDEOS: TutorialVideoItem[] = [
   {
     id: "video-paso0-panel",
-    title: "1. Panel Principal: Experimentos, Plantillas y Conexiones",
+    title: "1. Panel Principal: Experimentos, Plantillas y Paginación",
     shortTitle: "1. Panel Principal",
     description:
-      "Recorrido por el panel principal: crear experimentos o plantillas, gestionar datasets/prompts, conexiones LLM, KPIs y catálogo.",
+      "Recorrido actualizado por el panel principal: KPIs (I–IV), Crear Experimento/Plantilla, Datasets, Conexiones, Comparar / Estabilidad, árbol GitMerge y paginación.",
     src: "/tutorials/es/video0_panel_principal.mp4",
   },
   {
-    id: "video-paso1-dataset",
-    title: "2. Crear Experimento, Dataset, Ground Truth y Roles",
-    shortTitle: "2. Dataset y Roles",
+    id: "video-paso0b-datasets-conexiones",
+    title: "2. Datasets, Prompts, Conexiones y Compartir",
+    shortTitle: "2. Datasets y Conexiones",
     description:
-      "Crea un experimento, sube demo_dataset.csv y demo_ground.csv, y asigna los roles ID, MUESTRA, CONTEXTO y SPEC.",
+      "Gestiona corpus y prompts guardados, configura servidores Ollama/Cloud y comparte experimentos con otros usuarios.",
+    src: "/tutorials/es/video10_datasets_conexiones.mp4",
+  },
+  {
+    id: "video-paso1-dataset",
+    title: "3. Crear Experimento, Dataset, Ground Truth y Roles",
+    shortTitle: "3. Dataset y Roles",
+    description:
+      "Sube demo_dataset.csv y demo_ground.csv, y asigna los roles ID, MUESTRA, CONTEXTO y SPEC.",
     src: "/tutorials/es/video1_dataset_gt_roles.mp4",
   },
   {
     id: "video-paso2-prompt",
-    title: "3. Prompt, Modo JSON, Prompt de Salida y JSON Schema",
-    shortTitle: "3. Prompt y JSON",
+    title: "4. Prompt, Modo JSON, Prompt de Salida y JSON Schema",
+    shortTitle: "4. Prompt y JSON",
     description:
       "Configura Sistema, Instrucciones con variables, Ejemplos (opcional), interruptor JSON directo, Prompt de Salida y JSON Schema.",
     src: "/tutorials/es/video2_prompt_y_json.mp4",
   },
   {
     id: "video-paso2-spec",
-    title: "4. Creación completa de una Evaluation SPEC desde 0",
-    shortTitle: "4. SPEC desde 0",
+    title: "5. Creación completa de una Evaluation SPEC desde 0",
+    shortTitle: "5. SPEC desde 0",
     description:
       "Flujo completo en el Constructor de SPEC: nombra la variable, elige función (Promedio), asigna todas las variables en los huecos, añade descripción y guárdala.",
     src: "/tutorials/es/video3_spec_desde_cero.mp4",
   },
   {
     id: "video-paso3-modelos",
-    title: "5. Selección de Modelos LLM (Ollama y Locales)",
-    shortTitle: "5. Modelos LLM",
+    title: "6. Selección de Modelos LLM (Ollama y Cloud)",
+    shortTitle: "6. Modelos LLM",
     description:
-      "Añade y selecciona modelos Ollama o locales/remotos, configura temperatura, tamaño de muestra, batch y política de reintentos.",
+      "Añade y selecciona modelos Ollama o cloud (Gemini con temperatura configurable), revisa VRAM/KV cache, batch, política de reintentos y caché persistente.",
     src: "/tutorials/es/video4_modelos_llm.mp4",
   },
   {
     id: "video-paso4-lanzar",
-    title: "6. Configuración, Batería Metodológica y Lanzamiento",
-    shortTitle: "6. Lanzar Estudio",
+    title: "7. Configuración, Batería Metodológica y Lanzamiento",
+    shortTitle: "7. Lanzar Estudio",
     description:
       "Configura nombre y estrategia, Ground Truth Baseline, las Baterías Metodológicas de Validación y el resumen antes de lanzar.",
     src: "/tutorials/es/video5_lanzar_experimento.mp4",
   },
   {
     id: "video-paso5-ejecucion",
-    title: "7. Experimento en Ejecución: Pausar, Reiniciar y Restaurar",
-    shortTitle: "7. Ejecución y Fallos",
+    title: "8. Experimento en Ejecución: Pausar, Reiniciar y Fallos",
+    shortTitle: "8. Ejecución y Fallos",
     description:
-      "Supervisa un experimento en curso en el panel principal, páusalo, reanúdalo y restaura/reintenta modelos fallidos.",
+      "Supervisa un experimento en curso con métricas parciales en vivo (Parcial X/Y), bloque desplegable de reintento automático, pausa/reanudación y reintentos.",
     src: "/tutorials/es/video6_experimento_ejecucion.mp4",
   },
   {
     id: "video-paso6-subexperimentos",
-    title: "8. Subexperimentos, Árbol de Versiones y Reordenación",
-    shortTitle: "8. Subexperimentos",
+    title: "9. Subexperimentos, Árbol de Versiones y Reordenación",
+    shortTitle: "9. Subexperimentos",
     description:
       "Gestiona variaciones dentro de un mismo experimento (árbol GitMerge (1)───(2)───(3)), dataset bloqueado, reordenación ↑/↓ y vincular/desvincular.",
     src: "/tutorials/es/video7_subexperimentos_arbol.mp4",
   },
   {
     id: "video-paso7-resultados",
-    title: "9. Resultados, Configuración de Modelos, Exportar y Aserciones",
-    shortTitle: "9. Resultados y Exportar",
+    title: "10. Resultados, Configuración de Modelos, Exportar y Aserciones",
+    shortTitle: "10. Resultados y Exportar",
     description:
       "Panel unificado Configuración de Modelos (Ollama + Cloud), edición en línea, menú Exportar (.json, .tex LaTeX, Manifiesto reproducible) y Reglas / Aserciones.",
     src: "/tutorials/es/video8_resultados_config_exportar.mp4",
   },
   {
+    id: "video-paso7b-pilares-matriz",
+    title: "11. Validación Metodológica (Pilares I–IV), Ajuste y Matriz",
+    shortTitle: "11. Pilares y Matriz",
+    description:
+      "Explora los 4 pilares psicométricos, ajusta el marco metodológico para recalcular en caliente y revisa la matriz de concordancia.",
+    src: "/tutorials/es/video11_pilares_matriz_auditoria.mp4",
+  },
+  {
     id: "video-paso8-comparar",
-    title: "10. Comparar N-way, Pilares (I–IV), Matriz Global y Estabilidad",
-    shortTitle: "10. Comparar y Estabilidad",
+    title: "12. Comparar N-way, Pilares (I–IV), Matriz Global y Estabilidad",
+    shortTitle: "12. Comparar y Estabilidad",
     description:
       "Compara 2 o más experimentos/versiones del mismo dataset en Métricas, Pilares (I–IV), Matriz global (κ, IC 95%, McNemar/Bowker) y Estabilidad (k ejecuciones).",
     src: "/tutorials/es/video9_comparar_estabilidad.mp4",
+  },
+  {
+    id: "video-paso9-perfil-tema",
+    title: "13. Notificaciones, Perfil, Idiomas (ES/UK/USA) y Modo Oscuro",
+    shortTitle: "13. Perfil y Tema",
+    description:
+      "Revisa notificaciones, configura tu perfil de usuario, cambia de idioma y alterna entre modo claro y oscuro.",
+    src: "/tutorials/es/video12_perfil_idioma_tema.mp4",
   },
 ];
 
@@ -135,13 +159,14 @@ const useTutorialVideos = (): TutorialVideoItem[] => {
     title,
     shortTitle,
     description,
-    src: `/tutorials/${langDir}/${fileBase}.mp4?v=20261229c`,
-    subtitlesSrc: `/tutorials/${langDir}/${fileBase}.vtt?v=20261229c`,
+    src: `/tutorials/${langDir}/${fileBase}.mp4?v=20261229d`,
+    subtitlesSrc: `/tutorials/${langDir}/${fileBase}.vtt?v=20261229d`,
     subtitlesLang,
     subtitlesLabel,
   });
   return [
     withSubs("video-paso0-panel", t("tutorials.v0Title"), t("tutorials.v0Short"), t("tutorials.v0Desc"), "video0_panel_principal"),
+    withSubs("video-paso0b-datasets-conexiones", t("tutorials.v10Title"), t("tutorials.v10Short"), t("tutorials.v10Desc"), "video10_datasets_conexiones"),
     withSubs("video-paso1-dataset", t("tutorials.v1Title"), t("tutorials.v1Short"), t("tutorials.v1Desc"), "video1_dataset_gt_roles"),
     withSubs("video-paso2-prompt", t("tutorials.v2Title"), t("tutorials.v2Short"), t("tutorials.v2Desc"), "video2_prompt_y_json"),
     withSubs("video-paso2-spec", t("tutorials.v3Title"), t("tutorials.v3Short"), t("tutorials.v3Desc"), "video3_spec_desde_cero"),
@@ -150,7 +175,9 @@ const useTutorialVideos = (): TutorialVideoItem[] => {
     withSubs("video-paso5-ejecucion", t("tutorials.v6Title"), t("tutorials.v6Short"), t("tutorials.v6Desc"), "video6_experimento_ejecucion"),
     withSubs("video-paso6-subexperimentos", t("tutorials.v7Title"), t("tutorials.v7Short"), t("tutorials.v7Desc"), "video7_subexperimentos_arbol"),
     withSubs("video-paso7-resultados", t("tutorials.v8Title"), t("tutorials.v8Short"), t("tutorials.v8Desc"), "video8_resultados_config_exportar"),
+    withSubs("video-paso7b-pilares-matriz", t("tutorials.v11Title"), t("tutorials.v11Short"), t("tutorials.v11Desc"), "video11_pilares_matriz_auditoria"),
     withSubs("video-paso8-comparar", t("tutorials.v9Title"), t("tutorials.v9Short"), t("tutorials.v9Desc"), "video9_comparar_estabilidad"),
+    withSubs("video-paso9-perfil-tema", t("tutorials.v12Title"), t("tutorials.v12Short"), t("tutorials.v12Desc"), "video12_perfil_idioma_tema"),
   ];
 };
 

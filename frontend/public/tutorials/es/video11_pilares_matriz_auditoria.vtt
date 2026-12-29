@@ -1,0 +1,13 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:05.800
+Validación Metodológica: inspecciona los 4 pilares psicométricos (fidelidad, fiabilidad, ICC y validez).
+
+2
+00:00:05.800 --> 00:00:11.600
+Ajustar Marco y Recalcular: activa/desactiva pilares o cambia criterios sin re-ejecutar LLMs.
+
+3
+00:00:11.600 --> 00:00:17.100
+Matriz de concordancia: analiza κ de Cohen, intervalos bootstrap al 95% y desacuerdos por fila.

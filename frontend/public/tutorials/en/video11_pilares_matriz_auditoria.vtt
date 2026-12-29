@@ -1,0 +1,13 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:05.800
+Methodological Validation: inspect all 4 psychometric pillars (faithfulness, reliability, ICC, validity).
+
+2
+00:00:05.800 --> 00:00:11.600
+Adjust Framework & Recalculate: toggle pillars or criteria without re-running LLMs.
+
+3
+00:00:11.600 --> 00:00:17.100
+Agreement matrix: analyze Cohen's κ, 95% bootstrap CIs and row-level disagreements.

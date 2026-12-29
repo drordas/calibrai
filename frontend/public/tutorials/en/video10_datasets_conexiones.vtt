@@ -1,0 +1,13 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:05.800
+Datasets & Prompts: manage saved corpora, Ground Truth files and prompt templates.
+
+2
+00:00:05.800 --> 00:00:11.600
+Manage Connections: configure local Ollama servers and cloud provider API keys.
+
+3
+00:00:11.600 --> 00:00:17.100
+Share: grant view or edit access to collaborators on your team.
