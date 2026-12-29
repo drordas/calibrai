@@ -225,7 +225,11 @@ export const PairwiseMatrix: React.FC<PairwiseMatrixProps> = ({
                         >
                           {isNumericTask
                             ? `Δ: ${pair.mean_absolute_difference?.toFixed(2) ?? "0.0"}`
-                            : `${t("results.rawAgreement")}: ${pair.raw_agreement_rate.toFixed(0)}%`}
+                            : `${t("results.rawAgreement")}: ${
+                                typeof (pair.raw_agreement_rate ?? (pair as any).percent_agreement) === "number"
+                                  ? (pair.raw_agreement_rate ?? (pair as any).percent_agreement).toFixed(0)
+                                  : "—"
+                              }%`}
                         </span>
                       </button>
                     </td>
@@ -273,8 +277,8 @@ export const PairwiseMatrix: React.FC<PairwiseMatrixProps> = ({
               </span>
               <span className="text-lg font-bold font-mono text-primary">
                 {isNumericTask
-                  ? (selectedPair.pearson_correlation ?? selectedPair.cohens_kappa).toFixed(4)
-                  : selectedPair.cohens_kappa.toFixed(4)}
+                  ? ((selectedPair.pearson_correlation ?? selectedPair.cohens_kappa) ?? 0).toFixed(4)
+                  : (selectedPair.cohens_kappa ?? 0).toFixed(4)}
               </span>
               {!isNumericTask &&
                 selectedPair.cohens_kappa_ci_low != null &&
@@ -350,7 +354,11 @@ export const PairwiseMatrix: React.FC<PairwiseMatrixProps> = ({
               <span className="text-lg font-bold font-mono text-emerald-500">
                 {isNumericTask
                   ? `${selectedPair.mean_absolute_difference?.toFixed(3) ?? "0.000"}`
-                  : `${selectedPair.raw_agreement_rate.toFixed(1)}%`}
+                  : `${
+                      typeof (selectedPair.raw_agreement_rate ?? (selectedPair as any).percent_agreement) === "number"
+                        ? (selectedPair.raw_agreement_rate ?? (selectedPair as any).percent_agreement).toFixed(1)
+                        : "—"
+                    }%`}
               </span>
             </div>
 
@@ -372,7 +380,7 @@ export const PairwiseMatrix: React.FC<PairwiseMatrixProps> = ({
                       {dim.replace(/_/g, " ")}
                     </span>
                     <Badge variant="outline" className="font-mono text-xs border-border bg-card">
-                      {rate.toFixed(1)}%
+                      {typeof rate === "number" && Number.isFinite(rate) ? rate.toFixed(1) : "—"}%
                     </Badge>
                   </div>
                 ))}

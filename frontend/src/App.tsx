@@ -879,6 +879,13 @@ export function App() {
     removeToken();
     setCurrentUser(null);
     setUserConfig(null);
+    setCurrentMode("dashboard");
+    setSummaries({});
+    setPairwiseList([]);
+    setDatasets([]);
+    if (window.location.hash !== "#dashboard") {
+      window.location.hash = "#dashboard";
+    }
   };
 
   const refreshDatasets = async () => {
