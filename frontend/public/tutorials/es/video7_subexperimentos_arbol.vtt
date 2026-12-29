@@ -1,17 +1,13 @@
 WEBVTT
 
 1
-00:00:00.000 --> 00:00:04.300
-Los experimentos con variaciones se agrupan en una familia visual estilo GitHub.
+00:00:00.000 --> 00:00:04.500
+Árbol de subexperimentos GitMerge: agrupa variaciones (1) ─── (2) ─── (3) ─── (4) con dataset bloqueado.
 
 2
-00:00:04.300 --> 00:00:08.500
-El icono GitMerge despliega los subexperimentos (1) ─── (2) ─── (3) ─── (4) con dataset bloqueado.
+00:00:04.500 --> 00:00:09.500
+Reordena con ↑/↓, vincula o desvincula experimentos y crea nuevos subexperimentos heredando parámetros.
 
 3
-00:00:08.500 --> 00:00:12.200
-Reordena con ↑/↓, vincula/desvincula experimentos o crea un nuevo subexperimento heredando parámetros.
-
-4
-00:00:12.200 --> 00:00:15.800
-Los borradores siempre se mantienen al final con su botón Configurar y lanzar.
+00:00:09.500 --> 00:00:13.800
+Los borradores permanecen al final con Configurar y lanzar; debajo tienes la paginación (5 / 10 / 15).

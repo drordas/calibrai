@@ -135,8 +135,8 @@ const useTutorialVideos = (): TutorialVideoItem[] => {
     title,
     shortTitle,
     description,
-    src: `/tutorials/${langDir}/${fileBase}.mp4`,
-    subtitlesSrc: `/tutorials/${langDir}/${fileBase}.vtt`,
+    src: `/tutorials/${langDir}/${fileBase}.mp4?v=20261229c`,
+    subtitlesSrc: `/tutorials/${langDir}/${fileBase}.vtt?v=20261229c`,
     subtitlesLang,
     subtitlesLabel,
   });

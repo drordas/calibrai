@@ -1,13 +1,13 @@
 WEBVTT
 
 1
-00:00:00.000 --> 00:00:04.200
-Step 1: Create a new experiment and select or upload demo_dataset.csv.
+00:00:00.000 --> 00:00:04.067
+Step 1: Upload demo_dataset.csv and inspect corpus metadata.
 
 2
-00:00:04.200 --> 00:00:09.000
-Attach one or more Ground Truth files (e.g., demo_ground.csv).
+00:00:04.067 --> 00:00:08.133
+Attach demo_ground.csv as the human Ground Truth reference.
 
 3
-00:00:09.000 --> 00:00:16.000
-Map each column role: ID, SAMPLE, CONTEXT and SPEC before continuing.
+00:00:08.133 --> 00:00:12.200
+Map each column role: ID, SAMPLE, CONTEXT and SPEC.

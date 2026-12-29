@@ -1,17 +1,13 @@
 WEBVTT
 
 1
-00:00:00.000 --> 00:00:08.500
-Abre el Constructor de Evaluation SPEC para crear una métrica derivada desde cero.
+00:00:00.000 --> 00:00:04.507
+Abre el Constructor de Evaluation SPEC para crear una métrica derivada.
 
 2
-00:00:08.500 --> 00:00:17.500
-Asigna un nombre a la variable y elige la función de agregación o regla lógica.
+00:00:04.507 --> 00:00:09.013
+Elige la función y asigna las variables en cada hueco de la fórmula.
 
 3
-00:00:17.500 --> 00:00:27.000
-Arrastra o selecciona las variables en cada hueco de la fórmula.
-
-4
-00:00:27.000 --> 00:00:35.300
-Añade la descripción metodológica y guarda la SPEC para usarla en tus métricas.
+00:00:09.013 --> 00:00:13.520
+Guarda la SPEC para incluirla automáticamente en tus evaluaciones.
