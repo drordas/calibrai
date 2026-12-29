@@ -1503,7 +1503,9 @@ class LLMManager:
                 async with httpx.AsyncClient(timeout=90.0) as client:
                     req_body: Dict[str, Any] = {
                         "contents": [{"parts": [{"text": prompt}]}],
-                        "generationConfig": {"temperature": 0.1}
+                        "generationConfig": {
+                            "temperature": float(temperature) if temperature is not None else 0.1
+                        }
                     }
                     if system_prompt:
                         req_body["systemInstruction"] = {"parts": [{"text": system_prompt}]}

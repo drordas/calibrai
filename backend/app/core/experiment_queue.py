@@ -714,61 +714,87 @@ class ExperimentQueueManager:
                     prompt = prompt_engine.render_prompt_variables(clean_template, row)
                     prev_row = existing_map.get(s_idx)
                     row_timeout, next_timeout_retries = self._compute_row_timeout_seconds(prev_row)
-                    try:
-                        response = await asyncio.wait_for(
-                            llm_manager.invoke_model(
+                    from backend.app.core.inference_cache import (
+                        build_cache_key,
+                        get_cached_llm_response,
+                        store_cached_llm_response,
+                    )
+                    cache_disabled = bool(
+                        isinstance(exp.eval_spec, dict) and exp.eval_spec.get("disable_cache")
+                    )
+                    cache_key = None if cache_disabled else build_cache_key(
+                        model_id=model_id,
+                        prompt=prompt,
+                        system_prompt=exp.system_prompt,
+                        temperature=assigned_temp,
+                        repeat_penalty=assigned_repeat_penalty,
+                        think=assigned_think,
+                        extra_options=ollama_extra_options,
+                        output_schema=eval_spec.output_schema if eval_spec else None,
+                    )
+                    cache_hit = False
+                    response = get_cached_llm_response(db, cache_key) if cache_key else None
+                    if response is not None:
+                        cache_hit = True
+                    else:
+                        try:
+                            response = await asyncio.wait_for(
+                                llm_manager.invoke_model(
+                                    model_id=model_id,
+                                    prompt=prompt,
+                                    system_prompt=exp.system_prompt,
+                                    api_keys=api_keys,
+                                    row_context=row,
+                                    eval_spec=eval_spec,
+                                    output_schema=eval_spec.output_schema if eval_spec else None,
+                                    parsing_spec={
+                                        **(eval_spec.parsing_spec if eval_spec and eval_spec.parsing_spec else {}),
+                                        "output_format_config": get_effective_output_format_config(db, exp.user_id),
+                                    },
+                                    timeout_seconds=row_timeout,
+                                    temperature=assigned_temp,
+                                    repeat_penalty=assigned_repeat_penalty,
+                                    think=assigned_think,
+                                    extra_options=ollama_extra_options,
+                                ),
+                                timeout=row_timeout,
+                            )
+                            if cache_key and response.success:
+                                store_cached_llm_response(db, cache_key, response)
+                        except asyncio.TimeoutError:
+                            provider = model_id.split("/")[0] if "/" in model_id else "unknown"
+                            response = LLMResponse(
                                 model_id=model_id,
-                                prompt=prompt,
-                                system_prompt=exp.system_prompt,
-                                api_keys=api_keys,
-                                row_context=row,
-                                eval_spec=eval_spec,
-                                output_schema=eval_spec.output_schema if eval_spec else None,
-                                parsing_spec={
-                                    **(eval_spec.parsing_spec if eval_spec and eval_spec.parsing_spec else {}),
-                                    "output_format_config": get_effective_output_format_config(db, exp.user_id),
-                                },
-                                timeout_seconds=row_timeout,
-                                temperature=assigned_temp,
-                                repeat_penalty=assigned_repeat_penalty,
-                                think=assigned_think,
-                                extra_options=ollama_extra_options,
-                            ),
-                            timeout=row_timeout,
-                        )
-                    except asyncio.TimeoutError:
-                        provider = model_id.split("/")[0] if "/" in model_id else "unknown"
-                        response = LLMResponse(
-                            model_id=model_id,
-                            provider=provider,
-                            raw_response="",
-                            parsed_json={},
-                            is_valid_json=False,
-                            latency_ms=row_timeout * 1000.0,
-                            prompt_tokens=0,
-                            completion_tokens=0,
-                            estimated_cost_usd=0.0,
-                            success=False,
-                            error_message=f"TimeoutError: El modelo superó el límite de {int(row_timeout)}s por fila.",
-                        )
-                    except Exception as exc:
-                        provider = model_id.split("/")[0] if "/" in model_id else "unknown"
-                        response = LLMResponse(
-                            model_id=model_id,
-                            provider=provider,
-                            raw_response="",
-                            parsed_json={},
-                            is_valid_json=False,
-                            latency_ms=0.0,
-                            prompt_tokens=0,
-                            completion_tokens=0,
-                            estimated_cost_usd=0.0,
-                            success=False,
-                            error_message=f"{type(exc).__name__}: {exc}",
-                        )
+                                provider=provider,
+                                raw_response="",
+                                parsed_json={},
+                                is_valid_json=False,
+                                latency_ms=row_timeout * 1000.0,
+                                prompt_tokens=0,
+                                completion_tokens=0,
+                                estimated_cost_usd=0.0,
+                                success=False,
+                                error_message=f"TimeoutError: El modelo superó el límite de {int(row_timeout)}s por fila.",
+                            )
+                        except Exception as exc:
+                            provider = model_id.split("/")[0] if "/" in model_id else "unknown"
+                            response = LLMResponse(
+                                model_id=model_id,
+                                provider=provider,
+                                raw_response="",
+                                parsed_json={},
+                                is_valid_json=False,
+                                latency_ms=0.0,
+                                prompt_tokens=0,
+                                completion_tokens=0,
+                                estimated_cost_usd=0.0,
+                                success=False,
+                                error_message=f"{type(exc).__name__}: {exc}",
+                            )
                     row_result = {
                         "sample_index": s_idx,
                         "row_context": row,
+                        "cache_hit": cache_hit,
                         **response.model_dump(),
                     }
                     if not response.success and self._is_timeout_row_error(row_result):

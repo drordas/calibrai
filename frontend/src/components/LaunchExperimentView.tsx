@@ -76,6 +76,7 @@ interface LaunchExperimentViewProps {
   onLaunchSuccess: () => void;
   onBackToModels?: () => void;
   onBackToPrompt?: () => void;
+  parentExperimentId?: string | null;
 }
 
 export const LaunchExperimentView: React.FC<LaunchExperimentViewProps> = ({
@@ -105,6 +106,7 @@ export const LaunchExperimentView: React.FC<LaunchExperimentViewProps> = ({
   onLaunchSuccess,
   onBackToModels,
   onBackToPrompt,
+  parentExperimentId,
 }) => {
   const { t } = useTranslation();
   const initialMeth = initialConfig?.evalSpec?.methodology_config as Record<string, any> | undefined;
@@ -542,6 +544,7 @@ export const LaunchExperimentView: React.FC<LaunchExperimentViewProps> = ({
     try {
       await createExperiment(
         {
+          parent_experiment_id: parentExperimentId || undefined,
           name: name.trim() || `Experimento ${new Date().toLocaleDateString()}`,
           description,
           dataset_id: dataset.id,

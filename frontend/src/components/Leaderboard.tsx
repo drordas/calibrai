@@ -1,6 +1,6 @@
 import React from "react";
 import { ModelBenchmarkSummary, MetricCard, ExperimentDetail } from "../types";
-import { ExperimentModelConfigBar } from "./ExperimentModelConfigBar";
+import { ExperimentModelConfigBar, type StagedModelEntry } from "./ExperimentModelConfigBar";
 import { useTranslation } from "../i18n";
 import {
   Trophy,
@@ -69,6 +69,10 @@ interface LeaderboardProps {
   experimentDetail?: ExperimentDetail | null;
   onOpenAddModel?: () => void;
   onOpenAddGroundTruth?: () => void;
+  onRerunStarted?: () => void;
+  stagedEntries?: StagedModelEntry[];
+  onRemoveStagedEntry?: (rowKey: string) => void;
+  onUpdateStagedEntry?: (rowKey: string, next: Partial<StagedModelEntry>) => void;
 }
 
 export const Leaderboard: React.FC<LeaderboardProps> = ({
@@ -86,6 +90,10 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
   experimentDetail,
   onOpenAddModel,
   onOpenAddGroundTruth,
+  onRerunStarted,
+  stagedEntries,
+  onRemoveStagedEntry,
+  onUpdateStagedEntry,
 }) => {
   const { t, language } = useTranslation();
   const [mirrorSpecKey, setMirrorSpecKey] = React.useState<string | null>(null);
@@ -456,6 +464,11 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
       <ExperimentModelConfigBar
         experimentDetail={experimentDetail}
         hiddenModelIds={hiddenModelIds}
+        stagedEntries={stagedEntries}
+        onRemoveStagedEntry={onRemoveStagedEntry}
+        onUpdateStagedEntry={onUpdateStagedEntry}
+        onOpenAddModel={onOpenAddModel}
+        onRerunStarted={onRerunStarted}
       />
 
       {/* Main Leaderboard Booktabs Table */}
@@ -648,34 +661,19 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
             </TableBody>
           </Table>
         </div>
-        {(onOpenAddModel || onOpenAddGroundTruth) && (
+        {onOpenAddGroundTruth && (
           <div className="flex items-center justify-end gap-2 pt-1">
-            {onOpenAddModel && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={onOpenAddModel}
-                className="h-8 text-xs font-medium gap-1.5 border-primary/40 text-primary hover:bg-primary/10 rounded-md cursor-pointer"
-                title="Añadir y ejecutar un nuevo LLM sobre este experimento sin repetir los anteriores"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Añadir LLM</span>
-              </Button>
-            )}
-            {onOpenAddGroundTruth && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={onOpenAddGroundTruth}
-                className="h-8 text-xs font-medium gap-1.5 border-border text-foreground hover:bg-muted rounded-md cursor-pointer"
-                title="Añadir un nuevo corpus Ground Truth compatible y recalcular métricas"
-              >
-                <Plus className="w-3.5 h-3.5 text-primary" />
-                <span>Añadir Ground Truth</span>
-              </Button>
-            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onOpenAddGroundTruth}
+              className="h-8 text-xs font-medium gap-1.5 border-border text-foreground hover:bg-muted rounded-md cursor-pointer"
+              title="Añadir un nuevo corpus Ground Truth compatible y recalcular métricas"
+            >
+              <Plus className="w-3.5 h-3.5 text-primary" />
+              <span>Añadir Ground Truth</span>
+            </Button>
           </div>
         )}
       </div>

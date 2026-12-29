@@ -17,6 +17,10 @@ import {
   deleteExperimentModel,
   deleteExperiment,
   renameExperiment,
+  createExperimentVersion,
+  reorderExperimentVersion,
+  detachExperiment,
+  attachExperiment,
   fetchDatasetShares,
   fetchExperimentShares,
   revokeExperimentShare,
@@ -55,10 +59,19 @@ import {
   LayoutTemplate,
   Plug,
   Pencil,
+  GitCompare,
+  ChartNoAxesCombined,
+  GitBranchPlus,
+  GitMerge,
+  Link2,
+  Unlink,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 import { DashboardDatasetsModal } from "./DashboardDatasetsModal";
 import { DashboardConnectionsModal } from "./DashboardConnectionsModal";
 import { SharedAccessModal } from "./SharedAccessModal";
+import { CompareExperimentsModal } from "./PaperToolsModals";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import {
@@ -94,6 +107,7 @@ interface ExperimentDashboardProps {
   onNewFromTemplate?: () => void;
   onNewTemplate?: () => void;
   onUseAsTemplate?: (exp: ExperimentSummary) => void;
+  onCreateVersion?: (exp: ExperimentSummary) => void;
   onInspectExperimentResults: (exp: ExperimentDetail) => void;
   availableModels: ModelCatalogItem[];
   openDatasetsSignal?: number;
@@ -106,6 +120,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
   onNewFromTemplate,
   onNewTemplate,
   onUseAsTemplate,
+  onCreateVersion,
   onInspectExperimentResults,
   availableModels,
   openDatasetsSignal = 0,
@@ -122,6 +137,13 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
   const [showCreateMenu, setShowCreateMenu] = useState<boolean>(false);
   const [showDatasetsModal, setShowDatasetsModal] = useState<boolean>(false);
   const [showConnectionsModal, setShowConnectionsModal] = useState<boolean>(false);
+  const [showCompareModal, setShowCompareModal] = useState<boolean>(false);
+  const [compareContext, setCompareContext] = useState<{ datasetId: string; familyId: string } | null>(null);
+  const [collapsedFamilies, setCollapsedFamilies] = useState<Record<string, boolean>>({});
+  const [focusedVersionByFamily, setFocusedVersionByFamily] = useState<Record<string, string>>({});
+  const [branchSourceCandidates, setBranchSourceCandidates] = useState<ExperimentSummary[] | null>(null);
+  const [attachTargetExp, setAttachTargetExp] = useState<ExperimentSummary | null>(null);
+  const [attaching, setAttaching] = useState<boolean>(false);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [selectedRetryModels, setSelectedRetryModels] = useState<Record<string, string[]>>({});
   const [dashboardError, setDashboardError] = useState<string | null>(null);
@@ -197,6 +219,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
     }
   };
 
+
   // Handle Resume
   const handleResume = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -213,6 +236,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
     }
   };
 
+
   // Handle Retry Failed Samples (supports selective modelIds)
   const handleRetryFailed = async (id: string, modelIds: string[] | undefined, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -227,6 +251,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
       setActionLoadingId(null);
     }
   };
+
 
   const handleToggleOmitModel = async (
     expId: string,
@@ -246,6 +271,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
       setActionLoadingId(null);
     }
   };
+
 
   const handleDeleteModel = (
     expId: string,
@@ -293,6 +319,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
     }
   };
 
+
   // Handle Delete
   const handleDelete = (exp: ExperimentSummary, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -317,6 +344,85 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
       setDashboardError(err?.message || t("common.error"));
     } finally {
       setDeletingExp(false);
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleCreateVersion = async (exp: ExperimentSummary, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (onCreateVersion) {
+      onCreateVersion(exp);
+      return;
+    }
+    setActionLoadingId(exp.id);
+    setDashboardError(null);
+    setDashboardFeedback(null);
+    try {
+      const created = await createExperimentVersion(exp.id);
+      await loadExperimentsList();
+      setDashboardFeedback(
+        `Nueva versión creada: ${created.name} (v${created.version_number || 1}).`
+      );
+      if (onUseAsTemplate) {
+        onUseAsTemplate(created);
+      }
+    } catch (err: any) {
+      setDashboardError(err?.message || "No se pudo crear la nueva versión.");
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+
+  const handleReorderVersion = async (
+    exp: ExperimentSummary,
+    direction: "up" | "down",
+    e: React.MouseEvent
+  ) => {
+    e.stopPropagation();
+    setActionLoadingId(exp.id);
+    setDashboardError(null);
+    try {
+      await reorderExperimentVersion(exp.id, { direction });
+      await loadExperimentsList();
+    } catch (err: any) {
+      setDashboardError(err?.message || "No se pudo reordenar la versión.");
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleDetach = async (exp: ExperimentSummary, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setActionLoadingId(exp.id);
+    setDashboardError(null);
+    setDashboardFeedback(null);
+    try {
+      await detachExperiment(exp.id);
+      await loadExperimentsList();
+      setDashboardFeedback("Subexperimento convertido en experimento individual.");
+    } catch (err: any) {
+      setDashboardError(err?.message || "No se pudo desvincular el subexperimento.");
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleConfirmAttach = async (parentId: string) => {
+    if (!attachTargetExp) return;
+    setAttaching(true);
+    setActionLoadingId(attachTargetExp.id);
+    setDashboardError(null);
+    setDashboardFeedback(null);
+    try {
+      await attachExperiment(attachTargetExp.id, parentId);
+      setAttachTargetExp(null);
+      await loadExperimentsList();
+      setDashboardFeedback("Experimento añadido como subexperimento al final del grupo.");
+    } catch (err: any) {
+      setDashboardError(err?.message || "No se pudo convertir en subexperimento.");
+    } finally {
+      setAttaching(false);
       setActionLoadingId(null);
     }
   };
@@ -590,6 +696,20 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
             >
               <Plug className="w-3.5 h-3.5 text-primary shrink-0" />
               <span>Gestionar Conexiones</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              id="btn-compare-experiments"
+              onClick={() => {
+                setCompareContext(null);
+                setShowCompareModal(true);
+              }}
+              className="h-9 w-full justify-start px-3.5 text-xs font-semibold border-border bg-card hover:bg-muted text-foreground gap-1.5 rounded-sm cursor-pointer transition-colors"
+            >
+              <GitCompare className="w-3.5 h-3.5 text-primary shrink-0" />
+              <span>Comparar / Estabilidad</span>
             </Button>
           </div>
         </div>
@@ -888,7 +1008,10 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
           return { totalRows, completedModelsCount, overallProgressPct };
         };
 
-        const renderExperimentRow = (exp: ExperimentSummary) => {
+        const renderExperimentRow = (
+          exp: ExperimentSummary,
+          groupCtx?: { parentSamples: number }
+        ) => {
             const isProcessing = exp.status === "running";
             const isPaused = exp.status === "paused";
             const isQueued = exp.status === "queued";
@@ -926,6 +1049,46 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                           <Users className="w-3.5 h-3.5" />
                         </button>
                       )}
+                      {(() => {
+                        const famId = exp.parent_experiment_id || exp.id;
+                        const executedMembers = experiments
+                          .filter(
+                            (x) =>
+                              (x.parent_experiment_id || x.id) === famId &&
+                              x.status !== "draft"
+                          )
+                          .sort((a, b) => (a.version_number || 1) - (b.version_number || 1));
+                        const execIdx = executedMembers.findIndex((x) => x.id === exp.id);
+                        const canEditOrder =
+                          exp.status !== "draft" &&
+                          executedMembers.length > 1 &&
+                          execIdx >= 0 &&
+                          (!exp.is_shared || exp.share_mode === "edit") &&
+                          !demoExperiments;
+                        if (!canEditOrder) return null;
+                        return (
+                          <span className="inline-flex items-center shrink-0">
+                            <button
+                              type="button"
+                              disabled={execIdx <= 0 || isActionLoading}
+                              onClick={(e) => handleReorderVersion(exp, "up", e)}
+                              title="Subir posición de este subexperimento"
+                              className="p-0.5 rounded-xs text-muted-foreground hover:text-primary disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              <ArrowUp className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={execIdx >= executedMembers.length - 1 || isActionLoading}
+                              onClick={(e) => handleReorderVersion(exp, "down", e)}
+                              title="Bajar posición de este subexperimento"
+                              className="p-0.5 rounded-xs text-muted-foreground hover:text-primary disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              <ArrowDown className="w-3 h-3" />
+                            </button>
+                          </span>
+                        );
+                      })()}
                       <h3 className="font-serif font-bold text-base text-foreground group-hover:text-primary transition-colors">
                         {exp.name}
                       </h3>
@@ -969,12 +1132,16 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
 
                     {/* Metadata chips */}
                     <div className="flex flex-wrap items-center gap-2 text-xs pt-0.5">
-                      <span className="flex items-center gap-1 text-muted-foreground text-[11px]">
-                        <Layers className="w-3 h-3 text-muted-foreground" />
-                        <span>Dataset: <strong className="text-foreground">{exp.dataset_name || exp.dataset_id}</strong></span>
-                      </span>
+                      {!groupCtx && (
+                        <>
+                          <span className="flex items-center gap-1 text-muted-foreground text-[11px]">
+                            <Layers className="w-3 h-3 text-muted-foreground" />
+                            <span>Dataset: <strong className="text-foreground">{exp.dataset_name || exp.dataset_id}</strong></span>
+                          </span>
 
-                      <span className="text-border">&bull;</span>
+                          <span className="text-border">&bull;</span>
+                        </>
+                      )}
 
                       <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-[11px] w-full min-w-0">
                         <Bot className="w-3 h-3 text-muted-foreground shrink-0" />
@@ -1122,11 +1289,41 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                         </div>
                       </div>
 
-                      <span className="text-border">&bull;</span>
-
-                      <span className="text-[11px] text-muted-foreground font-mono">
-                        {t("common.samples")}: <strong className="text-foreground">{exp.total_samples || exp.sample_size}</strong>
-                      </span>
+                      {(() => {
+                        const rowSamples = exp.total_samples || exp.sample_size;
+                        if (groupCtx) {
+                          const delta = rowSamples - groupCtx.parentSamples;
+                          if (delta === 0) return null;
+                          const sign = delta > 0 ? `+${delta}` : `${delta}`;
+                          return (
+                            <>
+                              <span className="text-border">&bull;</span>
+                              <span className="text-[11px] text-muted-foreground font-mono">
+                                {t("common.samples")}:{" "}
+                                <strong className="text-foreground">{rowSamples}</strong>{" "}
+                                <span
+                                  className={
+                                    delta > 0
+                                      ? "text-primary font-semibold"
+                                      : "text-amber-700 dark:text-amber-400 font-semibold"
+                                  }
+                                >
+                                  ({sign})
+                                </span>
+                              </span>
+                            </>
+                          );
+                        }
+                        return (
+                          <>
+                            <span className="text-border">&bull;</span>
+                            <span className="text-[11px] text-muted-foreground font-mono">
+                              {t("common.samples")}:{" "}
+                              <strong className="text-foreground">{rowSamples}</strong>
+                            </span>
+                          </>
+                        );
+                      })()}
                     </div>
 
                     {/* Model Error Summary Banner (when completed/failed with partial or total model errors) */}
@@ -1470,21 +1667,66 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                       </Button>
                     )}
 
-                    {/* Use Template Button (strictly for saved templates) */}
-                    {onUseAsTemplate && exp.status === "draft" && (
+                    {/* Use Template Button (for standalone templates) OR Configure Subexperiment (for draft child versions) */}
+                    {exp.status === "draft" && (exp.parent_experiment_id ? Boolean(onCreateVersion) : Boolean(onUseAsTemplate)) && (
                       <Button
                         type="button"
                         variant="default"
                         size="sm"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onUseAsTemplate(exp);
+                          if (exp.parent_experiment_id && onCreateVersion) {
+                            const famId = exp.parent_experiment_id;
+                            const executed = experiments
+                              .filter(
+                                (x) =>
+                                  (x.parent_experiment_id || x.id) === famId &&
+                                  x.status !== "draft"
+                              )
+                              .sort((a, b) => (a.version_number || 1) - (b.version_number || 1));
+                            if (executed.length >= 2) {
+                              setBranchSourceCandidates(executed);
+                            } else {
+                              onCreateVersion(executed[0] || exp);
+                            }
+                          } else if (onUseAsTemplate) {
+                            onUseAsTemplate(exp);
+                          }
                         }}
                         className="h-9 sm:h-7 px-2.5 text-xs font-medium gap-1.5 rounded-md transition-all duration-150 bg-primary text-primary-foreground hover:bg-primary/90"
-                        title={t("templates.modalDesc")}
+                        title={
+                          exp.parent_experiment_id
+                            ? "Configurar y lanzar este subexperimento"
+                            : t("templates.modalDesc")
+                        }
                       >
-                        <FileCode className="w-3 h-3" />
-                        <span>{t("templates.useTemplate")}</span>
+                        {exp.parent_experiment_id ? (
+                          <>
+                            <Play className="w-3 h-3" />
+                            <span>Configurar y lanzar</span>
+                          </>
+                        ) : (
+                          <>
+                            <FileCode className="w-3 h-3" />
+                            <span>{t("templates.useTemplate")}</span>
+                          </>
+                        )}
+                      </Button>
+                    )}
+
+                    {/* Create New Subexperiment Button (only on standalone root experiments; multi-version families use the header button) */}
+                    {exp.status !== "draft" && !demoExperiments && !exp.parent_experiment_id && experiments.filter((x) => (x.parent_experiment_id || x.id) === exp.id).length <= 1 && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Nuevo subexperimento"
+                        disabled={isActionLoading}
+                        onClick={(e) => handleCreateVersion(exp, e)}
+                        className="h-9 w-9 sm:h-7 sm:w-7 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-md transition-all duration-150"
+                        title="Crear subexperimento a partir de este experimento"
+                      >
+                        <GitBranchPlus className="w-3.5 h-3.5" />
                       </Button>
                     )}
 
@@ -1500,7 +1742,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                       className="h-9 w-9 sm:h-7 sm:w-7 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-all duration-150"
                       title={exp.status === "completed" ? t("dashboard.viewMetrics") : t("dashboard.liveMonitor")}
                     >
-                      <Eye className="w-3.5 h-3.5" />
+                      <ChartNoAxesCombined className="w-3.5 h-3.5" />
                     </Button>
 
                     {/* Pending Share Accept/Reject OR Share Experiment Button (after Ver Métricas, before Trash) */}
@@ -1559,6 +1801,57 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                       )
                     )}
 
+                    {/* Link / Unlink Subexperiment Button (between Share and Delete) */}
+                    {exp.status !== "draft" && !demoExperiments && (() => {
+                      const canEditLink = !exp.is_shared || exp.share_mode === "edit";
+                      if (groupCtx) {
+                        return (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label="Desvincular subexperimento"
+                            disabled={isActionLoading || !canEditLink}
+                            onClick={(e) => handleDetach(exp, e)}
+                            className="h-9 w-9 sm:h-7 sm:w-7 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-md transition-all duration-150 disabled:opacity-35 disabled:cursor-not-allowed"
+                            title="Desvincular y convertir en experimento individual"
+                          >
+                            <Unlink className="w-3.5 h-3.5" />
+                          </Button>
+                        );
+                      }
+                      const sameDatasetRoots = experiments.filter(
+                        (x) =>
+                          x.status !== "draft" &&
+                          x.id !== exp.id &&
+                          !x.parent_experiment_id &&
+                          x.dataset_id === exp.dataset_id
+                      );
+                      const canAttach = canEditLink && sameDatasetRoots.length > 0;
+                      return (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label="Convertir en subexperimento"
+                          disabled={isActionLoading || !canAttach}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (!canAttach) return;
+                            setAttachTargetExp(exp);
+                          }}
+                          className="h-9 w-9 sm:h-7 sm:w-7 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-md transition-all duration-150 disabled:opacity-35 disabled:cursor-not-allowed"
+                          title={
+                            canAttach
+                              ? "Convertir en subexperimento de otro experimento con el mismo dataset"
+                              : "No hay otros experimentos con el mismo dataset para vincular"
+                          }
+                        >
+                          <Link2 className="w-3.5 h-3.5" />
+                        </Button>
+                      );
+                    })()}
+
                     {/* Delete Button */}
                     <Button
                       type="button"
@@ -1584,12 +1877,409 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
             : statusFilter === "draft"
             ? []
             : experiments.filter((e) => e.status === statusFilter);
+
+        // Identify families that have at least 1 non-draft member (so draft subexperiments
+        // created with "Nueva versión" stay nested inside their parent experiment instead
+        // of floating separately in the Templates catalog).
+        const familyMembersMap = new Map<string, ExperimentSummary[]>();
+        for (const e of experiments) {
+          const fid = e.parent_experiment_id || e.id;
+          const list = familyMembersMap.get(fid) || [];
+          list.push(e);
+          familyMembersMap.set(fid, list);
+        }
+        for (const list of familyMembersMap.values()) {
+          list.sort((a, b) => {
+            const aDraft = a.status === "draft" ? 1 : 0;
+            const bDraft = b.status === "draft" ? 1 : 0;
+            if (aDraft !== bDraft) return aDraft - bDraft;
+            return (a.version_number || 1) - (b.version_number || 1);
+          });
+        }
+
+        const activeFamilyIds = new Set<string>();
+        const experimentFamilies: { familyId: string; members: ExperimentSummary[] }[] = [];
+        for (const e of nonDraftExperiments) {
+          const fid = e.parent_experiment_id || e.id;
+          if (activeFamilyIds.has(fid)) continue;
+          activeFamilyIds.add(fid);
+          experimentFamilies.push({
+            familyId: fid,
+            members: familyMembersMap.get(fid) || [e],
+          });
+        }
+
         const templateExperiments =
           statusFilter === "all" || statusFilter === "draft"
-            ? experiments.filter((e) => e.status === "draft")
+            ? experiments.filter((e) => {
+                if (e.status !== "draft") return false;
+                const fid = e.parent_experiment_id || e.id;
+                // Hide draft subexperiments from Templates when their parent family is shown in Registro I
+                return statusFilter === "draft" || !activeFamilyIds.has(fid);
+              })
             : [];
 
-        if (nonDraftExperiments.length === 0 && templateExperiments.length === 0) {
+        const nodeStatusClasses = (status: string) => {
+          if (status === "completed")
+            return "bg-primary text-primary-foreground border-primary";
+          if (status === "running")
+            return "bg-card text-primary border-primary ring-2 ring-primary/25";
+          if (status === "paused")
+            return "bg-card text-amber-700 dark:text-amber-300 border-amber-600";
+          if (status === "failed" || status === "cancelled")
+            return "bg-card text-destructive border-destructive";
+          if (status === "queued")
+            return "bg-card text-foreground border-foreground/50";
+          return "bg-card text-muted-foreground border-dashed border-muted-foreground/60";
+        };
+
+        const renderFamilyGroup = (family: { familyId: string; members: ExperimentSummary[] }) => {
+          const { familyId, members } = family;
+          if (members.length <= 1) {
+            return (
+              <div
+                key={familyId}
+                className="relative pl-10 sm:pl-12 bg-card"
+              >
+                <span
+                  aria-hidden="true"
+                  title="Experimento sin subexperimentos"
+                  className="absolute left-5 sm:left-6 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 inline-flex items-center justify-center w-6 h-6 rounded-full bg-card border border-border/70 text-muted-foreground/45"
+                >
+                  <GitMerge className="w-3.5 h-3.5" />
+                </span>
+                {renderExperimentRow(members[0])}
+              </div>
+            );
+          }
+
+          const root = members[0];
+          const isCollapsed = Boolean(collapsedFamilies[familyId]);
+          const focusedId = focusedVersionByFamily[familyId] || null;
+          const visibleMembers = focusedId
+            ? members.filter((m) => m.id === focusedId)
+            : members;
+
+          return (
+            <div
+              key={familyId}
+              className="bg-card"
+            >
+              {/* Parent Experiment Header — mirrors standalone row layout */}
+              <div className="relative pl-10 sm:pl-12 pr-4 sm:pr-5 py-4 bg-card border-b border-border/60 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                {/* Vertical stem connecting the GitMerge icon straight into the subexperiments trunk */}
+                {!isCollapsed && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-5 sm:left-6 top-1/2 bottom-0 w-[2px] bg-primary/45 -translate-x-1/2"
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCollapsedFamilies((prev) => ({
+                      ...prev,
+                      [familyId]: !prev[familyId],
+                    }))
+                  }
+                  title={isCollapsed ? "Expandir subexperimentos" : "Contraer subexperimentos"}
+                  className="absolute left-5 sm:left-6 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 inline-flex items-center justify-center w-6 h-6 rounded-full bg-primary border-2 border-primary text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer"
+                >
+                  <GitMerge className="w-3.5 h-3.5" />
+                </button>
+
+                {/* Left Column: Title, rename, count badge, dataset chip (matches standalone row) */}
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCollapsedFamilies((prev) => ({
+                          ...prev,
+                          [familyId]: !prev[familyId],
+                        }))
+                      }
+                      className="inline-flex items-center gap-1.5 text-left cursor-pointer group"
+                      title={isCollapsed ? "Expandir subexperimentos" : "Contraer subexperimentos"}
+                    >
+                      <span className="font-serif font-bold text-base text-foreground group-hover:text-primary transition-colors">
+                        {root.name}
+                      </span>
+                    </button>
+                    {(!root.is_shared || root.share_mode === "edit") && !demoExperiments && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRenameTarget(root);
+                          setRenameInput(root.name);
+                          setRenameError(null);
+                        }}
+                        title="Cambiar nombre del experimento raíz"
+                        className="inline-flex items-center justify-center p-1 -ml-1 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors cursor-pointer shrink-0"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <Badge
+                      variant="secondary"
+                      className="font-mono text-[10px] px-1.5 py-0 border border-border bg-muted/40 text-muted-foreground rounded-sm"
+                    >
+                      {members.length} subexperimentos
+                    </Badge>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                    <span className="flex items-center gap-1">
+                      <Layers className="w-3 h-3 text-muted-foreground" />
+                      <span>
+                        Dataset: <strong className="text-foreground">{root.dataset_name || root.dataset_id}</strong>
+                      </span>
+                    </span>
+                    <span className="text-border">&bull;</span>
+                    <span className="font-mono">
+                      {t("common.samples")}:{" "}
+                      <strong className="text-foreground">{root.total_samples || root.sample_size}</strong>
+                    </span>
+                  </div>
+                </div>
+
+                {/* Right Column: Connected node rail on top, actions below (matches standalone row) */}
+                <div className="flex flex-col items-start lg:items-end justify-between gap-2 shrink-0 pt-2 lg:pt-0 border-t border-border/50 lg:border-t-0">
+                  <div className="flex items-center flex-wrap gap-y-2 py-0.5">
+                    {focusedId && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFocusedVersionByFamily((prev) => {
+                            const next = { ...prev };
+                            delete next[familyId];
+                            return next;
+                          })
+                        }
+                        className="mr-3 text-[10px] font-mono text-primary hover:underline cursor-pointer whitespace-nowrap"
+                      >
+                        Mostrar todos
+                      </button>
+                    )}
+                    {(() => {
+                      const total = members.length;
+                      const MAX_RAIL_NODES = 7;
+                      const focusedIdx = focusedId
+                        ? Math.max(0, members.findIndex((x) => x.id === focusedId))
+                        : 0;
+                      const showIdx = new Set<number>();
+                      if (total <= MAX_RAIL_NODES) {
+                        for (let i = 0; i < total; i++) showIdx.add(i);
+                      } else {
+                        showIdx.add(0);
+                        showIdx.add(total - 1);
+                        const start = Math.max(1, focusedIdx - 1);
+                        const end = Math.min(total - 2, focusedIdx + 1);
+                        for (let i = start; i <= end; i++) showIdx.add(i);
+                        if (focusedIdx <= 2) {
+                          showIdx.add(1);
+                          showIdx.add(2);
+                          showIdx.add(3);
+                        } else if (focusedIdx >= total - 3) {
+                          showIdx.add(total - 2);
+                          showIdx.add(total - 3);
+                          showIdx.add(total - 4);
+                        }
+                      }
+                      const sortedIdx = Array.from(showIdx).sort((a, b) => a - b);
+                      return sortedIdx.map((origIdx, renderPos) => {
+                        const m = members[origIdx];
+                        const pos = origIdx + 1;
+                        const prevIdx = renderPos > 0 ? sortedIdx[renderPos - 1] : null;
+                        const hasGap = prevIdx !== null && origIdx - prevIdx > 1;
+                        const isFocused = focusedId === m.id;
+                        const isDimmed = Boolean(focusedId && !isFocused);
+                        return (
+                          <React.Fragment key={m.id}>
+                            {renderPos > 0 && hasGap ? (
+                              <span
+                                aria-hidden="true"
+                                className="inline-flex items-center px-1.5 font-mono text-[11px] font-bold text-primary/60 select-none shrink-0"
+                                title={`Saltando ${origIdx - prevIdx! - 1} subexperimentos`}
+                              >
+                                …
+                              </span>
+                            ) : renderPos > 0 ? (
+                              <span
+                                aria-hidden="true"
+                                className="inline-block w-5 sm:w-7 h-[2px] bg-primary/45 mx-0.5 shrink-0"
+                              />
+                            ) : null}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isCollapsed) {
+                                  setCollapsedFamilies((prev) => ({ ...prev, [familyId]: false }));
+                                }
+                                setFocusedVersionByFamily((prev) =>
+                                  prev[familyId] === m.id
+                                    ? { ...prev, [familyId]: "" }
+                                    : { ...prev, [familyId]: m.id }
+                                );
+                              }}
+                              title={`#${pos} · ${m.name} (${m.status}) — clic para filtrar/ver`}
+                              className={`inline-flex items-center justify-center w-6 h-6 rounded-full border-2 font-mono text-[10px] font-bold shrink-0 cursor-pointer transition-all ${nodeStatusClasses(
+                                m.status
+                              )} ${
+                                isFocused
+                                  ? "ring-2 ring-primary/40 ring-offset-2 ring-offset-card"
+                                  : isDimmed
+                                  ? "opacity-45 hover:opacity-100"
+                                  : "hover:ring-2 hover:ring-primary/25 hover:ring-offset-1 hover:ring-offset-card"
+                              }`}
+                            >
+                              {pos}
+                            </button>
+                          </React.Fragment>
+                        );
+                      });
+                    })()}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-1.5">
+                    {/* Nuevo subexperimento (GitBranchPlus) */}
+                    {!demoExperiments && onCreateVersion && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Nuevo subexperimento"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const executed = members.filter((x) => x.status !== "draft");
+                          if (executed.length <= 1) {
+                            onCreateVersion(executed[0] || root);
+                          } else {
+                            setBranchSourceCandidates(executed);
+                          }
+                        }}
+                        className="h-9 w-9 sm:h-7 sm:w-7 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-md transition-all duration-150"
+                        title="Crear un nuevo subexperimento partiendo de la configuración del raíz o de uno ya ejecutado"
+                      >
+                        <GitBranchPlus className="w-3.5 h-3.5" />
+                      </Button>
+                    )}
+
+                    {/* Comparar (Eye) */}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Comparar subexperimentos"
+                      disabled={members.filter((x) => x.status === "completed").length < 2}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCompareContext({ datasetId: root.dataset_id, familyId });
+                        setShowCompareModal(true);
+                      }}
+                      className="h-9 w-9 sm:h-7 sm:w-7 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-all duration-150 disabled:opacity-35"
+                      title={
+                        members.filter((x) => x.status === "completed").length >= 2
+                          ? "Comparar subexperimentos completados de este grupo"
+                          : "Necesitas al menos 2 subexperimentos completados para comparar"
+                      }
+                    >
+                      <ChartNoAxesCombined className="w-3.5 h-3.5" />
+                    </Button>
+
+                    {/* Compartir (Share2) */}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Compartir"
+                      disabled={Boolean(root.is_shared)}
+                      onClick={(e) => {
+                        if (root.is_shared) return;
+                        handleOpenShareExp(root, e);
+                      }}
+                      className={`h-9 w-9 sm:h-7 sm:w-7 rounded-md transition-all duration-150 ${
+                        root.is_shared
+                          ? "text-muted-foreground/40 cursor-not-allowed"
+                          : "text-muted-foreground hover:text-primary hover:bg-primary/10"
+                      }`}
+                      title={t("dashboardDatasets.share")}
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                    </Button>
+
+                    {/* Link disabled on experiments that already have subexperiments */}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="No se puede convertir en subexperimento"
+                      disabled
+                      className="h-9 w-9 sm:h-7 sm:w-7 text-muted-foreground/40 rounded-md opacity-35 cursor-not-allowed"
+                      title="Un experimento que tiene subexperimentos no puede convertirse en subexperimento"
+                    >
+                      <Link2 className="w-3.5 h-3.5" />
+                    </Button>
+
+                    {/* Eliminar (Trash2) */}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Eliminar"
+                      onClick={(e) => handleDelete(root, e)}
+                      className="h-9 w-9 sm:h-7 sm:w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md transition-all duration-150"
+                      title={t("dashboard.deleteExpTitle")}
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </Button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Nested Subexperiments Tree */}
+              {!isCollapsed && (
+                <div className="divide-y divide-border/60 bg-muted/15">
+                  {visibleMembers.map((m, idx) => {
+                    const fullIdx = members.findIndex((x) => x.id === m.id);
+                    const pos = fullIdx >= 0 ? fullIdx + 1 : idx + 1;
+                    const isLast = idx === visibleMembers.length - 1;
+                    return (
+                      <div key={m.id} className="relative pl-10 sm:pl-12">
+                        {/* Vertical GitHub-style trunk line */}
+                        <span
+                          aria-hidden="true"
+                          className={`absolute left-5 sm:left-6 top-0 w-[2px] bg-primary/45 -translate-x-1/2 ${
+                            isLast ? "h-1/2" : "h-full"
+                          }`}
+                        />
+                        {/* Horizontal branch connector */}
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-5 sm:left-6 top-1/2 w-3 sm:w-4 h-[2px] bg-primary/45 -translate-y-1/2"
+                        />
+                        {/* Node circle on trunk */}
+                        <span
+                          aria-hidden="true"
+                          className={`absolute left-5 sm:left-6 top-1/2 -translate-x-1/2 -translate-y-1/2 inline-flex items-center justify-center w-5 h-5 rounded-full border-2 font-mono text-[9px] font-bold z-10 ${nodeStatusClasses(
+                            m.status
+                          )}`}
+                        >
+                          {pos}
+                        </span>
+                        {renderExperimentRow(m, {
+                          parentSamples: root.total_samples || root.sample_size,
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        };
+
+        if (experimentFamilies.length === 0 && templateExperiments.length === 0) {
           return (
             <Card className="p-10 text-center bg-card border border-border rounded-sm">
               <p className="text-xs text-muted-foreground font-mono">
@@ -1601,7 +2291,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
 
         return (
           <div className="space-y-6">
-            {nonDraftExperiments.length > 0 && (
+            {experimentFamilies.length > 0 && (
               <div className="space-y-4">
                 <div className="px-1">
                   <h2 className="font-serif text-base font-bold text-foreground">
@@ -1609,8 +2299,8 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                     <span>{t("dashboard.catalogTitle")}</span>
                   </h2>
                 </div>
-                <div className="border-t-2 border-b-2 border-foreground divide-y divide-border bg-card border-x border-x-border">
-                  {nonDraftExperiments.map(renderExperimentRow)}
+                <div className="border-y-[3px] border-primary divide-y divide-dashed divide-primary/45 bg-card">
+                  {experimentFamilies.map(renderFamilyGroup)}
                 </div>
               </div>
             )}
@@ -1623,8 +2313,8 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                     <span>Catálogo de Plantillas</span>
                   </h2>
                 </div>
-                <div className="border-t-2 border-b-2 border-foreground divide-y divide-border bg-card border-x border-x-border">
-                  {templateExperiments.map(renderExperimentRow)}
+                <div className="border-y-[3px] border-primary divide-y divide-dashed divide-primary/45 bg-card">
+                  {templateExperiments.map((exp) => renderExperimentRow(exp))}
                 </div>
               </div>
             )}
@@ -2202,6 +2892,147 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
               </Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <CompareExperimentsModal
+        open={showCompareModal}
+        onClose={() => {
+          setShowCompareModal(false);
+          setCompareContext(null);
+        }}
+        experiments={experiments}
+        initialDatasetId={compareContext?.datasetId || null}
+        initialFamilyId={compareContext?.familyId || null}
+      />
+
+      {/* Attach standalone experiment as subexperiment modal */}
+      <Dialog
+        open={Boolean(attachTargetExp)}
+        onOpenChange={(open) => !open && setAttachTargetExp(null)}
+      >
+        <DialogContent className="sm:max-w-md bg-card border-border rounded-sm shadow-none">
+          <DialogHeader className="border-b border-border pb-3">
+            <DialogTitle className="font-serif text-base font-bold text-foreground flex items-center gap-2">
+              <Link2 className="w-4 h-4 text-primary" />
+              <span>Convertir en subexperimento</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Elige el experimento padre (con el mismo dataset) al que se añadirá{" "}
+              <strong className="text-foreground">{attachTargetExp?.name}</strong> en la última posición.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5 max-h-64 overflow-y-auto py-1">
+            {attachTargetExp &&
+              experiments
+                .filter(
+                  (x) =>
+                    x.status !== "draft" &&
+                    x.id !== attachTargetExp.id &&
+                    !x.parent_experiment_id &&
+                    x.dataset_id === attachTargetExp.dataset_id
+                )
+                .map((parent) => {
+                  const famCount = experiments.filter(
+                    (m) => (m.parent_experiment_id || m.id) === parent.id
+                  ).length;
+                  return (
+                    <button
+                      key={parent.id}
+                      type="button"
+                      disabled={attaching}
+                      onClick={() => handleConfirmAttach(parent.id)}
+                      className="w-full flex items-center justify-between gap-3 p-2.5 rounded-sm border border-border bg-background hover:border-primary hover:bg-primary/5 text-left transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-foreground truncate">
+                          {parent.name}
+                        </div>
+                        <div className="text-[10px] font-mono text-muted-foreground">
+                          {parent.dataset_name || parent.dataset_id} · {famCount}{" "}
+                          {famCount === 1 ? "ejecución" : "subexperimentos"}
+                        </div>
+                      </div>
+                      <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-sm border border-primary/40 bg-primary/5 text-primary font-mono text-[10px] font-semibold shrink-0">
+                        Pos. {famCount + 1}
+                      </span>
+                    </button>
+                  );
+                })}
+          </div>
+          <div className="flex justify-end pt-2 border-t border-border">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={attaching}
+              onClick={() => setAttachTargetExp(null)}
+              className="h-8 text-xs rounded-sm border-border"
+            >
+              {t("common.cancel")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Choose source subexperiment when branching from a family with >= 2 executed runs */}
+      <Dialog
+        open={Boolean(branchSourceCandidates)}
+        onOpenChange={(open) => !open && setBranchSourceCandidates(null)}
+      >
+        <DialogContent className="sm:max-w-md bg-card border-border rounded-sm shadow-none">
+          <DialogHeader className="border-b border-border pb-3">
+            <DialogTitle className="font-serif text-base font-bold text-foreground flex items-center gap-2">
+              <GitBranchPlus className="w-4 h-4 text-primary" />
+              <span>Nuevo subexperimento</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Elige de qué subexperimento ya ejecutado quieres heredar la configuración inicial (prompt, dataset, modelos y parámetros).
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5 max-h-64 overflow-y-auto py-1">
+            {(branchSourceCandidates || []).map((cand, idx) => {
+              const pos = idx + 1;
+              const modelCount = (cand.model_ids || []).length;
+              return (
+                <button
+                  key={cand.id}
+                  type="button"
+                  onClick={() => {
+                    setBranchSourceCandidates(null);
+                    onCreateVersion?.(cand);
+                  }}
+                  className="w-full flex items-center gap-3 p-2.5 rounded-sm border border-border bg-background hover:border-primary hover:bg-primary/5 text-left transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-primary text-primary-foreground font-mono text-[10px] font-bold shrink-0">
+                    {pos}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-foreground truncate">
+                      {cand.name}
+                    </div>
+                    <div className="text-[10px] font-mono text-muted-foreground">
+                      {modelCount} {modelCount === 1 ? "modelo" : "modelos"} ·{" "}
+                      {cand.created_at
+                        ? new Date(cand.created_at).toLocaleDateString("es-ES")
+                        : cand.id}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex justify-end pt-2 border-t border-border">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setBranchSourceCandidates(null)}
+              className="h-8 text-xs rounded-sm border-border"
+            >
+              {t("common.cancel")}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

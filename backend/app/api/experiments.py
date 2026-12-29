@@ -5,6 +5,7 @@ import io
 import re
 import shutil
 import zipfile
+from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Dict, Any, Tuple
 from pydantic import BaseModel
@@ -54,6 +55,45 @@ def _get_accessible_experiment(
     if require_edit and share.share_mode == "view":
         raise HTTPException(status_code=403, detail="Este experimento está compartido contigo en modo solo lectura")
     return exp, share
+
+
+def _get_family_members(exp: Experiment, db: Session) -> tuple[str, List[Experiment]]:
+    """Returns (root_id, sorted list of all experiments in this version family)."""
+    root_id = exp.parent_experiment_id or exp.id
+    members = (
+        db.query(Experiment)
+        .filter((Experiment.id == root_id) | (Experiment.parent_experiment_id == root_id))
+        .all()
+    )
+    members.sort(key=lambda e: (int(e.version_number or 1), e.created_at or datetime.min, e.id))
+    return root_id, members
+
+
+def _clean_eval_spec_for_clone(eval_spec: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Copies experiment configuration while stripping transient runtime/execution keys."""
+    if not isinstance(eval_spec, dict):
+        return {}
+    skip_keys = {
+        "_runtime_phase",
+        "_current_row",
+        "_retry_runtime",
+        "omitted_models",
+        "permanent_failed_models",
+    }
+    return {k: v for k, v in eval_spec.items() if k not in skip_keys}
+
+
+def _reindex_family(members: List[Experiment], promote_root: bool = False) -> None:
+    """Assigns contiguous 1..N version_number positions; promotes members[0] if needed."""
+    if not members:
+        return
+    if promote_root:
+        new_root = members[0]
+        new_root.parent_experiment_id = None
+        for other in members[1:]:
+            other.parent_experiment_id = new_root.id
+    for idx, m in enumerate(members, start=1):
+        m.version_number = idx
 
 
 @router.get("", response_model=List[ExperimentSummary])
@@ -146,12 +186,30 @@ async def create_experiment(
     if auto_start and not req.model_ids:
         raise HTTPException(status_code=400, detail="Debes seleccionar al menos un modelo para ejecutar el experimento.")
     exp_id = f"exp_{uuid.uuid4().hex[:8]}"
-    eval_spec_payload = dict(req.eval_spec or {})
+    eval_spec_payload = _clean_eval_spec_for_clone(req.eval_spec)
     if req.spec_columns:
         eval_spec_payload["spec_columns"] = list(req.spec_columns)
+
+    resolved_parent_id: Optional[str] = None
+    resolved_version_number = 1
+    if req.parent_experiment_id:
+        parent_exp, _ = _get_accessible_experiment(
+            req.parent_experiment_id, current_user, db, require_edit=False
+        )
+        if req.dataset_id != parent_exp.dataset_id:
+            raise HTTPException(
+                status_code=400,
+                detail="Un subexperimento debe usar obligatoriamente el mismo dataset que el experimento raíz.",
+            )
+        root_id, members = _get_family_members(parent_exp, db)
+        resolved_parent_id = root_id
+        resolved_version_number = len(members) + 1
+
     experiment = Experiment(
         id=exp_id,
         user_id=current_user.id,
+        parent_experiment_id=resolved_parent_id,
+        version_number=resolved_version_number,
         name=req.name,
         description=req.description or "",
         dataset_id=req.dataset_id,
@@ -1186,8 +1244,14 @@ async def delete_experiment(
     if exp.status == "running":
         await experiment_queue.cancel_experiment(experiment_id)
 
+    was_root = exp.parent_experiment_id is None
+    _, family_members = _get_family_members(exp, db)
+    remaining = [m for m in family_members if m.id != exp.id]
+
     db.query(ExperimentShare).filter(ExperimentShare.experiment_id == experiment_id).delete(synchronize_session=False)
     db.delete(exp)
+    if remaining:
+        _reindex_family(remaining, promote_root=was_root)
     db.commit()
     return {"message": "Experimento eliminado correctamente", "id": experiment_id}
 
@@ -1903,3 +1967,872 @@ def export_experiment_models_json(
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{zip_name}"'},
     )
+
+
+# ---------------------------------------------------------------------------
+# Paper-Readiness Suite: Reproducible Manifest, Deterministic Assertions,
+# Experiment A/B Comparison, and Multi-Run Intra-Model Self-Consistency
+# ---------------------------------------------------------------------------
+
+class AssertionRuleIn(BaseModel):
+    type: str
+    field: str
+    label: Optional[str] = None
+    allowed: Optional[List[str]] = None
+    when_field: Optional[str] = None
+    when_value: Optional[str] = None
+    value: Optional[int] = None
+    input_field: Optional[str] = None
+
+
+class AssertionsRequest(BaseModel):
+    rules: List[AssertionRuleIn]
+    model_ids: Optional[List[str]] = None
+
+
+class CompareExperimentsRequest(BaseModel):
+    experiment_ids: List[str]
+
+
+class SelfConsistencyRequest(BaseModel):
+    experiment_ids: List[str]
+    model_id: str
+    label_field: Optional[str] = None
+
+
+@router.get("/{experiment_id}/manifest")
+async def get_experiment_manifest(
+    experiment_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Exports a self-contained reproducible manifest JSON for academic reporting."""
+    import hashlib
+    import httpx
+    from datetime import datetime
+    from pathlib import Path
+    from backend.app.core.config import settings
+
+    exp, _ = _get_accessible_experiment(experiment_id, current_user, db, require_edit=False)
+    eval_spec = dict(exp.eval_spec or {})
+    # Never leak secrets/tokens inside the exported manifest
+    eval_spec.pop("ollama_api_key", None)
+
+    dataset_sha256: Optional[str] = None
+    if exp.dataset_id:
+        for base in (Path("/app/dataset"), Path("/app/uploads")):
+            if not base.exists():
+                continue
+            for candidate in base.rglob("*"):
+                if candidate.is_file() and exp.dataset_id in candidate.stem:
+                    try:
+                        h = hashlib.sha256()
+                        with open(candidate, "rb") as f:
+                            for chunk in iter(lambda: f.read(65536), b""):
+                                h.update(chunk)
+                        dataset_sha256 = h.hexdigest()
+                        break
+                    except Exception:
+                        pass
+            if dataset_sha256:
+                break
+
+    ollama_version: Optional[str] = None
+    ollama_url = str(eval_spec.get("ollama_url") or settings.default_ollama_url or "").strip().rstrip("/")
+    if ollama_url:
+        try:
+            async with httpx.AsyncClient(timeout=2.0) as client:
+                r = await client.get(f"{ollama_url}/api/version")
+                if r.status_code == 200:
+                    ollama_version = r.json().get("version")
+        except Exception:
+            pass
+
+    raw_results = exp.raw_results or {}
+    raw_counts = {
+        k: len(v) if isinstance(v, list) else 0
+        for k, v in raw_results.items()
+    }
+
+    manifest = {
+        "schema_version": "calibrai-manifest/1.0",
+        "calibrai_version": "1.0.0",
+        "generated_at": datetime.utcnow().isoformat() + "Z",
+        "experiment": {
+            "id": exp.id,
+            "name": exp.name,
+            "status": exp.status,
+            "task_type": exp.task_type,
+            "dataset_id": exp.dataset_id,
+            "dataset_sha256": dataset_sha256,
+            "id_column": exp.id_column,
+            "model_ids": list(exp.model_ids or []),
+            "sample_size": exp.sample_size,
+            "created_at": exp.created_at.isoformat() if getattr(exp, "created_at", None) else None,
+        },
+        "runtime": {
+            "ollama_url": ollama_url or None,
+            "ollama_version": ollama_version,
+            "ollama_model_options": eval_spec.get("ollama_model_options") or {},
+        },
+        "prompt": {
+            "template": exp.template,
+            "eval_spec": eval_spec,
+        },
+        "results_summary": {
+            "raw_counts": raw_counts,
+            "summaries": exp.summaries or {},
+            "pairwise_matrix": exp.pairwise_matrix or [],
+        },
+        "reproduction_notes": (
+            "Import this manifest's prompt template and eval_spec into CalibrAI with the matching "
+            "dataset (verified via dataset_sha256) and model options to reproduce these metrics."
+        ),
+    }
+
+    safe_name = re.sub(r"[^a-zA-Z0-9._-]+", "_", exp.name or exp.id).strip("_") or exp.id
+    return Response(
+        content=json.dumps(manifest, ensure_ascii=False, indent=2),
+        media_type="application/json; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}_manifest.json"'},
+    )
+
+
+@router.post("/{experiment_id}/assertions")
+def run_experiment_assertions(
+    experiment_id: str,
+    req: AssertionsRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Runs deterministic row-level assertions over persisted parsed_json outputs without re-inference."""
+    from backend.app.metrics.assertions import evaluate_assertions_for_model
+
+    exp, _ = _get_accessible_experiment(experiment_id, current_user, db, require_edit=False)
+    raw_results = exp.raw_results or {}
+    rules = [r.model_dump() for r in req.rules]
+    target_models = req.model_ids if req.model_ids else [
+        k for k in raw_results.keys() if not k.startswith("human_expert")
+    ]
+
+    report: Dict[str, Any] = {}
+    for mid in target_models:
+        rows = raw_results.get(mid)
+        if not isinstance(rows, list):
+            continue
+        report[mid] = evaluate_assertions_for_model(rows, rules)
+
+    return {
+        "experiment_id": exp.id,
+        "rules_count": len(rules),
+        "models": report,
+    }
+
+
+def _best_human_kappa(exp: Experiment, model_id: str) -> Tuple[Optional[float], Optional[float], Optional[float]]:
+    pairs = [
+        p for p in (exp.pairwise_matrix or [])
+        if p.get("is_vs_human") and model_id in (p.get("model_a"), p.get("model_b"))
+    ]
+    if not pairs:
+        return None, None, None
+    best = max(pairs, key=lambda p: p.get("cohens_kappa", -1.0))
+    return (
+        best.get("cohens_kappa"),
+        best.get("raw_agreement_rate"),
+        best.get("krippendorff_alpha"),
+    )
+
+
+@router.post("/compare")
+def compare_experiments(
+    req: CompareExperimentsRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Compares 2 or more experiments/subexperiments side-by-side (including A/B deltas for the first two)."""
+    if len(req.experiment_ids) < 2:
+        raise HTTPException(status_code=400, detail="Selecciona al menos 2 experimentos para comparar.")
+
+    seen = set()
+    exps: List[Experiment] = []
+    for eid in req.experiment_ids:
+        if eid in seen:
+            continue
+        seen.add(eid)
+        e, _ = _get_accessible_experiment(eid, current_user, db, require_edit=False)
+        exps.append(e)
+
+    if len(exps) < 2:
+        raise HTTPException(status_code=400, detail="Selecciona al menos 2 experimentos distintos para comparar.")
+
+    all_models_set = set()
+    for e in exps:
+        all_models_set |= set((e.summaries or {}).keys())
+    all_models = sorted(k for k in all_models_set if not k.startswith("human_expert"))
+
+    exp_a, exp_b = exps[0], exps[1]
+    sum_a = exp_a.summaries or {}
+    sum_b = exp_b.summaries or {}
+
+    def _delta(x: Optional[float], y: Optional[float], digits: int = 4) -> Optional[float]:
+        if x is None or y is None:
+            return None
+        return round(float(y) - float(x), digits)
+
+    rows = []
+    matrix = []
+    metrics_catalog: Dict[str, Dict[str, Any]] = {}
+
+    def _register_metric(
+        mid_key: str,
+        label: str,
+        unit: str = "",
+        higher_is_better: bool = True,
+        description: str = "",
+        digits: int = 2,
+    ) -> None:
+        if mid_key not in metrics_catalog:
+            metrics_catalog[mid_key] = {
+                "id": mid_key,
+                "label": label,
+                "unit": unit,
+                "higher_is_better": bool(higher_is_better),
+                "description": description,
+                "digits": digits,
+            }
+
+    for mid in all_models:
+        runs_map: Dict[str, Dict[str, Optional[float]]] = {}
+        formatted_map: Dict[str, Dict[str, str]] = {}
+        best_kappa_val: Optional[float] = None
+        best_kappa_exp_id: Optional[str] = None
+        for e in exps:
+            s = (e.summaries or {}).get(mid)
+            if not s:
+                continue
+            k, po, alpha = _best_human_kappa(e, mid)
+            run_vals: Dict[str, Optional[float]] = {}
+            run_fmt: Dict[str, str] = {}
+
+            if k is not None:
+                _register_metric("kappa", "κ (Cohen)", "", True, "Acuerdo con el experto humano corregido por azar (-1 a 1).", 4)
+                run_vals["kappa"] = float(k)
+                run_fmt["kappa"] = f"{float(k):.4f}"
+            if po is not None:
+                _register_metric("po", "Po (%)", "%", True, "Acuerdo bruto observado entre el modelo y el experto humano.", 1)
+                run_vals["po"] = float(po)
+                run_fmt["po"] = f"{float(po):.1f}%"
+            if alpha is not None:
+                _register_metric("alpha", "α (Krippendorff)", "", True, "Fiabilidad inter-anotador α de Krippendorff.", 4)
+                run_vals["alpha"] = float(alpha)
+                run_fmt["alpha"] = f"{float(alpha):.4f}"
+
+            # Dynamically include every metric_card calculated by CalibrAI (including user-created metrics)
+            cards = s.get("metric_cards") or []
+            if isinstance(cards, list) and cards:
+                for c in cards:
+                    if not isinstance(c, dict):
+                        continue
+                    cid = str(c.get("id") or "").strip()
+                    val = c.get("value")
+                    if not cid or not isinstance(val, (int, float)):
+                        continue
+                    label = str(c.get("label") or cid)
+                    unit = str(c.get("unit") or "")
+                    hib = bool(c.get("higher_is_better", True))
+                    desc = str(c.get("description") or "")
+                    _register_metric(cid, label, unit, hib, desc, 2)
+                    run_vals[cid] = float(val)
+                    run_fmt[cid] = str(c.get("formatted") or f"{float(val):.2f}{unit}")
+            else:
+                # Legacy fallback when metric_cards is absent
+                for cid, label, unit, hib, val, digits in [
+                    ("verbatim", "Fidelidad Verbatim", "%", True, s.get("verbatim_faithfulness_rate"), 1),
+                    ("consistency", "Consistencia Global", "%", True, s.get("internal_consistency_score"), 1),
+                    ("json_validity", "Cumplimiento Esquema", "%", True, s.get("json_validity_rate"), 1),
+                    ("latency", "Latencia Media", "ms", False, s.get("mean_latency_ms"), 0),
+                ]:
+                    if isinstance(val, (int, float)):
+                        _register_metric(cid, label, unit, hib, "", digits)
+                        run_vals[cid] = float(val)
+                        run_fmt[cid] = f"{float(val):.{digits}f}{unit}"
+
+            runs_map[e.id] = run_vals
+            formatted_map[e.id] = run_fmt
+            if k is not None and (best_kappa_val is None or k > best_kappa_val):
+                best_kappa_val = k
+                best_kappa_exp_id = e.id
+
+        matrix.append({
+            "model_id": mid,
+            "runs": runs_map,
+            "formatted": formatted_map,
+            "best_kappa_exp_id": best_kappa_exp_id,
+        })
+
+        sa = sum_a.get(mid) or {}
+        sb = sum_b.get(mid) or {}
+        ka, poa, alphaa = _best_human_kappa(exp_a, mid)
+        kb, pob, alphab = _best_human_kappa(exp_b, mid)
+        la = sa.get("mean_latency_ms")
+        lb = sb.get("mean_latency_ms")
+        va = sa.get("verbatim_faithfulness_rate")
+        vb = sb.get("verbatim_faithfulness_rate")
+        ja = sa.get("json_validity_rate")
+        jb = sb.get("json_validity_rate")
+        ca = sa.get("internal_consistency_score")
+        cb = sb.get("internal_consistency_score")
+
+        rows.append({
+            "model_id": mid,
+            "in_both": (mid in sum_a) and (mid in sum_b),
+            "kappa_a": ka,
+            "kappa_b": kb,
+            "delta_kappa": _delta(ka, kb, 4),
+            "po_a": poa,
+            "po_b": pob,
+            "delta_po": _delta(poa, pob, 2),
+            "alpha_a": alphaa,
+            "alpha_b": alphab,
+            "latency_a": la,
+            "latency_b": lb,
+            "delta_latency_ms": _delta(la, lb, 1),
+            "verbatim_a": va,
+            "verbatim_b": vb,
+            "delta_verbatim": _delta(va, vb, 2),
+            "json_validity_a": ja,
+            "json_validity_b": jb,
+            "delta_json_validity": _delta(ja, jb, 2),
+            "consistency_a": ca,
+            "consistency_b": cb,
+            "delta_consistency": _delta(ca, cb, 2),
+        })
+
+    # Build Pillars (I-IV) summary per (experiment, model) and global cross-experiment concordance matrix
+    from backend.app.metrics.engine import (
+        calculate_cohens_kappa,
+        calculate_cohens_kappa_bootstrap_ci,
+        calculate_symmetry_test,
+    )
+
+    def _card_val(summary: Dict[str, Any], cid: str) -> Optional[float]:
+        for c in (summary.get("metric_cards") or []):
+            if isinstance(c, dict) and str(c.get("id") or "") == cid:
+                v = c.get("value")
+                if isinstance(v, (int, float)):
+                    return float(v)
+        return None
+
+    def _row_signature(r: Dict[str, Any]) -> str:
+        parsed = r.get("parsed_json") or {}
+        if not isinstance(parsed, dict):
+            return ""
+        # Use sentiment/label fields if present; else canonical sorted JSON
+        if "label" in parsed:
+            return str(parsed.get("label") or "").strip().lower()
+        sent_parts = []
+        for k in sorted(parsed.keys()):
+            v = parsed[k]
+            if isinstance(v, dict) and "sentiment" in v:
+                sent_parts.append(f"{k}:{str(v.get('sentiment') or '').strip().lower()}")
+        if sent_parts:
+            return "|".join(sent_parts)
+        return json.dumps(parsed, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+    def _extract_sig_map(rows_list: List[Dict[str, Any]], id_col: Optional[str]) -> Dict[str, str]:
+        out: Dict[str, str] = {}
+        for r in rows_list:
+            ctx = r.get("row_context") or {}
+            sid = None
+            if id_col and isinstance(ctx, dict) and ctx.get(id_col) is not None:
+                sid = str(ctx.get(id_col))
+            elif r.get("sample_id") is not None:
+                sid = str(r.get("sample_id"))
+            else:
+                sid = str(r.get("sample_index"))
+            out[sid] = _row_signature(r)
+        return out
+
+    pillars_comparison: List[Dict[str, Any]] = []
+    participants: List[Dict[str, Any]] = []
+    sig_maps_by_key: Dict[str, Dict[str, str]] = {}
+    human_added = False
+
+    for exp_idx, e in enumerate(exps, start=1):
+        e_sums = e.summaries or {}
+        e_raw = e.raw_results or {}
+        # Find human baseline agreement (if multiple human raters exist) for HBR
+        human_pairs = [
+            p for p in (e.pairwise_matrix or [])
+            if p.get("model_a", "").startswith("human_expert") and p.get("model_b", "").startswith("human_expert")
+        ]
+        human_k = max((p.get("cohens_kappa", 0.0) for p in human_pairs), default=None)
+
+        # Include first available human baseline once in the global concordance matrix
+        if not human_added:
+            for hk, hrows in e_raw.items():
+                if hk.startswith("human_expert") and isinstance(hrows, list) and hrows:
+                    pkey = f"human::{hk}"
+                    participants.append({
+                        "key": pkey,
+                        "label": (e_sums.get(hk) or {}).get("model_name") or hk,
+                        "is_human": True,
+                    })
+                    sig_maps_by_key[pkey] = _extract_sig_map(hrows, e.id_column)
+                    human_added = True
+                    break
+
+        for mid in sorted(k for k in e_sums.keys() if not k.startswith("human_expert")):
+            s = e_sums.get(mid) or {}
+            k, po, alpha = _best_human_kappa(e, mid)
+            short_mid = mid.split("/")[-1] if "/" in mid else mid
+            display_label = f"{short_mid} (#{exp_idx})"
+            hbr = round(float(k) / float(human_k), 3) if (k is not None and human_k and human_k > 0) else None
+            # Best ICC from pairwise matrix vs human
+            vs_human_pairs = [
+                p for p in (e.pairwise_matrix or [])
+                if p.get("is_vs_human") and mid in (p.get("model_a"), p.get("model_b"))
+            ]
+            best_pair = max(vs_human_pairs, key=lambda p: p.get("cohens_kappa", -1.0), default=None)
+            icc_val = (best_pair or {}).get("polarity_icc") if best_pair else None
+
+            pillars_comparison.append({
+                "key": f"{e.id}::{mid}",
+                "exp_id": e.id,
+                "exp_index": exp_idx,
+                "exp_name": e.name,
+                "model_id": mid,
+                "display_label": display_label,
+                "pillar_1_verbatim": _card_val(s, "verbatim") if _card_val(s, "verbatim") is not None else s.get("verbatim_faithfulness_rate"),
+                "pillar_1_consistency": _card_val(s, "rule_consistency") if _card_val(s, "rule_consistency") is not None else s.get("rule_consistency_rate"),
+                "pillar_1_disjointness": _card_val(s, "disjointness"),
+                "pillar_2_kappa": k,
+                "pillar_2_alpha": alpha,
+                "pillar_2_po": po,
+                "pillar_2_hbr": hbr,
+                "pillar_3_icc": icc_val,
+                "pillar_4_spearman": _card_val(s, "rating_congruence"),
+            })
+
+            mrows = e_raw.get(mid)
+            if isinstance(mrows, list) and mrows:
+                pkey = f"{e.id}::{mid}"
+                participants.append({
+                    "key": pkey,
+                    "label": display_label,
+                    "is_human": False,
+                })
+                sig_maps_by_key[pkey] = _extract_sig_map(mrows, e.id_column)
+
+    global_cells: List[Dict[str, Any]] = []
+    for i in range(len(participants)):
+        for j in range(i + 1, len(participants)):
+            pa = participants[i]
+            pb = participants[j]
+            ma = sig_maps_by_key.get(pa["key"], {})
+            mb = sig_maps_by_key.get(pb["key"], {})
+            common = sorted(set(ma.keys()) & set(mb.keys()))
+            if not common:
+                continue
+            la = [ma[s] for s in common]
+            lb = [mb[s] for s in common]
+            cats = sorted(set(la) | set(lb))
+            k_val = calculate_cohens_kappa(la, lb, cats)
+            ci_lo, ci_hi = calculate_cohens_kappa_bootstrap_ci(la, lb, cats, n_bootstrap=200, seed=42)
+            sym_name, sym_p = calculate_symmetry_test(la, lb)
+            po_val = round(sum(1 for a, b in zip(la, lb) if a == b) / len(common) * 100.0, 1)
+            global_cells.append({
+                "a_key": pa["key"],
+                "b_key": pb["key"],
+                "kappa": round(float(k_val), 4),
+                "ci_low": ci_lo,
+                "ci_high": ci_hi,
+                "po": po_val,
+                "symmetry_test": sym_name,
+                "symmetry_p": sym_p,
+                "n_common": len(common),
+            })
+
+    return {
+        "experiments": [
+            {
+                "id": e.id,
+                "name": e.name,
+                "dataset_id": e.dataset_id,
+                "sample_size": e.sample_size,
+                "version_number": e.version_number,
+            }
+            for e in exps
+        ],
+        "available_metrics": list(metrics_catalog.values()),
+        "matrix": matrix,
+        "pillars_comparison": pillars_comparison,
+        "global_matrix": {
+            "participants": participants,
+            "cells": global_cells,
+        },
+        "experiment_a": {"id": exp_a.id, "name": exp_a.name, "dataset_id": exp_a.dataset_id, "sample_size": exp_a.sample_size},
+        "experiment_b": {"id": exp_b.id, "name": exp_b.name, "dataset_id": exp_b.dataset_id, "sample_size": exp_b.sample_size},
+        "models": rows,
+    }
+
+
+@router.post("/self-consistency")
+def compute_self_consistency(
+    req: SelfConsistencyRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Measures intra-model stability across k >= 2 repeated runs (experiments) of the same model."""
+    from backend.app.metrics.engine import calculate_cohens_kappa
+
+    if len(req.experiment_ids) < 2:
+        raise HTTPException(status_code=400, detail="Selecciona al menos 2 ejecuciones (experimentos) del mismo modelo.")
+
+    exps = [_get_accessible_experiment(eid, current_user, db, require_edit=False)[0] for eid in req.experiment_ids]
+
+    def _extract_label_map(rows: List[Dict[str, Any]], label_field: Optional[str]) -> Dict[str, str]:
+        out: Dict[str, str] = {}
+        for idx, r in enumerate(rows):
+            sid = str(_resolve_sample_id(r, idx, None)[1])
+            parsed = r.get("parsed_json")
+            if not isinstance(parsed, dict):
+                out[sid] = ""
+                continue
+            if label_field:
+                cur: Any = parsed
+                for part in label_field.split("."):
+                    cur = cur.get(part) if isinstance(cur, dict) else None
+                out[sid] = json.dumps(cur, sort_keys=True, ensure_ascii=False) if isinstance(cur, (dict, list)) else str(cur or "").strip().lower()
+            else:
+                out[sid] = json.dumps(parsed, sort_keys=True, ensure_ascii=False)
+        return out
+
+    run_maps = []
+    for e in exps:
+        rows = (e.raw_results or {}).get(req.model_id)
+        if not isinstance(rows, list) or not rows:
+            raise HTTPException(status_code=400, detail=f"El modelo '{req.model_id}' no tiene resultados en '{e.name or e.id}'.")
+        run_maps.append(_extract_label_map(rows, req.label_field))
+
+    common_ids = sorted(set.intersection(*(set(m.keys()) for m in run_maps)))
+    if not common_ids:
+        raise HTTPException(status_code=400, detail="No hay muestras comunes entre las ejecuciones seleccionadas.")
+
+    exact_matches = 0
+    unstable_ids: List[str] = []
+    for sid in common_ids:
+        vals = [m[sid] for m in run_maps]
+        if len(set(vals)) == 1:
+            exact_matches += 1
+        else:
+            unstable_ids.append(sid)
+
+    pairwise_kappas: List[float] = []
+    for i in range(len(run_maps)):
+        for j in range(i + 1, len(run_maps)):
+            la = [run_maps[i][sid] for sid in common_ids]
+            lb = [run_maps[j][sid] for sid in common_ids]
+            cats = sorted(set(la) | set(lb))
+            pairwise_kappas.append(calculate_cohens_kappa(la, lb, cats))
+
+    return {
+        "model_id": req.model_id,
+        "runs_count": len(run_maps),
+        "samples_compared": len(common_ids),
+        "exact_agreement_rate": round(exact_matches / len(common_ids) * 100.0, 2),
+        "mean_pairwise_kappa": round(sum(pairwise_kappas) / len(pairwise_kappas), 4) if pairwise_kappas else 1.0,
+        "unstable_count": len(unstable_ids),
+        "sample_unstable_ids": unstable_ids[:20],
+    }
+
+
+class CreateVersionRequest(BaseModel):
+    name: Optional[str] = None
+
+
+class ReorderVersionRequest(BaseModel):
+    direction: Optional[str] = None  # "up" | "down"
+    target_position: Optional[int] = None  # 1-indexed
+
+
+@router.post("/{experiment_id}/create-version", response_model=ExperimentResponse)
+def create_experiment_version(
+    experiment_id: str,
+    req: Optional[CreateVersionRequest] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Creates a new draft subexperiment/version inside the same experiment family."""
+    source, _ = _get_accessible_experiment(experiment_id, current_user, db, require_edit=False)
+    root_id, members = _get_family_members(source, db)
+    next_version = len(members) + 1
+    new_name = (req.name.strip() if (req and req.name and req.name.strip()) else source.name)
+
+    new_exp = Experiment(
+        id=f"exp_{uuid.uuid4().hex[:8]}",
+        user_id=current_user.id,
+        parent_experiment_id=root_id,
+        version_number=next_version,
+        name=new_name,
+        description=source.description or "",
+        dataset_id=source.dataset_id,
+        dataset_name=source.dataset_name or "",
+        input_columns=list(source.input_columns or []),
+        context_columns=list(source.context_columns or []),
+        id_column=source.id_column,
+        model_ids=list(source.model_ids or []),
+        ground_truth_dataset_id=source.ground_truth_dataset_id,
+        ground_truth_dataset_ids=list(source.ground_truth_dataset_ids or []),
+        ground_truth_name=source.ground_truth_name or "Experto Humano",
+        template=source.template,
+        system_prompt=source.system_prompt or "",
+        task_type=source.task_type or "generic",
+        eval_spec=_clean_eval_spec_for_clone(source.eval_spec),
+        sample_size=source.sample_size,
+        execution_mode=source.execution_mode or "sequential",
+        model_temperatures=dict(source.model_temperatures or {}),
+        model_repeat_penalties=dict(source.model_repeat_penalties or {}),
+        model_thinking=dict(source.model_thinking or {}),
+        status="draft",
+        total_samples=source.sample_size,
+    )
+    db.add(new_exp)
+    db.commit()
+    db.refresh(new_exp)
+    return new_exp
+
+
+@router.post("/{experiment_id}/reorder-version")
+def reorder_experiment_version(
+    experiment_id: str,
+    req: ReorderVersionRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Moves a version/subexperiment to another position inside its family and reindexes 1..N."""
+    exp, _ = _get_accessible_experiment(experiment_id, current_user, db, require_edit=True)
+    root_id, members = _get_family_members(exp, db)
+    if len(members) <= 1:
+        return {"family_id": root_id, "order": [{"id": m.id, "version_number": m.version_number} for m in members]}
+
+    cur_idx = next((i for i, m in enumerate(members) if m.id == exp.id), -1)
+    if cur_idx < 0:
+        raise HTTPException(status_code=404, detail="Experimento no encontrado en su familia.")
+
+    if req.target_position is not None:
+        new_idx = max(0, min(len(members) - 1, int(req.target_position) - 1))
+    elif req.direction == "up":
+        new_idx = max(0, cur_idx - 1)
+    elif req.direction == "down":
+        new_idx = min(len(members) - 1, cur_idx + 1)
+    else:
+        raise HTTPException(status_code=400, detail="Debes indicar direction ('up'|'down') o target_position.")
+
+    if new_idx != cur_idx:
+        item = members.pop(cur_idx)
+        members.insert(new_idx, item)
+        _reindex_family(members, promote_root=False)
+        db.commit()
+
+    return {
+        "family_id": root_id,
+        "order": [{"id": m.id, "version_number": m.version_number} for m in members],
+    }
+
+
+class AttachExperimentRequest(BaseModel):
+    parent_experiment_id: str
+
+
+@router.post("/{experiment_id}/detach")
+def detach_experiment(
+    experiment_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Detaches a subexperiment from its parent family and promotes it to a standalone experiment."""
+    exp, _ = _get_accessible_experiment(experiment_id, current_user, db, require_edit=True)
+    _, members = _get_family_members(exp, db)
+    if len(members) <= 1:
+        raise HTTPException(
+            status_code=400,
+            detail="Este experimento ya es individual y no pertenece a un grupo de subexperimentos.",
+        )
+
+    was_root = exp.parent_experiment_id is None
+    remaining = [m for m in members if m.id != exp.id]
+    exp.parent_experiment_id = None
+    exp.version_number = 1
+    _reindex_family(remaining, promote_root=was_root)
+    db.commit()
+    db.refresh(exp)
+    return {
+        "id": exp.id,
+        "parent_experiment_id": exp.parent_experiment_id,
+        "version_number": exp.version_number,
+        "message": "Subexperimento convertido en experimento individual.",
+    }
+
+
+@router.post("/{experiment_id}/attach")
+def attach_experiment(
+    experiment_id: str,
+    req: AttachExperimentRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Attaches a standalone experiment as the last subexperiment of another experiment on the same dataset."""
+    exp, _ = _get_accessible_experiment(experiment_id, current_user, db, require_edit=True)
+    _, own_members = _get_family_members(exp, db)
+    if len(own_members) > 1:
+        raise HTTPException(
+            status_code=400,
+            detail="Un experimento que ya tiene subexperimentos no puede convertirse en subexperimento.",
+        )
+    if exp.parent_experiment_id is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="Este experimento ya es un subexperimento. Desvincúlalo primero.",
+        )
+
+    target, _ = _get_accessible_experiment(req.parent_experiment_id, current_user, db, require_edit=True)
+    target_root_id, target_members = _get_family_members(target, db)
+    if target_root_id == exp.id:
+        raise HTTPException(status_code=400, detail="No puedes vincular un experimento consigo mismo.")
+    if exp.dataset_id != target.dataset_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Solo puedes convertir en subexperimento un experimento que use el mismo dataset que el experimento padre.",
+        )
+
+    exp.parent_experiment_id = target_root_id
+    exp.version_number = len(target_members) + 1
+    db.commit()
+    db.refresh(exp)
+    return {
+        "id": exp.id,
+        "parent_experiment_id": exp.parent_experiment_id,
+        "version_number": exp.version_number,
+        "family_id": target_root_id,
+        "message": "Experimento añadido como subexperimento.",
+    }
+
+
+@router.get("/cache/stats")
+def inference_cache_stats(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Returns persistent LLM inference cache statistics."""
+    from backend.app.core.inference_cache import get_cache_stats
+    return get_cache_stats(db)
+
+
+@router.delete("/cache")
+def inference_cache_clear(
+    model_id: Optional[str] = Query(None, description="Limpiar solo la caché de un modelo"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Clears persistent LLM inference cache entries."""
+    from backend.app.core.inference_cache import clear_cache
+    deleted = clear_cache(db, model_id=model_id)
+    return {"deleted": deleted, "model_id": model_id}
+
+
+class ReconfigureModelRequest(BaseModel):
+    model_id: str
+    temperature: Optional[float] = None
+    repeat_penalty: Optional[float] = None
+    seed: Optional[int] = None
+    top_k: Optional[int] = None
+    top_p: Optional[float] = None
+    num_predict: Optional[int] = None
+    stop: Optional[List[str]] = None
+
+
+@router.post("/{experiment_id}/models/reconfigure-and-rerun", response_model=ExperimentResponse)
+async def reconfigure_and_rerun_model(
+    experiment_id: str,
+    req: ReconfigureModelRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Updates an Ollama model's sampling parameters and re-queues only that model for re-execution."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    exp, _ = _get_accessible_experiment(experiment_id, current_user, db, require_edit=True)
+    if exp.status == "running":
+        raise HTTPException(status_code=400, detail="Pausa el experimento antes de reconfigurar y reejecutar un modelo.")
+    model_ids = list(exp.model_ids or [])
+    if req.model_id not in model_ids:
+        model_ids.append(req.model_id)
+        exp.model_ids = model_ids
+        flag_modified(exp, "model_ids")
+
+    temps = dict(exp.model_temperatures or {})
+    if req.temperature is not None:
+        temps[req.model_id] = float(req.temperature)
+    exp.model_temperatures = temps
+
+    repeats = dict(exp.model_repeat_penalties or {})
+    if req.repeat_penalty is not None:
+        repeats[req.model_id] = float(req.repeat_penalty)
+    exp.model_repeat_penalties = repeats
+
+    eval_spec = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+    per_model_all = dict(eval_spec.get("ollama_model_options") or {})
+    cur_opts = dict(per_model_all.get(req.model_id) or {})
+    if req.seed is not None:
+        cur_opts["seed"] = int(req.seed)
+    else:
+        cur_opts.pop("seed", None)
+    if req.top_k is not None:
+        cur_opts["top_k"] = int(req.top_k)
+    else:
+        cur_opts.pop("top_k", None)
+    if req.top_p is not None:
+        cur_opts["top_p"] = float(req.top_p)
+    else:
+        cur_opts.pop("top_p", None)
+    if req.num_predict is not None:
+        cur_opts["num_predict"] = int(req.num_predict)
+    else:
+        cur_opts.pop("num_predict", None)
+    if req.stop is not None and len(req.stop) > 0:
+        cur_opts["stop"] = [str(s) for s in req.stop if str(s).strip()]
+    else:
+        cur_opts.pop("stop", None)
+    per_model_all[req.model_id] = cur_opts
+    eval_spec["ollama_model_options"] = per_model_all
+    eval_spec["omitted_models"] = [m for m in (eval_spec.get("omitted_models") or []) if m != req.model_id]
+    eval_spec["permanent_failed_models"] = [m for m in (eval_spec.get("permanent_failed_models") or []) if m != req.model_id]
+    exp.eval_spec = eval_spec
+
+    raw_results = dict(exp.raw_results or {})
+    raw_results[req.model_id] = []
+    exp.raw_results = raw_results
+
+    summaries = dict(exp.summaries or {})
+    summaries.pop(req.model_id, None)
+    exp.summaries = summaries
+
+    exp.current_model_index = model_ids.index(req.model_id)
+    exp.current_sample_index = 0
+    exp.status = "queued"
+    exp.error_message = None
+    exp.completed_at = None
+
+    flag_modified(exp, "model_temperatures")
+    flag_modified(exp, "model_repeat_penalties")
+    flag_modified(exp, "eval_spec")
+    flag_modified(exp, "raw_results")
+    flag_modified(exp, "summaries")
+    db.commit()
+    db.refresh(exp)
+
+    await experiment_queue.enqueue_or_start(exp.id)
+    db.refresh(exp)
+    return exp

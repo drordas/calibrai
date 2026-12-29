@@ -32,6 +32,7 @@ import {
   dismissExperimentNotification,
   dismissShareNotification,
   exportExperimentModelsJson,
+  downloadExperimentManifest,
 } from "./services/api";
 import { LoginPage } from "./components/LoginPage";
 import { LandingPage } from "./components/LandingPage";
@@ -48,7 +49,7 @@ const ModelSelector = React.lazy(() =>
 const Leaderboard = React.lazy(() =>
   import("./components/Leaderboard").then((m) => ({ default: m.Leaderboard }))
 );
-import { ExperimentModelConfigBar } from "./components/ExperimentModelConfigBar";
+import { ExperimentModelConfigBar, type StagedModelEntry } from "./components/ExperimentModelConfigBar";
 const PairwiseMatrix = React.lazy(() =>
   import("./components/PairwiseMatrix").then((m) => ({ default: m.PairwiseMatrix }))
 );
@@ -69,6 +70,7 @@ const ValidationMethodologyView = React.lazy(() =>
 );
 import { AddModelsToExperimentModal } from "./components/AddModelsToExperimentModal";
 import { AddGroundTruthsModal } from "./components/AddGroundTruthsModal";
+import { ExperimentAssertionsModal } from "./components/PaperToolsModals";
 import {
   AppTutorial,
   TourLauncherMenuContent,
@@ -122,6 +124,7 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -191,6 +194,8 @@ export function App() {
 
   // Execution & Streaming states
   const [isRunning, setIsRunning] = useState<boolean>(false);
+  const [showAssertionsModal, setShowAssertionsModal] = useState<boolean>(false);
+  const [downloadingManifest, setDownloadingManifest] = useState<boolean>(false);
   const [currentModel, setCurrentModel] = useState<string>("");
   const [modelIndex, setModelIndex] = useState<number>(0);
   const [totalModels, setTotalModels] = useState<number>(0);
@@ -372,6 +377,7 @@ export function App() {
   const [currentExperimentDetail, setCurrentExperimentDetail] = useState<ExperimentDetail | null>(null);
   const [hiddenModelIds, setHiddenModelIds] = useState<string[]>([]);
   const [showAddModelsModal, setShowAddModelsModal] = useState<boolean>(false);
+  const [stagedModelEntries, setStagedModelEntries] = useState<StagedModelEntry[]>([]);
   const [showAddGtModal, setShowAddGtModal] = useState<boolean>(false);
   const [isRecalculating, setIsRecalculating] = useState<boolean>(false);
   const [recalculateErrorMsg, setRecalculateErrorMsg] = useState<string | null>(null);
@@ -509,6 +515,7 @@ export function App() {
   const [loadingTemplateId, setLoadingTemplateId] = useState<string | null>(null);
   const [isTemplateMode, setIsTemplateMode] = useState<boolean>(false);
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
+  const [parentExperimentId, setParentExperimentId] = useState<string | null>(null);
   const [savingTemplateStep, setSavingTemplateStep] = useState<boolean>(false);
   const [templateSavedFeedback, setTemplateSavedFeedback] = useState<boolean>(false);
   const [isPromptLinterValid, setIsPromptLinterValid] = useState<boolean>(true);
@@ -537,6 +544,7 @@ export function App() {
     void refreshDatasets();
     setIsTemplateMode(false);
     setEditingTemplateId(null);
+    setParentExperimentId(null);
     setTemplateSavedFeedback(false);
     setSelectedDataset(null);
     setInputColumns([]);
@@ -720,6 +728,7 @@ export function App() {
       });
       setPromptEvalSpecPatch(detail.eval_spec || {});
       setCurrentExperimentId(null);
+      setParentExperimentId(null);
       setIsTemplateMode(true);
       setEditingTemplateId(detail.status === "draft" ? detail.id : null);
       setTemplateSavedFeedback(false);
@@ -729,6 +738,74 @@ export function App() {
       setShowTemplateModal(false);
     } catch (err) {
       console.error("Error loading template into wizard:", err);
+    } finally {
+      setLoadingTemplateId(null);
+    }
+  };
+
+  const loadExperimentAsVersion = async (expId: string) => {
+    setLoadingTemplateId(expId);
+    try {
+      const detail = await fetchExperimentDetail(expId);
+      const matchedDataset = datasets.find((d) => d.id === detail.dataset_id) || null;
+      const cleanSpec: Record<string, any> = { ...(detail.eval_spec || {}) };
+      delete cleanSpec._runtime_phase;
+      delete cleanSpec._current_row;
+      delete cleanSpec._retry_runtime;
+      delete cleanSpec.omitted_models;
+      delete cleanSpec.permanent_failed_models;
+
+      setSelectedDataset(matchedDataset);
+      setInputColumns(detail.input_columns || []);
+      setContextColumns(detail.context_columns || []);
+      setSpecColumns(
+        Array.isArray(cleanSpec.spec_columns)
+          ? (cleanSpec.spec_columns as string[])
+          : []
+      );
+      setIdColumn(detail.id_column || "");
+      setGroundTruthDatasetId(detail.ground_truth_dataset_id || null);
+      setGroundTruthDatasetIds(
+        detail.ground_truth_dataset_ids && detail.ground_truth_dataset_ids.length > 0
+          ? detail.ground_truth_dataset_ids
+          : detail.ground_truth_dataset_id
+          ? [detail.ground_truth_dataset_id]
+          : []
+      );
+      setGroundTruthName(detail.ground_truth_name || t("results.humanExpert"));
+      setGroundTruthSchema(null);
+      setTemplate(detail.template || "");
+      setSystemPrompt(detail.system_prompt || "");
+      setTaskType(detail.task_type || "numeric_math");
+      setSelectedModelIds(detail.model_ids || []);
+      setModelTemperatures(detail.model_temperatures || {});
+      setModelRepeatPenalties(detail.model_repeat_penalties || {});
+      setModelThinking(detail.model_thinking || {});
+      setOllamaOptions((cleanSpec.ollama_options as OllamaAdvancedOptions) || {});
+      setOllamaModelOptions(
+        (cleanSpec.ollama_model_options as Record<string, OllamaAdvancedOptions>) || {}
+      );
+      if (cleanSpec.retry_config) {
+        setRetryConfig(cleanSpec.retry_config as RetryConfig);
+      }
+      setSampleSize(detail.sample_size || matchedDataset?.total_rows || 25);
+      setInitialLaunchConfig({
+        name: detail.name,
+        description: detail.description || "",
+        executionMode: detail.execution_mode === "parallel" ? "parallel" : "sequential",
+        evalSpec: cleanSpec,
+      });
+      setPromptEvalSpecPatch(cleanSpec);
+      setCurrentExperimentId(null);
+      setParentExperimentId(detail.parent_experiment_id || detail.id);
+      setIsTemplateMode(false);
+      setEditingTemplateId(null);
+      setTemplateSavedFeedback(false);
+      setWizardLoadKey((k) => k + 1);
+      setWizardStep(1);
+      setCurrentMode("wizard");
+    } catch (err) {
+      console.error("Error loading experiment as new version:", err);
     } finally {
       setLoadingTemplateId(null);
     }
@@ -1234,19 +1311,6 @@ export function App() {
               </Badge>
             )}
 
-            {/* Save Current Benchmark Button */}
-            {currentMode === "results" && hasBenchmarkResults && (
-              <Button
-                size="sm"
-                onClick={() => setShowSavedModal(true)}
-                className="text-xs font-medium gap-1.5 h-8 bg-primary text-primary-foreground hover:bg-primary/90 rounded-sm transition-colors"
-                title={t("saved.saveResultsTooltip")}
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span className="hidden xl:inline">{t("common.save")}</span>
-              </Button>
-            )}
-
             {/* User Session / Profile Button */}
             <Button
               variant="outline"
@@ -1745,6 +1809,7 @@ export function App() {
             onNewFromTemplate={openTemplateSelector}
             onNewTemplate={startNewTemplate}
             onUseAsTemplate={(exp) => loadExperimentAsTemplate(exp.id)}
+            onCreateVersion={(exp) => loadExperimentAsVersion(exp.id)}
             onInspectExperimentResults={handleInspectExperimentResults}
             availableModels={activeTour ? TOUR_DEMO_MODELS : availableModels}
             openDatasetsSignal={openDatasetsSignal}
@@ -1763,7 +1828,9 @@ export function App() {
                   <DatasetViewer
                     datasets={activeTour ? [TOUR_DEMO_DATASET, TOUR_DEMO_GT_DATASET] : datasets}
                   selectedDataset={selectedDataset}
+                  lockDataset={Boolean(parentExperimentId)}
                   onSelectDataset={(ds) => {
+                    if (parentExperimentId) return;
                     setSelectedDataset(ds);
                     if (ds) {
                       setSampleSize(ds.total_rows);
@@ -2079,7 +2146,11 @@ export function App() {
                   groundTruthName={groundTruthName}
                   retryConfig={retryConfig}
                   initialConfig={initialLaunchConfig}
-                  onLaunchSuccess={() => setCurrentMode("dashboard")}
+                  parentExperimentId={parentExperimentId}
+                  onLaunchSuccess={() => {
+                    setParentExperimentId(null);
+                    setCurrentMode("dashboard");
+                  }}
                   onBackToModels={() => setWizardStep(3)}
                   onBackToPrompt={() => setWizardStep(3)}
                 />
@@ -2125,6 +2196,27 @@ export function App() {
                       ? () => setShowAddModelsModal(true)
                       : undefined
                   }
+                  onRerunStarted={() => {
+                    setStagedModelEntries([]);
+                    setCurrentMode("dashboard");
+                  }}
+                  stagedEntries={stagedModelEntries}
+                  onRemoveStagedEntry={(rk) => {
+                    setStagedModelEntries((prev) => prev.filter((x) => x.rowKey !== rk));
+                    setCurrentExperimentDetail((prev) => {
+                      if (!prev) return prev;
+                      if ((prev.summaries || {})[rk]) return prev;
+                      return {
+                        ...prev,
+                        model_ids: (prev.model_ids || []).filter((id) => id !== rk),
+                      };
+                    });
+                  }}
+                  onUpdateStagedEntry={(rk, next) =>
+                    setStagedModelEntries((prev) =>
+                      prev.map((x) => (x.rowKey === rk ? { ...x, ...next } : x))
+                    )
+                  }
                   onOpenAddGroundTruth={
                     currentExperimentId &&
                     currentExperimentDetail?.status === "completed" &&
@@ -2147,54 +2239,119 @@ export function App() {
                   </Button>
 
                   <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-                    {currentExperimentId && Object.values(summaries).some((s) => !s.is_human_baseline) && (
-                      <Button
-                        id="btn-export-models-json"
-                        onClick={() => {
-                          const modelIds = Object.values(summaries)
-                            .filter((s) => !s.is_human_baseline)
-                            .map((s) => s.model_id);
-                          setExportSelectedModelIds(modelIds);
-                          setExportJsonError(null);
-                          setShowExportJsonModal(true);
-                        }}
-                        variant="secondary"
-                        className="gap-2 h-10 px-4 text-xs font-semibold rounded-sm border border-border"
-                      >
-                        <Download className="w-4 h-4 text-muted-foreground" />
-                        <span>Exportar JSON</span>
-                      </Button>
+                    {(Object.keys(summaries).length > 0 || currentExperimentId) && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            id="btn-export-menu"
+                            variant="secondary"
+                            disabled={downloadingManifest}
+                            className="gap-2 h-10 px-4 text-xs font-semibold rounded-sm border border-border"
+                          >
+                            {downloadingManifest ? (
+                              <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
+                            ) : (
+                              <Download className="w-4 h-4 text-muted-foreground" />
+                            )}
+                            <span>Exportar</span>
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-60 bg-card border-border rounded-sm">
+                          <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">
+                            Formato de exportación
+                          </DropdownMenuLabel>
+                          <DropdownMenuSeparator />
+                          {currentExperimentId && Object.values(summaries).some((s) => !s.is_human_baseline) && (
+                            <DropdownMenuItem
+                              id="btn-export-models-json"
+                              onClick={() => {
+                                const modelIds = Object.values(summaries)
+                                  .filter((s) => !s.is_human_baseline)
+                                  .map((s) => s.model_id);
+                                setExportSelectedModelIds(modelIds);
+                                setExportJsonError(null);
+                                setShowExportJsonModal(true);
+                              }}
+                              className="text-xs gap-2 cursor-pointer"
+                            >
+                              <Download className="w-3.5 h-3.5 text-muted-foreground" />
+                              <span>Resultados por modelo (.json)</span>
+                            </DropdownMenuItem>
+                          )}
+                          {Object.keys(summaries).length > 0 && (
+                            <DropdownMenuItem
+                              id="btn-export-models-latex"
+                              onClick={() => {
+                                const expLabel = currentExperimentDetail?.name || currentExperimentId || undefined;
+                                const tex = buildLeaderboardLatexTable(
+                                  summaries,
+                                  pairwiseList,
+                                  expLabel
+                                );
+                                const blob = new Blob([tex], { type: "text/x-tex;charset=utf-8" });
+                                const url = URL.createObjectURL(blob);
+                                const a = document.createElement("a");
+                                const slug = (expLabel || "calibrai")
+                                  .toLowerCase()
+                                  .replace(/[^a-z0-9]+/g, "_")
+                                  .replace(/^_|_$/g, "");
+                                a.href = url;
+                                a.download = `${slug || "calibrai"}_leaderboard.tex`;
+                                document.body.appendChild(a);
+                                a.click();
+                                a.remove();
+                                URL.revokeObjectURL(url);
+                              }}
+                              className="text-xs gap-2 cursor-pointer"
+                            >
+                              <Download className="w-3.5 h-3.5 text-muted-foreground" />
+                              <span>Tabla comparativa (.tex LaTeX)</span>
+                            </DropdownMenuItem>
+                          )}
+                          {currentExperimentId && (
+                            <DropdownMenuItem
+                              id="btn-download-manifest"
+                              onClick={async () => {
+                                if (!currentExperimentId) return;
+                                setDownloadingManifest(true);
+                                try {
+                                  const { blob, filename } = await downloadExperimentManifest(currentExperimentId);
+                                  const url = URL.createObjectURL(blob);
+                                  const a = document.createElement("a");
+                                  a.href = url;
+                                  a.download = filename;
+                                  document.body.appendChild(a);
+                                  a.click();
+                                  a.remove();
+                                  URL.revokeObjectURL(url);
+                                } catch (err: any) {
+                                  setRecalculateErrorMsg(
+                                    err?.message || "No se pudo descargar el manifiesto del experimento."
+                                  );
+                                } finally {
+                                  setDownloadingManifest(false);
+                                }
+                              }}
+                              className="text-xs gap-2 cursor-pointer"
+                            >
+                              <Download className="w-3.5 h-3.5 text-muted-foreground" />
+                              <span>Manifiesto reproducible (.json)</span>
+                            </DropdownMenuItem>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     )}
 
-                    {Object.keys(summaries).length > 0 && (
+                    {currentExperimentId && (
                       <Button
-                        id="btn-export-models-latex"
-                        onClick={() => {
-                          const expLabel = currentExperimentDetail?.name || currentExperimentId || undefined;
-                          const tex = buildLeaderboardLatexTable(
-                            summaries,
-                            pairwiseList,
-                            expLabel
-                          );
-                          const blob = new Blob([tex], { type: "text/x-tex;charset=utf-8" });
-                          const url = URL.createObjectURL(blob);
-                          const a = document.createElement("a");
-                          const slug = (expLabel || "calibrai")
-                            .toLowerCase()
-                            .replace(/[^a-z0-9]+/g, "_")
-                            .replace(/^_|_$/g, "");
-                          a.href = url;
-                          a.download = `${slug || "calibrai"}_leaderboard.tex`;
-                          document.body.appendChild(a);
-                          a.click();
-                          a.remove();
-                          URL.revokeObjectURL(url);
-                        }}
+                        id="btn-open-assertions"
+                        onClick={() => setShowAssertionsModal(true)}
                         variant="secondary"
+                        title="Comprueba reglas lógicas sobre las respuestas guardadas (sin volver a ejecutar los modelos)"
                         className="gap-2 h-10 px-4 text-xs font-semibold rounded-sm border border-border"
                       >
-                        <Download className="w-4 h-4 text-muted-foreground" />
-                        <span>Exportar LaTeX</span>
+                        <ShieldCheck className="w-4 h-4 text-muted-foreground" />
+                        <span>Reglas / Aserciones</span>
                       </Button>
                     )}
 
@@ -2255,6 +2412,27 @@ export function App() {
                 <ExperimentModelConfigBar
                   experimentDetail={currentExperimentDetail}
                   hiddenModelIds={hiddenModelIds}
+                  onRerunStarted={() => {
+                    setStagedModelEntries([]);
+                    setCurrentMode("dashboard");
+                  }}
+                  stagedEntries={stagedModelEntries}
+                  onRemoveStagedEntry={(rk) => {
+                    setStagedModelEntries((prev) => prev.filter((x) => x.rowKey !== rk));
+                    setCurrentExperimentDetail((prev) => {
+                      if (!prev) return prev;
+                      if ((prev.summaries || {})[rk]) return prev;
+                      return {
+                        ...prev,
+                        model_ids: (prev.model_ids || []).filter((id) => id !== rk),
+                      };
+                    });
+                  }}
+                  onUpdateStagedEntry={(rk, next) =>
+                    setStagedModelEntries((prev) =>
+                      prev.map((x) => (x.rowKey === rk ? { ...x, ...next } : x))
+                    )
+                  }
                 />
                 <PairwiseMatrix
                   pairwiseList={visiblePairwiseList}
@@ -2341,6 +2519,61 @@ export function App() {
           setCurrentExperimentDetail(updated);
           setSelectedModelIds(updated.model_ids || []);
           setCurrentMode("dashboard");
+        }}
+        onStageModels={(stagedIds, temps, penalties, thinks, advOpts) => {
+          setCurrentExperimentDetail((prev) => {
+            if (!prev) return prev;
+            const existingIds = prev.model_ids || [];
+            const brandNewIds = stagedIds.filter((id) => !existingIds.includes(id));
+            const duplicateIds = stagedIds.filter((id) => existingIds.includes(id));
+
+            if (duplicateIds.length > 0) {
+              const globalOpts = ((prev.eval_spec || {}).ollama_options || {}) as Record<string, any>;
+              const perModelOpts = ((prev.eval_spec || {}).ollama_model_options || {}) as Record<string, Record<string, any>>;
+              const newEntries: StagedModelEntry[] = duplicateIds.map((id) => {
+                const merged = { ...globalOpts, ...(perModelOpts[id] || {}), ...(advOpts[id] || {}) };
+                const tVal = temps[id] !== undefined ? temps[id] : prev.model_temperatures?.[id];
+                const rVal = penalties[id] !== undefined ? penalties[id] : prev.model_repeat_penalties?.[id];
+                return {
+                  rowKey: `${id}__dup_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                  modelId: id,
+                  temperature: tVal !== undefined ? Number(tVal) : 0.8,
+                  repeat_penalty: rVal !== undefined ? Number(rVal) : 1.1,
+                  seed: merged.seed != null && merged.seed !== "" ? Number(merged.seed) : null,
+                  top_k: merged.top_k != null ? Number(merged.top_k) : null,
+                  top_p: merged.top_p != null ? Number(merged.top_p) : null,
+                  num_predict: merged.num_predict != null ? Number(merged.num_predict) : null,
+                };
+              });
+              setStagedModelEntries((old) => [...old, ...newEntries]);
+            }
+
+            if (brandNewIds.length === 0) return prev;
+
+            const prevEval = (prev.eval_spec || {}) as Record<string, any>;
+            const prevPerModel = (prevEval.ollama_model_options || {}) as Record<string, Record<string, unknown>>;
+            const newTemps: Record<string, number> = {};
+            const newPenalties: Record<string, number> = {};
+            const newThinks: Record<string, string | boolean> = {};
+            const newAdv: Record<string, Record<string, unknown>> = {};
+            for (const id of brandNewIds) {
+              if (temps[id] !== undefined) newTemps[id] = temps[id];
+              if (penalties[id] !== undefined) newPenalties[id] = penalties[id];
+              if (thinks[id] !== undefined) newThinks[id] = thinks[id];
+              if (advOpts[id] !== undefined) newAdv[id] = advOpts[id];
+            }
+            return {
+              ...prev,
+              model_ids: [...existingIds, ...brandNewIds],
+              model_temperatures: { ...(prev.model_temperatures || {}), ...newTemps },
+              model_repeat_penalties: { ...(prev.model_repeat_penalties || {}), ...newPenalties },
+              model_thinking: { ...(prev.model_thinking || {}), ...newThinks },
+              eval_spec: {
+                ...prevEval,
+                ollama_model_options: { ...prevPerModel, ...newAdv },
+              },
+            };
+          });
         }}
       />
 
@@ -2788,6 +3021,12 @@ export function App() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <ExperimentAssertionsModal
+        open={showAssertionsModal}
+        onClose={() => setShowAssertionsModal(false)}
+        experimentId={currentExperimentId}
+      />
 
     </div>
   );

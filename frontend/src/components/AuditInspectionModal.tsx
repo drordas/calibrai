@@ -69,6 +69,7 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
   const [pairwiseAudit, setPairwiseAudit] = useState<PairwiseAuditResponse | null>(null);
   const [pairwiseViewMode, setPairwiseViewMode] = useState<"discrepancies" | "agreements" | "both">("discrepancies");
   const [selectedDimension, setSelectedDimension] = useState<string>("all");
+  const [errorTypeFilter, setErrorTypeFilter] = useState<"all" | "blank_to_val" | "val_to_blank" | "polarity_mismatch" | "count_diff">("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
   // Expanded items state
@@ -330,10 +331,57 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
   const pairwiseDimensions = pairwiseAudit
     ? Array.from(new Set(allPairwiseRows.flatMap((d) => d.differences.map((diff) => diff.dimension))))
     : [];
-  const visibleDiscrepancySamples =
-    selectedDimension === "all"
-      ? activePairwiseRows.length
-      : activePairwiseRows.filter((d) => d.differences.some((diff) => diff.dimension === selectedDimension)).length;
+  const matchesErrorType = (diff: any) => {
+    if (errorTypeFilter === "all") return true;
+    const va = String(diff.value_a ?? diff.polarity_a ?? "").trim().toLowerCase();
+    const vb = String(diff.value_b ?? diff.polarity_b ?? "").trim().toLowerCase();
+    const isBlankA = !va || va === "blank" || va === "none";
+    const isBlankB = !vb || vb === "blank" || vb === "none";
+    if (errorTypeFilter === "blank_to_val") return isBlankA && !isBlankB;
+    if (errorTypeFilter === "val_to_blank") return !isBlankA && isBlankB;
+    if (errorTypeFilter === "polarity_mismatch") return !isBlankA && !isBlankB && va !== vb;
+    if (errorTypeFilter === "count_diff") {
+      const ca = (diff.quotes_a || []).length;
+      const cb = (diff.quotes_b || []).length;
+      return ca !== cb;
+    }
+    return true;
+  };
+
+  const filteredPairwiseRows = activePairwiseRows.filter((d) => {
+    const dimOk =
+      selectedDimension === "all"
+        ? true
+        : d.differences.some((diff) => diff.dimension === selectedDimension);
+    if (!dimOk) return false;
+    const typeOk =
+      errorTypeFilter === "all"
+        ? true
+        : d.differences.some(
+            (diff) =>
+              (selectedDimension === "all" || diff.dimension === selectedDimension) &&
+              matchesErrorType(diff)
+          );
+    if (!typeOk) return false;
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    const hay = [
+      d.sample_id || "",
+      d.source_text || "",
+      ...d.differences.flatMap((diff) => [
+        diff.dimension || "",
+        String(diff.model_a_val ?? ""),
+        String(diff.model_b_val ?? ""),
+        ...(diff.quotes_a || []),
+        ...(diff.quotes_b || []),
+      ]),
+    ]
+      .join(" ")
+      .toLowerCase();
+    return hay.includes(q);
+  });
+
+  const visibleDiscrepancySamples = filteredPairwiseRows.length;
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
@@ -581,7 +629,7 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
           {!isModelMode && pairwiseAudit && (
             <div className="space-y-2.5 pt-2 border-t border-border/60">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-semibold text-muted-foreground whitespace-nowrap">Filtrar por Variable:</span>
                   <select
                     value={selectedDimension}
@@ -595,6 +643,25 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
                       </option>
                     ))}
                   </select>
+                  <select
+                    aria-label="Filtrar por tipo de discrepancia"
+                    value={errorTypeFilter}
+                    onChange={(e) => setErrorTypeFilter(e.target.value as any)}
+                    className="h-7 text-xs rounded-md border border-border bg-card px-2 text-foreground font-mono focus:outline-none focus:ring-1 focus:ring-ring"
+                  >
+                    <option value="all">Todos los tipos</option>
+                    <option value="blank_to_val">blank → valor</option>
+                    <option value="val_to_blank">valor → blank</option>
+                    <option value="polarity_mismatch">Polaridad distinta</option>
+                    <option value="count_diff">Nº citas distinto</option>
+                  </select>
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Buscar texto, ID o cita..."
+                    className="h-7 w-44 text-xs rounded-md border border-border bg-card px-2 text-foreground font-mono focus:outline-none focus:ring-1 focus:ring-ring"
+                  />
                 </div>
 
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono sm:justify-end">
@@ -966,17 +1033,12 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
           {/* ══════════════════════════════════════════════════════════ */}
           {!isModelMode && pairwiseAudit && !loading && (
             <div className="space-y-3">
-              {activePairwiseRows
-                .filter((d) =>
-                  selectedDimension === "all"
-                    ? true
-                    : d.differences.some((diff) => diff.dimension === selectedDimension)
-                )
-                .map((item) => {
-                  const filteredDiffs =
-                    selectedDimension === "all"
-                      ? item.differences
-                      : item.differences.filter((diff) => diff.dimension === selectedDimension);
+              {filteredPairwiseRows.map((item) => {
+                  const filteredDiffs = item.differences.filter(
+                    (diff) =>
+                      (selectedDimension === "all" || diff.dimension === selectedDimension) &&
+                      matchesErrorType(diff)
+                  );
 
                   const allRowQuotes = filteredDiffs.flatMap((d) => [...(d.quotes_a || []), ...(d.quotes_b || [])]);
                   const isExpanded = Boolean(expandedIndices[item.sample_index]);

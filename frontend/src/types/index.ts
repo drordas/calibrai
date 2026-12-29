@@ -520,6 +520,8 @@ export interface SavedBenchmarkDetail {
 
 export interface ExperimentSummary {
   id: string;
+  parent_experiment_id?: string | null;
+  version_number?: number;
   name: string;
   description?: string;
   dataset_id: string;
@@ -579,6 +581,8 @@ export interface OllamaAdvancedOptions {
 
 export interface ExperimentCreateRequest {
   name: string;
+  parent_experiment_id?: string | null;
+  version_number?: number;
   description?: string;
   dataset_id: string;
   dataset_name?: string;

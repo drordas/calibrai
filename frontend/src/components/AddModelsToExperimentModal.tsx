@@ -29,6 +29,13 @@ interface AddModelsToExperimentModalProps {
   existingModelIds: string[];
   onClose: () => void;
   onAdded: (updated: ExperimentDetail) => void;
+  onStageModels?: (
+    modelIds: string[],
+    temps: Record<string, number>,
+    penalties: Record<string, number>,
+    thinks: Record<string, string | boolean>,
+    advOpts: Record<string, Record<string, unknown>>
+  ) => void;
 }
 
 function normalizeModelId(id: string): string {
@@ -78,6 +85,7 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
   existingModelIds,
   onClose,
   onAdded,
+  onStageModels,
 }) => {
   const [models, setModels] = useState<ModelCatalogItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -186,8 +194,9 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
   };
 
   const nonExecutedModels = useMemo(() => {
-    return models.filter((m) => !isAlreadyExecuted(m.id));
-  }, [models, existingExact, existingBare]);
+    // Allow selecting both new models AND already-executed models (for re-configuration / re-runs)
+    return models;
+  }, [models]);
 
   const providerOptions = useMemo(() => {
     const counts = new Map<string, number>();
@@ -348,6 +357,12 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
         if (Object.keys(extra).length > 0) advOpts[id] = extra;
       }
 
+      if (onStageModels) {
+        onStageModels(selectedIds, temps, penalties, thinks, advOpts);
+        onClose();
+        return;
+      }
+
       const updated = await addExperimentModels(
         experimentId,
         selectedIds,
@@ -377,10 +392,10 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
         <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-muted/20">
           <div>
             <h3 className="text-sm font-semibold text-foreground">
-              Añadir LLM al experimento
+              Añadir Modelo al experimento
             </h3>
             <p className="text-xs text-muted-foreground truncate max-w-md">
-              {experimentName} · Se ejecutarán solo los modelos nuevos con el mismo dataset y prompt.
+              {experimentName} · {onStageModels ? "Se añadirán al panel Configuración de Modelos para editarlos y lanzarlos cuando quieras." : "Se ejecutarán solo los modelos nuevos con el mismo dataset y prompt."}
             </p>
           </div>
           <Button variant="ghost" size="icon" aria-label="Cerrar" onClick={onClose} className="h-9 w-9 sm:h-7 sm:w-7 cursor-pointer">
@@ -465,7 +480,14 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
                         onCheckedChange={() => toggleModel(m.id)}
                       />
                       <div className="min-w-0">
-                        <div className="font-medium text-foreground truncate">{m.name}</div>
+                        <div className="font-medium text-foreground truncate flex items-center gap-1.5">
+                          <span className="truncate">{m.name}</span>
+                          {isAlreadyExecuted(m.id) && (
+                            <Badge variant="outline" className="text-[9px] px-1 py-0 border-primary/40 text-primary bg-primary/5 shrink-0">
+                              Ya ejecutado
+                            </Badge>
+                          )}
+                        </div>
                         <div className="text-[11px] font-mono text-muted-foreground truncate">{m.id}</div>
                       </div>
                     </label>
@@ -513,7 +535,7 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
               className="h-8 text-xs gap-1.5 cursor-pointer"
             >
               {submitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
-              <span>{submitting ? "Lanzando..." : "Añadir y ejecutar"}</span>
+              <span>{submitting ? "Añadiendo..." : onStageModels ? "Añadir a la tabla" : "Añadir y ejecutar"}</span>
             </Button>
           </div>
         </div>
