@@ -73,3 +73,23 @@ All ports, database settings, authentication options, and LLM provider keys can 
   - **Pillar III — Quantitative Evidence Count:** Intraclass Correlation Coefficient $\text{ICC}(2,1)$ and Polarity Count Agreement (PCA) across dimensions.
   - **Pillar IV — External Convergent Validity:** Spearman rank correlation ($\rho$) against external ground truth scores.
 - **Operational Telemetry:** Mean latency ($\text{ms}$), throughput ($\text{tok/s}$), estimated cumulative cost ($\$$), and JSON schema compliance rate ($\%$).
+- **Reproducibility & Comparative Analysis:**
+  - **Subexperiment Version Tree:** Group prompt, model, or parameter variations under a parent experiment (`GitMerge` tree `(1)───(2)───(3)`), with locked dataset inheritance, reordering, detach/attach, and draft-last sorting.
+  - **N-way Compare & Stability:** Compare ≥2 experiments or versions across dynamically discovered metrics (including custom metrics), **Pillars (I–IV)**, a sample-aligned **Global Matrix** ($\kappa$, 95% bootstrap CI, McNemar/Bowker $p$-value), and intra-model **Stability ($k$ runs)**.
+  - **Persistent PostgreSQL Inference Cache:** SHA-256 keyed caching (`InferenceCache`) that reuses identical valid inference rows across re-runs and subexperiments (configurable via `disable_cache`).
+  - **Unified `Exportar` & Assertions:** One-click export of results (`.json`), publication-ready **LaTeX tables (`.tex`)**, and **Reproducible Manifests (`.json`)**, plus deterministic row-level **Rules / Assertions**.
+  - **Pre-Launch Estimator (Local vs. Cloud):** Estimates runtime ranges from historical latency/heuristics for local Ollama models, and reports net API calls and daily quota warnings for cloud providers (RPM/RPD).
+  - **In-Situ Human Adjudication:** Directly inside the discrepancy viewer, **Ground Truth** is marked `Correcto` by default; researchers can override disputed rows and either **create a new versioned Ground Truth** or **overwrite the current one**, with full audit logging in `eval_spec._adjudications`.
+  - **Unified Model Configuration & Live Partial Metrics:** Edit Ollama or cloud model parameters (including configurable Gemini temperature) inline, stage duplicate runs with distinct parameters, and inspect live partial metrics (`Parcial X/Y`) while benchmarks are still running.
+- **Command-Line Interface (CLI):** Lightweight CI/CD CLI (`backend/app/cli.py`, registered in `pyproject.toml` as `calibrai`) supporting `validate`, `eval`, `manifest`, `compare`, and `cache-stats`. See [docs/CLI.md](docs/CLI.md).
+- **Interactive Tour & Multilingual Video Guides:** 13 ordered step-by-step tutorial videos (`es` / `en`) using synthetic demo data with native WebVTT subtitles (`CC` toggle).
+- **Open-Source Licensing & Citation:** MIT [`LICENSE`](LICENSE) and [`CITATION.cff`](CITATION.cff) metadata, plus automated cross-validation tests in CI (`backend/tests/test_metrics_crossval.py`).
+
+---
+
+## Citation
+
+If you use **CalibrAI** in academic research, please cite it using [`CITATION.cff`](CITATION.cff):
+
+- **Author:** David Ruano-Ordás — *SING Research Group, University of Vigo*
+- **Repository:** [https://github.com/drordas/calibrai](https://github.com/drordas/calibrai)
