@@ -1987,7 +1987,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                 <span
                   aria-hidden="true"
                   title="Experimento sin subexperimentos"
-                  className="absolute left-5 sm:left-6 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 inline-flex items-center justify-center w-6 h-6 rounded-full bg-card border border-border/70 text-muted-foreground/45"
+                  className="absolute left-5 sm:left-6 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 inline-flex items-center justify-center w-6 h-6 rounded-full bg-card border border-border/70 ring-2 ring-card text-muted-foreground/45"
                 >
                   <GitMerge className="w-3.5 h-3.5" />
                 </span>
@@ -2026,7 +2026,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                     }))
                   }
                   title={isCollapsed ? "Expandir subexperimentos" : "Contraer subexperimentos"}
-                  className="absolute left-5 sm:left-6 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 inline-flex items-center justify-center w-6 h-6 rounded-full bg-primary border-2 border-primary text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer"
+                  className="absolute left-5 sm:left-6 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 inline-flex items-center justify-center w-6 h-6 rounded-full bg-primary border-2 border-primary ring-2 ring-card text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer"
                 >
                   <GitMerge className="w-3.5 h-3.5" />
                 </button>
@@ -2246,7 +2246,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                           ? "text-muted-foreground/40 cursor-not-allowed"
                           : "text-muted-foreground hover:text-primary hover:bg-primary/10"
                       }`}
-                      title={t("dashboardDatasets.share")}
+                      title={t("dashboardDatasets.shareExperimentTitle")}
                     >
                       <Share2 className="w-3.5 h-3.5" />
                     </Button>
@@ -2304,7 +2304,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                         {/* Node circle on trunk */}
                         <span
                           aria-hidden="true"
-                          className={`absolute left-5 sm:left-6 top-1/2 -translate-x-1/2 -translate-y-1/2 inline-flex items-center justify-center w-5 h-5 rounded-full border-2 font-mono text-[9px] font-bold z-10 ${nodeStatusClasses(
+                          className={`absolute left-5 sm:left-6 top-1/2 -translate-x-1/2 -translate-y-1/2 inline-flex items-center justify-center w-6 h-6 rounded-full border-2 ring-2 ring-card font-mono text-[10px] font-bold z-10 ${nodeStatusClasses(
                             m.status
                           )}`}
                         >

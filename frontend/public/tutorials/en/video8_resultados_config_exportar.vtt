@@ -1,0 +1,17 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:04.200
+Model Configuration (Ollama & Cloud): inspect temperature, repeat_penalty, seed and thinking.
+
+2
+00:00:04.200 --> 00:00:07.800
+Edit parameters inline with the pencil icon, stage duplicate runs, and run only modified models.
+
+3
+00:00:07.800 --> 00:00:14.400
+Unified Export menu: download Results (.json), LaTeX Table (.tex), or Reproducible Manifest (.json).
+
+4
+00:00:14.400 --> 00:00:20.900
+Row-level Rules / Assertions: verify valid JSON, allowed values and verbatim faithfulness instantly.

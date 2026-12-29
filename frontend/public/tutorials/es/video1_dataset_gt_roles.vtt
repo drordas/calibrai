@@ -1,0 +1,13 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:04.200
+Paso 1: Crea un nuevo experimento y selecciona o sube demo_dataset.csv.
+
+2
+00:00:04.200 --> 00:00:09.000
+Añade uno o varios archivos Ground Truth (por ejemplo, demo_ground.csv).
+
+3
+00:00:09.000 --> 00:00:16.200
+Asigna el rol de cada columna: ID, MUESTRA, CONTEXTO y SPEC antes de continuar.

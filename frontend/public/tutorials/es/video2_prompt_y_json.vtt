@@ -1,0 +1,17 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:07.000
+Paso 2: Define el prompt de Sistema y las Instrucciones con variables del dataset.
+
+2
+00:00:07.000 --> 00:00:14.500
+Añade ejemplos few-shot opcionales para guiar el formato de salida.
+
+3
+00:00:14.500 --> 00:00:22.000
+Activa la salida JSON directa y revisa el Prompt de Salida generado.
+
+4
+00:00:22.000 --> 00:00:29.200
+Edita y valida el JSON Schema (esquema estructurado con resaltado de errores).

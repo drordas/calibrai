@@ -1,0 +1,17 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:09.000
+Paso 4: Asigna un nombre claro y selecciona la estrategia de ejecución.
+
+2
+00:00:09.000 --> 00:00:18.500
+Confirma el Ground Truth Baseline que se usará como referencia humana.
+
+3
+00:00:18.500 --> 00:00:28.000
+Activa las Baterías Metodológicas de Validación (Pilares I–IV).
+
+4
+00:00:28.000 --> 00:00:36.000
+Revisa el resumen final de configuración y lanza el experimento a la cola.

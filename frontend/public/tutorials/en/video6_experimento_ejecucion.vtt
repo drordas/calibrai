@@ -1,0 +1,13 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:03.500
+Track live progress and inspect partial metrics (Partial X/Y).
+
+2
+00:00:03.500 --> 00:00:06.800
+Pause, resume, or expand the collapsible auto-retry status notice.
+
+3
+00:00:06.800 --> 00:00:09.700
+If a model fails, omit or retry it without losing completed results.

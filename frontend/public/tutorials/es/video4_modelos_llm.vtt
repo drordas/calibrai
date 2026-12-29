@@ -1,0 +1,17 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:08.000
+Paso 3: Selecciona modelos locales (Ollama) o proveedores cloud (Gemini, OpenAI…).
+
+2
+00:00:08.000 --> 00:00:16.500
+Revisa la estimación de VRAM y KV cache obtenida directamente de tu servidor Ollama.
+
+3
+00:00:16.500 --> 00:00:24.500
+Configura temperatura, repeat_penalty, semilla, thinking y tamaño de muestra.
+
+4
+00:00:24.500 --> 00:00:32.600
+Ajusta el tamaño de batch y la política de reintentos automáticos.

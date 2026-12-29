@@ -1,0 +1,13 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:04.200
+Step 1: Create a new experiment and select or upload demo_dataset.csv.
+
+2
+00:00:04.200 --> 00:00:09.000
+Attach one or more Ground Truth files (e.g., demo_ground.csv).
+
+3
+00:00:09.000 --> 00:00:16.000
+Map each column role: ID, SAMPLE, CONTEXT and SPEC before continuing.

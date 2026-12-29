@@ -20,6 +20,7 @@ import {
   PlayCircle,
   Film,
   Download,
+  Captions,
 } from "lucide-react";
 
 export const APP_TOUR_STORAGE_KEY = "calibrai_app_tour_v1_completed";
@@ -30,6 +31,9 @@ export interface TutorialVideoItem {
   shortTitle: string;
   description: string;
   src: string;
+  subtitlesSrc?: string;
+  subtitlesLang?: string;
+  subtitlesLabel?: string;
 }
 
 export const CALIBRAI_TUTORIAL_VIDEOS: TutorialVideoItem[] = [
@@ -89,61 +93,64 @@ export const CALIBRAI_TUTORIAL_VIDEOS: TutorialVideoItem[] = [
       "Supervisa un experimento en curso en el panel principal, páusalo, reanúdalo y restaura/reintenta modelos fallidos.",
     src: "/tutorials/es/video6_experimento_ejecucion.mp4",
   },
+  {
+    id: "video-paso6-subexperimentos",
+    title: "8. Subexperimentos, Árbol de Versiones y Reordenación",
+    shortTitle: "8. Subexperimentos",
+    description:
+      "Gestiona variaciones dentro de un mismo experimento (árbol GitMerge (1)───(2)───(3)), dataset bloqueado, reordenación ↑/↓ y vincular/desvincular.",
+    src: "/tutorials/es/video7_subexperimentos_arbol.mp4",
+  },
+  {
+    id: "video-paso7-resultados",
+    title: "9. Resultados, Configuración de Modelos, Exportar y Aserciones",
+    shortTitle: "9. Resultados y Exportar",
+    description:
+      "Panel unificado Configuración de Modelos (Ollama + Cloud), edición en línea, menú Exportar (.json, .tex LaTeX, Manifiesto reproducible) y Reglas / Aserciones.",
+    src: "/tutorials/es/video8_resultados_config_exportar.mp4",
+  },
+  {
+    id: "video-paso8-comparar",
+    title: "10. Comparar N-way, Pilares (I–IV), Matriz Global y Estabilidad",
+    shortTitle: "10. Comparar y Estabilidad",
+    description:
+      "Compara 2 o más experimentos/versiones del mismo dataset en Métricas, Pilares (I–IV), Matriz global (κ, IC 95%, McNemar/Bowker) y Estabilidad (k ejecuciones).",
+    src: "/tutorials/es/video9_comparar_estabilidad.mp4",
+  },
 ];
 
 const useTutorialVideos = (): TutorialVideoItem[] => {
   const { language, t } = useTranslation();
   const langDir = language === "es" ? "es" : "en";
+  const subtitlesLang = language === "es" ? "es" : language === "uk" ? "en-GB" : "en-US";
+  const subtitlesLabel = language === "es" ? "Español" : "English";
+  const withSubs = (
+    id: string,
+    title: string,
+    shortTitle: string,
+    description: string,
+    fileBase: string
+  ): TutorialVideoItem => ({
+    id,
+    title,
+    shortTitle,
+    description,
+    src: `/tutorials/${langDir}/${fileBase}.mp4`,
+    subtitlesSrc: `/tutorials/${langDir}/${fileBase}.vtt`,
+    subtitlesLang,
+    subtitlesLabel,
+  });
   return [
-    {
-      id: "video-paso0-panel",
-      title: t("tutorials.v0Title"),
-      shortTitle: t("tutorials.v0Short"),
-      description: t("tutorials.v0Desc"),
-      src: `/tutorials/${langDir}/video0_panel_principal.mp4`,
-    },
-    {
-      id: "video-paso1-dataset",
-      title: t("tutorials.v1Title"),
-      shortTitle: t("tutorials.v1Short"),
-      description: t("tutorials.v1Desc"),
-      src: `/tutorials/${langDir}/video1_dataset_gt_roles.mp4`,
-    },
-    {
-      id: "video-paso2-prompt",
-      title: t("tutorials.v2Title"),
-      shortTitle: t("tutorials.v2Short"),
-      description: t("tutorials.v2Desc"),
-      src: `/tutorials/${langDir}/video2_prompt_y_json.mp4`,
-    },
-    {
-      id: "video-paso2-spec",
-      title: t("tutorials.v3Title"),
-      shortTitle: t("tutorials.v3Short"),
-      description: t("tutorials.v3Desc"),
-      src: `/tutorials/${langDir}/video3_spec_desde_cero.mp4`,
-    },
-    {
-      id: "video-paso3-modelos",
-      title: t("tutorials.v4Title"),
-      shortTitle: t("tutorials.v4Short"),
-      description: t("tutorials.v4Desc"),
-      src: `/tutorials/${langDir}/video4_modelos_llm.mp4`,
-    },
-    {
-      id: "video-paso4-lanzar",
-      title: t("tutorials.v5Title"),
-      shortTitle: t("tutorials.v5Short"),
-      description: t("tutorials.v5Desc"),
-      src: `/tutorials/${langDir}/video5_lanzar_experimento.mp4`,
-    },
-    {
-      id: "video-paso5-ejecucion",
-      title: t("tutorials.v6Title"),
-      shortTitle: t("tutorials.v6Short"),
-      description: t("tutorials.v6Desc"),
-      src: `/tutorials/${langDir}/video6_experimento_ejecucion.mp4`,
-    },
+    withSubs("video-paso0-panel", t("tutorials.v0Title"), t("tutorials.v0Short"), t("tutorials.v0Desc"), "video0_panel_principal"),
+    withSubs("video-paso1-dataset", t("tutorials.v1Title"), t("tutorials.v1Short"), t("tutorials.v1Desc"), "video1_dataset_gt_roles"),
+    withSubs("video-paso2-prompt", t("tutorials.v2Title"), t("tutorials.v2Short"), t("tutorials.v2Desc"), "video2_prompt_y_json"),
+    withSubs("video-paso2-spec", t("tutorials.v3Title"), t("tutorials.v3Short"), t("tutorials.v3Desc"), "video3_spec_desde_cero"),
+    withSubs("video-paso3-modelos", t("tutorials.v4Title"), t("tutorials.v4Short"), t("tutorials.v4Desc"), "video4_modelos_llm"),
+    withSubs("video-paso4-lanzar", t("tutorials.v5Title"), t("tutorials.v5Short"), t("tutorials.v5Desc"), "video5_lanzar_experimento"),
+    withSubs("video-paso5-ejecucion", t("tutorials.v6Title"), t("tutorials.v6Short"), t("tutorials.v6Desc"), "video6_experimento_ejecucion"),
+    withSubs("video-paso6-subexperimentos", t("tutorials.v7Title"), t("tutorials.v7Short"), t("tutorials.v7Desc"), "video7_subexperimentos_arbol"),
+    withSubs("video-paso7-resultados", t("tutorials.v8Title"), t("tutorials.v8Short"), t("tutorials.v8Desc"), "video8_resultados_config_exportar"),
+    withSubs("video-paso8-comparar", t("tutorials.v9Title"), t("tutorials.v9Short"), t("tutorials.v9Desc"), "video9_comparar_estabilidad"),
   ];
 };
 
@@ -953,11 +960,21 @@ export const VideoTutorialModal: React.FC<VideoTutorialModalProps> = ({
   onSelectVideo,
   onClose,
 }) => {
-  const { t } = useTranslation();
+  const { language, t } = useTranslation();
   const videos = useTutorialVideos();
   const activeVideo =
     videos.find((v) => v.id === activeVideoId) ||
     videos[0];
+  const [captionsEnabled, setCaptionsEnabled] = useState(true);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el || !el.textTracks || el.textTracks.length === 0) return;
+    for (let i = 0; i < el.textTracks.length; i++) {
+      el.textTracks[i].mode = captionsEnabled ? "showing" : "hidden";
+    }
+  }, [captionsEnabled, activeVideo.src]);
 
   return (
     <Dialog open={Boolean(activeVideoId)} onOpenChange={(open) => !open && onClose()}>
@@ -993,13 +1010,31 @@ export const VideoTutorialModal: React.FC<VideoTutorialModalProps> = ({
 
         <div className="flex-1 overflow-hidden rounded-sm border border-border bg-black">
           <video
-            key={activeVideo.src}
+            ref={videoRef}
+            key={`${activeVideo.src}-${language}`}
             src={activeVideo.src}
             controls
             autoPlay
             playsInline
+            onLoadedMetadata={() => {
+              const el = videoRef.current;
+              if (!el || !el.textTracks) return;
+              for (let i = 0; i < el.textTracks.length; i++) {
+                el.textTracks[i].mode = captionsEnabled ? "showing" : "hidden";
+              }
+            }}
             className="w-full h-full max-h-[60vh] object-contain"
-          />
+          >
+            {activeVideo.subtitlesSrc && (
+              <track
+                kind="subtitles"
+                src={activeVideo.subtitlesSrc}
+                srcLang={activeVideo.subtitlesLang || "es"}
+                label={activeVideo.subtitlesLabel || "Español"}
+                default={captionsEnabled}
+              />
+            )}
+          </video>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-muted-foreground">
@@ -1022,15 +1057,39 @@ export const VideoTutorialModal: React.FC<VideoTutorialModalProps> = ({
               demo_ground.csv
             </a>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onClose}
-            className="h-7 px-3 text-xs rounded-sm"
-          >
-            {t("common.close")}
-          </Button>
+          <div className="flex items-center gap-2">
+            {activeVideo.subtitlesSrc && (
+              <Button
+                type="button"
+                variant={captionsEnabled ? "default" : "outline"}
+                size="sm"
+                aria-pressed={captionsEnabled}
+                onClick={() => setCaptionsEnabled((prev) => !prev)}
+                className="h-7 px-2.5 text-xs gap-1.5 rounded-sm cursor-pointer"
+                title={
+                  language === "es"
+                    ? "Mostrar u ocultar subtítulos"
+                    : "Show or hide subtitles"
+                }
+              >
+                <Captions className="w-3.5 h-3.5" />
+                <span>
+                  {captionsEnabled
+                    ? `CC: ${language === "es" ? "ES" : "EN"}`
+                    : "CC: OFF"}
+                </span>
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onClose}
+              className="h-7 px-3 text-xs rounded-sm"
+            >
+              {t("common.close")}
+            </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

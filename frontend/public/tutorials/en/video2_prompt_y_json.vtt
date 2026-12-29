@@ -1,0 +1,17 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:07.000
+Step 2: Define the System prompt and Instructions with dataset variables.
+
+2
+00:00:07.000 --> 00:00:14.500
+Add optional few-shot examples to guide output formatting.
+
+3
+00:00:14.500 --> 00:00:22.000
+Enable direct JSON output and review the generated Output Prompt.
+
+4
+00:00:22.000 --> 00:00:29.000
+Edit and validate the JSON Schema (structured output with inline error highlighting).

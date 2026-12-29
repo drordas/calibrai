@@ -1,0 +1,17 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:04.300
+Experiments with variations are grouped into a GitHub-style family tree.
+
+2
+00:00:04.300 --> 00:00:08.500
+The GitMerge icon expands subexperiments (1) ─── (2) ─── (3) ─── (4) with locked dataset.
+
+3
+00:00:08.500 --> 00:00:12.200
+Reorder with ↑/↓, detach or attach standalone runs, and branch inheriting parent parameters.
+
+4
+00:00:12.200 --> 00:00:15.800
+Draft subexperiments stay at the bottom with Configure and launch.

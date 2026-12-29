@@ -188,3 +188,13 @@
     animation-duration: 1.8s !important;
   }
 }
+
+/* Native WebVTT subtitle styling for tutorial videos */
+video::cue {
+  font-family: 'Source Sans 3', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 0.95rem;
+  line-height: 1.4;
+  color: #FAF8F5;
+  background-color: rgba(20, 20, 19, 0.86);
+  padding: 0.15em 0.45em;
+}

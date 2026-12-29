@@ -1,0 +1,21 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:05.600
+Compare / Stability: select 2 or more experiments or versions on the same dataset.
+
+2
+00:00:05.600 --> 00:00:11.200
+Metrics tab: dynamically discovers all metrics (including custom ones) and highlights the best score.
+
+3
+00:00:11.200 --> 00:00:16.800
+Pillars (I–IV) tab: compare verbatim faithfulness, reliability, ICC and convergent validity.
+
+4
+00:00:16.800 --> 00:00:22.400
+Global Matrix tab: cross-model agreement aligned by sample_id (κ, 95% CI, p-value).
+
+5
+00:00:22.400 --> 00:00:27.900
+Stability (k runs): measure intra-model self-consistency across repeated executions.

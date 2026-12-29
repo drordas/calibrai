@@ -1,0 +1,13 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:03.500
+Supervisa el progreso en tiempo real y consulta métricas parciales (Parcial X/Y).
+
+2
+00:00:03.500 --> 00:00:06.800
+Puedes pausar, reanudar o desplegar el aviso de reintento automático.
+
+3
+00:00:06.800 --> 00:00:09.800
+Si un modelo falla, omítelo o relánzalo sin perder los resultados completados.

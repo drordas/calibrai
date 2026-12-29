@@ -1,0 +1,17 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:04.300
+Los experimentos con variaciones se agrupan en una familia visual estilo GitHub.
+
+2
+00:00:04.300 --> 00:00:08.500
+El icono GitMerge despliega los subexperimentos (1) ─── (2) ─── (3) ─── (4) con dataset bloqueado.
+
+3
+00:00:08.500 --> 00:00:12.200
+Reordena con ↑/↓, vincula/desvincula experimentos o crea un nuevo subexperimento heredando parámetros.
+
+4
+00:00:12.200 --> 00:00:15.800
+Los borradores siempre se mantienen al final con su botón Configurar y lanzar.

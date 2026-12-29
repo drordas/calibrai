@@ -1,0 +1,21 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:05.600
+Comparar / Estabilidad: elige 2 o más experimentos o versiones del mismo dataset.
+
+2
+00:00:05.600 --> 00:00:11.200
+Pestaña Métricas: descubre dinámicamente todas las métricas (incluyendo personalizadas) y resalta el mejor.
+
+3
+00:00:11.200 --> 00:00:16.800
+Pestaña Pilares (I–IV): contrasta fidelidad verbatim, fiabilidad, ICC y validez convergente.
+
+4
+00:00:16.800 --> 00:00:22.400
+Pestaña Matriz global: concordancia cruzada entre todos los modelos alineados por sample_id (κ, IC 95%, p).
+
+5
+00:00:22.400 --> 00:00:27.900
+Estabilidad (k ejecuciones): mide la auto-consistencia intra-modelo entre múltiples pasadas.

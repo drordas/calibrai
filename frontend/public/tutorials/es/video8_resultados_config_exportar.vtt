@@ -1,0 +1,17 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:04.200
+Configuración de Modelos (Ollama y Cloud): consulta temperatura, penalty, semilla y thinking.
+
+2
+00:00:04.200 --> 00:00:07.800
+Edita parámetros en línea con el lápiz, añade modelos duplicados y ejecuta solo los modificados.
+
+3
+00:00:07.800 --> 00:00:14.400
+Menú unificado Exportar: descarga Resultados (.json), Tabla LaTeX (.tex) o Manifiesto reproducible (.json).
+
+4
+00:00:14.400 --> 00:00:20.900
+Reglas / Aserciones por fila: verifica JSON válido, valores permitidos y fidelidad verbatim al instante.

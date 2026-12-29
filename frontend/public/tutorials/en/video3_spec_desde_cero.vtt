@@ -1,0 +1,17 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:08.500
+Open the Evaluation SPEC Builder to create a derived metric from scratch.
+
+2
+00:00:08.500 --> 00:00:17.500
+Name the variable and choose an aggregation function or logical rule.
+
+3
+00:00:17.500 --> 00:00:27.000
+Assign dataset or schema variables into each formula slot.
+
+4
+00:00:27.000 --> 00:00:35.100
+Add a methodological description and save the SPEC for your metrics.
