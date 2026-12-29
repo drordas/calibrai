@@ -51,6 +51,8 @@ import {
   Loader2,
   Database,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Share2,
   Users,
   Check,
@@ -174,6 +176,10 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
   const [revokingShareId, setRevokingShareId] = useState<number | null>(null);
   const [respondingShareId, setRespondingShareId] = useState<number | null>(null);
   const [expandedRetryIds, setExpandedRetryIds] = useState<Record<string, boolean>>({});
+  const [expPage, setExpPage] = useState(1);
+  const [expPageSize, setExpPageSize] = useState(5);
+  const [tplPage, setTplPage] = useState(1);
+  const [tplPageSize, setTplPageSize] = useState(5);
 
   useEffect(() => {
     if (openDatasetsSignal > 0) {
@@ -2308,6 +2314,142 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
           );
         }
 
+        const expTotalPages = Math.max(1, Math.ceil(experimentFamilies.length / expPageSize));
+        const safeExpPage = Math.min(expPage, expTotalPages);
+        const expStartIdx = (safeExpPage - 1) * expPageSize;
+        const pagedExperimentFamilies = experimentFamilies.slice(
+          expStartIdx,
+          expStartIdx + expPageSize
+        );
+
+        const tplTotalPages = Math.max(1, Math.ceil(templateExperiments.length / tplPageSize));
+        const safeTplPage = Math.min(tplPage, tplTotalPages);
+        const tplStartIdx = (safeTplPage - 1) * tplPageSize;
+        const pagedTemplateExperiments = templateExperiments.slice(
+          tplStartIdx,
+          tplStartIdx + tplPageSize
+        );
+
+        const renderPaginationBar = (
+          totalItems: number,
+          currentPage: number,
+          totalPages: number,
+          pageSize: number,
+          onPageChange: (page: number) => void,
+          onPageSizeChange: (size: number) => void,
+          ariaLabel: string
+        ) => {
+          const from = totalItems === 0 ? 0 : (currentPage - 1) * pageSize + 1;
+          const to = Math.min(totalItems, currentPage * pageSize);
+
+          const pageNumbers: (number | "...")[] = [];
+          if (totalPages <= 7) {
+            for (let i = 1; i <= totalPages; i++) pageNumbers.push(i);
+          } else {
+            pageNumbers.push(1);
+            if (currentPage > 3) pageNumbers.push("...");
+            const start = Math.max(2, currentPage - 1);
+            const end = Math.min(totalPages - 1, currentPage + 1);
+            for (let i = start; i <= end; i++) pageNumbers.push(i);
+            if (currentPage < totalPages - 2) pageNumbers.push("...");
+            pageNumbers.push(totalPages);
+          }
+
+          return (
+            <div
+              className="grid grid-cols-1 sm:grid-cols-3 items-center gap-2 pt-2 px-1"
+              aria-label={ariaLabel}
+            >
+              <div className="text-[11px] font-mono text-muted-foreground text-center sm:text-left">
+                {from}–{to} de {totalItems}
+              </div>
+
+              <div className="flex items-center justify-center gap-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={currentPage <= 1}
+                  onClick={() => onPageChange(Math.max(1, currentPage - 1))}
+                  className="h-7 w-7 p-0 rounded-sm border-border bg-card hover:bg-muted disabled:opacity-40 cursor-pointer"
+                  title="Página anterior"
+                  aria-label="Página anterior"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </Button>
+
+                {pageNumbers.map((item, idx) =>
+                  item === "..." ? (
+                    <span
+                      key={`ellipsis-${idx}`}
+                      className="px-1 text-xs font-mono text-muted-foreground select-none"
+                    >
+                      …
+                    </span>
+                  ) : (
+                    <Button
+                      key={item}
+                      type="button"
+                      variant={item === currentPage ? "default" : "outline"}
+                      size="sm"
+                      onClick={() => onPageChange(item)}
+                      className={`h-7 min-w-7 px-2 text-xs font-mono rounded-sm cursor-pointer ${
+                        item === currentPage
+                          ? "bg-primary text-primary-foreground border-primary hover:bg-primary/90"
+                          : "border-border bg-card text-foreground hover:bg-muted"
+                      }`}
+                      aria-current={item === currentPage ? "page" : undefined}
+                    >
+                      {item}
+                    </Button>
+                  )
+                )}
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
+                  className="h-7 w-7 p-0 rounded-sm border-border bg-card hover:bg-muted disabled:opacity-40 cursor-pointer"
+                  title="Página siguiente"
+                  aria-label="Página siguiente"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </Button>
+              </div>
+
+              <div className="flex items-center justify-center sm:justify-end gap-2">
+                <span className="text-[11px] font-mono text-muted-foreground whitespace-nowrap">
+                  Por página:
+                </span>
+                <Select
+                  value={String(pageSize)}
+                  onValueChange={(val) => {
+                    onPageSizeChange(Number(val));
+                    onPageChange(1);
+                  }}
+                >
+                  <SelectTrigger className="h-7 w-[68px] text-xs font-mono bg-card border-border rounded-sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="5" className="text-xs font-mono">
+                      5
+                    </SelectItem>
+                    <SelectItem value="10" className="text-xs font-mono">
+                      10
+                    </SelectItem>
+                    <SelectItem value="15" className="text-xs font-mono">
+                      15
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          );
+        };
+
         return (
           <div className="space-y-6">
             {experimentFamilies.length > 0 && (
@@ -2318,8 +2460,19 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                     <span>{t("dashboard.catalogTitle")}</span>
                   </h2>
                 </div>
-                <div className="border-y-[3px] border-primary divide-y divide-dashed divide-primary/45 bg-card">
-                  {experimentFamilies.map(renderFamilyGroup)}
+                <div className="space-y-2">
+                  <div className="border-y-[3px] border-primary divide-y divide-dashed divide-primary/45 bg-card">
+                    {pagedExperimentFamilies.map(renderFamilyGroup)}
+                  </div>
+                  {renderPaginationBar(
+                    experimentFamilies.length,
+                    safeExpPage,
+                    expTotalPages,
+                    expPageSize,
+                    setExpPage,
+                    setExpPageSize,
+                    "Paginación de Registro I. Catálogo de Experimentos"
+                  )}
                 </div>
               </div>
             )}
@@ -2332,8 +2485,19 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                     <span>Catálogo de Plantillas</span>
                   </h2>
                 </div>
-                <div className="border-y-[3px] border-primary divide-y divide-dashed divide-primary/45 bg-card">
-                  {templateExperiments.map((exp) => renderExperimentRow(exp))}
+                <div className="space-y-2">
+                  <div className="border-y-[3px] border-primary divide-y divide-dashed divide-primary/45 bg-card">
+                    {pagedTemplateExperiments.map((exp) => renderExperimentRow(exp))}
+                  </div>
+                  {renderPaginationBar(
+                    templateExperiments.length,
+                    safeTplPage,
+                    tplTotalPages,
+                    tplPageSize,
+                    setTplPage,
+                    setTplPageSize,
+                    "Paginación de Registro II. Catálogo de Plantillas"
+                  )}
                 </div>
               </div>
             )}
