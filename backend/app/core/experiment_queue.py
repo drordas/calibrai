@@ -815,6 +815,32 @@ class ExperimentQueueManager:
                     exp.progress_pct = progress_pct
                     exp.raw_results = raw_results
                     exp.summaries = summaries
+                    if total_rows <= 30 or (s_idx + 1) % 5 == 0 or (s_idx + 1) == total_rows:
+                        try:
+                            active_raters = [
+                                r for r in (list(model_ids) + [h for h in human_rater_ids if h in raw_results] + (["human_expert"] if "human_expert" in raw_results and "human_expert" not in human_rater_ids else []))
+                                if len(raw_results.get(r) or []) > 0
+                            ]
+                            partial_pairs = []
+                            for i_r in range(len(active_raters)):
+                                for j_r in range(i_r + 1, len(active_raters)):
+                                    ma, mb = active_raters[i_r], active_raters[j_r]
+                                    pc = metrics_engine.compute_pairwise_comparison(
+                                        model_a=ma,
+                                        results_a=raw_results.get(ma, []),
+                                        model_b=mb,
+                                        results_b=raw_results.get(mb, []),
+                                        eval_spec=eval_spec,
+                                    )
+                                    if (ma in human_rater_ids or ma == "human_expert") or (mb in human_rater_ids or mb == "human_expert"):
+                                        pc.is_vs_human = True
+                                    partial_pairs.append(pc)
+                            exp.pairwise_matrix = [p.model_dump() for p in partial_pairs]
+                            exp.best_performers = self._calculate_best_performers(summaries)
+                            flag_modified(exp, "pairwise_matrix")
+                            flag_modified(exp, "best_performers")
+                        except Exception:
+                            pass
                     eval_spec_dict = self._get_fresh_eval_spec(db, exp_id, exp.eval_spec)
                     eval_spec_dict["_runtime_phase"] = "processing_rows"
                     eval_spec_dict["_current_row"] = s_idx + 1
@@ -1555,6 +1581,32 @@ class ExperimentQueueManager:
                     exp.progress_pct = progress_pct
                     exp.raw_results = raw_results
                     exp.summaries = summaries
+                    if total_rows <= 30 or (s_idx + 1) % 5 == 0 or (s_idx + 1) == total_rows:
+                        try:
+                            active_raters = [
+                                r for r in (list(model_ids) + [h for h in human_rater_ids if h in raw_results] + (["human_expert"] if "human_expert" in raw_results and "human_expert" not in human_rater_ids else []))
+                                if len(raw_results.get(r) or []) > 0
+                            ]
+                            partial_pairs = []
+                            for i_r in range(len(active_raters)):
+                                for j_r in range(i_r + 1, len(active_raters)):
+                                    ma, mb = active_raters[i_r], active_raters[j_r]
+                                    pc = metrics_engine.compute_pairwise_comparison(
+                                        model_a=ma,
+                                        results_a=raw_results.get(ma, []),
+                                        model_b=mb,
+                                        results_b=raw_results.get(mb, []),
+                                        eval_spec=eval_spec,
+                                    )
+                                    if (ma in human_rater_ids or ma == "human_expert") or (mb in human_rater_ids or mb == "human_expert"):
+                                        pc.is_vs_human = True
+                                    partial_pairs.append(pc)
+                            exp.pairwise_matrix = [p.model_dump() for p in partial_pairs]
+                            exp.best_performers = self._calculate_best_performers(summaries)
+                            flag_modified(exp, "pairwise_matrix")
+                            flag_modified(exp, "best_performers")
+                        except Exception:
+                            pass
                     eval_spec_dict = self._get_fresh_eval_spec(db, exp_id, exp.eval_spec)
                     eval_spec_dict["_runtime_phase"] = "processing_rows"
                     eval_spec_dict["_current_row"] = min(s_idx + 2, total_rows)

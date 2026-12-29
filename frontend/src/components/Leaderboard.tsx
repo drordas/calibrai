@@ -580,6 +580,22 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                             {m.model_id.split("/")[0]}
                           </Badge>
                         )}
+                        {!isHuman && (() => {
+                          const expectedTotal = experimentDetail?.total_samples || experimentDetail?.sample_size || 0;
+                          const processed = m.total_samples ?? 0;
+                          if (expectedTotal > 0 && processed > 0 && processed < expectedTotal) {
+                            return (
+                              <Badge
+                                variant="outline"
+                                title={`Resultados parciales calculados sobre ${processed} de ${expectedTotal} muestras procesadas.`}
+                                className="text-[9px] font-mono px-1.5 py-0 bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/40 rounded-sm cursor-help"
+                              >
+                                Parcial ({processed}/{expectedTotal})
+                              </Badge>
+                            );
+                          }
+                          return null;
+                        })()}
                         {!isHuman && (m.failed_samples ?? 0) > 0 && (
                           <TooltipProvider delayDuration={120}>
                             <Tooltip>
