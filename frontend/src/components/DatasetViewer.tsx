@@ -1230,6 +1230,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
                     #
                   </TableHead>
                   {paginatedData?.columns.map((col) => {
+                    const isMuestra = inputColumns.includes(col);
                     const isContext = contextColumns.includes(col);
                     const isId = idColumn === col;
                     const isSpec = (specColumns || []).includes(col);
@@ -1239,7 +1240,9 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
                       <TableHead
                         key={col}
                         className={`text-xs font-semibold whitespace-nowrap min-w-[170px] transition-colors py-3 px-3.5 ${
-                          isId
+                          isMuestra
+                            ? "bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border-b-2 border-cyan-500"
+                            : isId
                             ? "bg-amber-500/20 text-amber-500 dark:text-amber-400 border-b-2 border-amber-500"
                             : isContext
                             ? "bg-purple-500/20 text-purple-400 border-b-2 border-purple-500"
@@ -1257,6 +1260,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
                               {t("dataset.hundredPercentUnique")}
                             </span>
                           )}
+                          {isMuestra && <span className="w-1.5 h-1.5 rounded-full bg-cyan-500" />}
                           {isContext && <span className="w-1.5 h-1.5 rounded-full bg-purple-500" />}
                           {isSpec && <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />}
                         </div>
@@ -1273,6 +1277,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
                     </TableCell>
                     {paginatedData.columns.map((col) => {
                       const val = row[col];
+                      const isMuestra = inputColumns.includes(col);
                       const isContext = contextColumns.includes(col);
                       const isId = idColumn === col;
                       const isSpec = (specColumns || []).includes(col);
@@ -1280,7 +1285,9 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
                         <TableCell
                           key={col}
                           className={`py-2.5 px-3.5 max-w-sm truncate whitespace-nowrap text-xs ${
-                            isId
+                            isMuestra
+                              ? "font-medium text-cyan-700 dark:text-cyan-300 bg-cyan-500/5"
+                              : isId
                               ? "font-mono font-medium text-amber-600 dark:text-amber-400 bg-amber-500/5"
                               : isContext
                               ? "font-medium text-purple-400 bg-purple-500/5"
