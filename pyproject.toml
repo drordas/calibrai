@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "calibrai"
+version = "1.0.0"
+description = "CalibrAI: reproducible psychometric LLM evaluation and calibration platform."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [
+  { name = "David Ruano-Ordás" }
+]
+
+[project.scripts]
+calibrai = "backend.app.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["backend*"]

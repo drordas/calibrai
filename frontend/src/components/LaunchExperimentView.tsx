@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { DatasetSummary, ModelCatalogItem, CustomBatteryConfig, RetryConfig, OllamaAdvancedOptions } from "../types";
-import { createExperiment, fetchCompatibleGroundTruths } from "../services/api";
+import {
+  createExperiment,
+  fetchCompatibleGroundTruths,
+  estimateExperimentRuntime,
+  type ExperimentEstimateResponse,
+} from "../services/api";
 import { useTranslation } from "../i18n";
 import {
   Rocket,
@@ -168,6 +173,34 @@ export const LaunchExperimentView: React.FC<LaunchExperimentViewProps> = ({
       : ["pilar_1", "pilar_2", "pilar_3", "pilar_4"]
   );
   const [expandedPilar, setExpandedPilar] = useState<string | null>(null);
+  const [runtimeEstimate, setRuntimeEstimate] = useState<ExperimentEstimateResponse | null>(null);
+  const [estimateLoading, setEstimateLoading] = useState(false);
+
+  useEffect(() => {
+    if (!selectedModelIds || selectedModelIds.length === 0) {
+      setRuntimeEstimate(null);
+      return;
+    }
+    let cancelled = false;
+    setEstimateLoading(true);
+    estimateExperimentRuntime({
+      model_ids: selectedModelIds,
+      sample_size: sampleSize || dataset?.total_rows || 10,
+      dataset_id: dataset?.id,
+    })
+      .then((res) => {
+        if (!cancelled) setRuntimeEstimate(res);
+      })
+      .catch(() => {
+        if (!cancelled) setRuntimeEstimate(null);
+      })
+      .finally(() => {
+        if (!cancelled) setEstimateLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedModelIds, sampleSize, dataset?.id, dataset?.total_rows]);
 
   // Pilar 1 Config: Corpus Source Text Column (strictly textual columns selected in Step 1: TEXTO, CONTEXTO, SPEC)
   const isTextColumnType = (dataType?: string): boolean => {
@@ -1558,6 +1591,60 @@ export const LaunchExperimentView: React.FC<LaunchExperimentViewProps> = ({
             })}
           </div>
         </div>
+
+        {/* 2.A Pre-launch Time / Quota Estimator (Local Ollama vs Cloud) */}
+        {selectedModelIds.length > 0 && (
+          <div className="p-3 rounded-sm bg-muted/20 border border-border text-xs space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-foreground flex items-center gap-1.5">
+                <BarChart3 className="w-3.5 h-3.5 text-primary" />
+                <span>Estimación previa (Local vs. Cloud)</span>
+              </span>
+              {estimateLoading && (
+                <span className="text-[11px] font-mono text-muted-foreground">Calculando...</span>
+              )}
+            </div>
+            {runtimeEstimate && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {runtimeEstimate.local_models.length > 0 && (
+                  <div className="p-2.5 rounded-sm bg-card border border-border space-y-1">
+                    <div className="text-[11px] font-mono text-muted-foreground uppercase">
+                      Modelos locales (Ollama · {runtimeEstimate.local_models.length})
+                    </div>
+                    <div className="font-mono font-bold text-foreground">
+                      {(() => {
+                        const fmt = (s: number) =>
+                          s >= 60 ? `${Math.round(s / 60)} min` : `${Math.round(s)} s`;
+                        return `~${fmt(runtimeEstimate.total_local_seconds_low)} – ${fmt(runtimeEstimate.total_local_seconds_high)}`;
+                      })()}
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">
+                      Estimación basada en latencia histórica / tamaño de modelo ({runtimeEstimate.sample_size} muestras).
+                    </div>
+                  </div>
+                )}
+                {runtimeEstimate.cloud_models.length > 0 && (
+                  <div className="p-2.5 rounded-sm bg-card border border-border space-y-1">
+                    <div className="text-[11px] font-mono text-muted-foreground uppercase">
+                      Modelos Cloud ({runtimeEstimate.cloud_models.length})
+                    </div>
+                    <div className="font-mono font-bold text-foreground">
+                      {runtimeEstimate.sample_size * runtimeEstimate.cloud_models.length} llamadas API
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">
+                      Sujeto a límites del proveedor (RPM/RPD).
+                    </div>
+                    {runtimeEstimate.cloud_models.some((c) => c.daily_free_tier_warning) && (
+                      <div className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
+                        Aviso: puede superar cuotas diarias gratuitas; se aplicarán reintentos automáticos.
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Security & Checkpoint callout */}
         <div className="p-3 rounded-md bg-muted/20 border border-border text-xs text-foreground flex items-start gap-2.5">

@@ -20,7 +20,12 @@ import {
   Check,
   X,
 } from "lucide-react";
-import { fetchModelAudit, fetchPairwiseAudit } from "../services/api";
+import {
+  fetchModelAudit,
+  fetchPairwiseAudit,
+  adjudicateExperimentDiscrepancies,
+  type AdjudicationDecisionInput,
+} from "../services/api";
 import { ModelAuditResponse, PairwiseAuditResponse } from "../types";
 
 export type AuditModalConfig =
@@ -74,6 +79,59 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
 
   // Expanded items state
   const [expandedIndices, setExpandedIndices] = useState<Record<number, boolean>>({});
+
+  // 2.C In-situ human adjudication state
+  const [adjudications, setAdjudications] = useState<Record<string, AdjudicationDecisionInput>>({});
+  const [showAdjPanel, setShowAdjPanel] = useState(false);
+  const [adjMode, setAdjMode] = useState<"new" | "overwrite">("new");
+  const [adjNewName, setAdjNewName] = useState("Ground Truth Adjudicado");
+  const [adjSaving, setAdjSaving] = useState(false);
+  const [adjFeedback, setAdjFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  const toggleAdjudication = (sampleId: string, dimension: string, value: string) => {
+    const key = `${sampleId}::${dimension}`;
+    setAdjudications((prev) => {
+      if (prev[key]?.value === value) {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      }
+      return {
+        ...prev,
+        [key]: { sample_id: sampleId, dimension, value },
+      };
+    });
+    setAdjFeedback(null);
+  };
+
+  const handleSaveAdjudications = async () => {
+    if (!config) return;
+    const decisions = Object.values(adjudications);
+    if (decisions.length === 0) return;
+    if (adjMode === "new" && !adjNewName.trim()) {
+      setAdjFeedback({ type: "err", text: "Indica un nombre para el nuevo Ground Truth." });
+      return;
+    }
+    setAdjSaving(true);
+    setAdjFeedback(null);
+    try {
+      const res = await adjudicateExperimentDiscrepancies(config.experimentId, {
+        mode: adjMode,
+        new_ground_truth_name: adjMode === "new" ? adjNewName.trim() : undefined,
+        decisions,
+      });
+      setAdjFeedback({ type: "ok", text: res.message });
+      setAdjudications({});
+      setShowAdjPanel(false);
+    } catch (e) {
+      setAdjFeedback({
+        type: "err",
+        text: e instanceof Error ? e.message : "Error al guardar adjudicación",
+      });
+    } finally {
+      setAdjSaving(false);
+    }
+  };
 
   const toggleExpand = (idx: number) => {
     setExpandedIndices((prev) => ({ ...prev, [idx]: !prev[idx] }));
@@ -1156,20 +1214,67 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
                               ? diff.typed_quotes_b
                               : (diff.quotes_b || []).map((q) => ({ quote: q, polarity: "neutral" as const, is_verbatim: true }));
 
+                          const sid =
+                            item.sample_id !== undefined && item.sample_id !== ""
+                              ? String(item.sample_id)
+                              : String(item.sample_index + 1);
+                          const adjKey = `${sid}::${diff.dimension}`;
+                          const chosenAdj = adjudications[adjKey];
+
                           const renderRaterBox = (
                             raterName: string,
                             isHumanRater: boolean,
                             val: string,
                             quotes: { quote: string; polarity: "positive" | "negative" | "neutral"; is_verbatim: boolean }[]
-                          ) => (
-                            <div className="p-3 rounded-sm bg-card border border-border space-y-2">
-                              <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground border-b border-border/50 pb-1.5">
-                                {isHumanRater ? (
-                                  <UserCheck className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                                ) : (
-                                  <Bot className="w-3.5 h-3.5 text-primary shrink-0" />
+                          ) => {
+                            const hasOverride = chosenAdj !== undefined;
+                            const isSelected = hasOverride
+                              ? chosenAdj.value === String(val ?? "")
+                              : isHumanRater;
+                            return (
+                            <div className={`p-3 rounded-sm bg-card border space-y-2 transition-colors ${isSelected ? "border-primary ring-1 ring-primary/30" : "border-border"}`}>
+                              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-foreground border-b border-border/50 pb-1.5">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  {isHumanRater ? (
+                                    <UserCheck className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                                  ) : (
+                                    <Bot className="w-3.5 h-3.5 text-primary shrink-0" />
+                                  )}
+                                  <span className="truncate font-mono">{raterName}</span>
+                                </div>
+                                {item._kind === "discrepancy" && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (isHumanRater) {
+                                        // Reverting to Ground Truth clears any pending override
+                                        setAdjudications((prev) => {
+                                          if (!(adjKey in prev)) return prev;
+                                          const next = { ...prev };
+                                          delete next[adjKey];
+                                          return next;
+                                        });
+                                        setAdjFeedback(null);
+                                      } else {
+                                        toggleAdjudication(sid, diff.dimension, String(val ?? ""));
+                                      }
+                                    }}
+                                    aria-pressed={isSelected}
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border text-[10px] font-semibold shrink-0 cursor-pointer transition-colors ${
+                                      isSelected
+                                        ? "bg-primary text-primary-foreground border-primary"
+                                        : "bg-card text-muted-foreground border-border hover:text-foreground hover:bg-muted"
+                                    }`}
+                                    title={
+                                      isHumanRater
+                                        ? "Ground Truth seleccionado por defecto como referencia"
+                                        : "Marcar este valor como la anotación correcta (Ground Truth)"
+                                    }
+                                  >
+                                    <Check className="w-3 h-3" />
+                                    <span>Correcto</span>
+                                  </button>
                                 )}
-                                <span className="truncate font-mono">{raterName}</span>
                               </div>
 
                               <div className="space-y-1 text-xs">
@@ -1220,13 +1325,14 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
                               )}
                             </div>
                           );
+                          };
 
                           return (
                             <div
                               key={dIdx}
                               className="p-3 rounded-sm bg-muted/15 border border-border space-y-2.5 text-xs"
                             >
-                              <div className="flex items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
                                 <span className="text-[10px] font-mono text-muted-foreground uppercase font-bold">
                                   Variable:{" "}
                                   <span className="text-foreground capitalize ml-1">
@@ -1260,14 +1366,100 @@ export const AuditInspectionModal: React.FC<AuditInspectionModalProps> = ({
           )}
         </div>
 
+        {/* In-situ Adjudication Save Bar */}
+        {(showAdjPanel || adjFeedback) && (
+          <div className="px-5 py-2.5 border-t border-border bg-muted/30 space-y-2 text-xs shrink-0">
+            {adjFeedback && (
+              <div
+                className={`px-2.5 py-1.5 rounded-sm border text-xs ${
+                  adjFeedback.type === "ok"
+                    ? "bg-emerald-500/10 border-emerald-600/30 text-emerald-700 dark:text-emerald-300"
+                    : "bg-destructive/10 border-destructive/30 text-destructive"
+                }`}
+              >
+                {adjFeedback.text}
+              </div>
+            )}
+            {showAdjPanel && Object.keys(adjudications).length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 justify-between">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="adj-mode"
+                      checked={adjMode === "new"}
+                      onChange={() => setAdjMode("new")}
+                    />
+                    <span>Crear nuevo GT</span>
+                  </label>
+                  {adjMode === "new" && (
+                    <input
+                      type="text"
+                      value={adjNewName}
+                      onChange={(e) => setAdjNewName(e.target.value)}
+                      placeholder="Nombre del nuevo GT"
+                      className="h-7 px-2 rounded-sm border border-border bg-card text-xs font-mono text-foreground"
+                    />
+                  )}
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer ml-2">
+                    <input
+                      type="radio"
+                      name="adj-mode"
+                      checked={adjMode === "overwrite"}
+                      onChange={() => setAdjMode("overwrite")}
+                    />
+                    <span className="text-amber-700 dark:text-amber-300 font-medium">
+                      Sobreescribir GT actual
+                    </span>
+                  </label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowAdjPanel(false)}
+                    className="h-7 px-2.5 text-xs"
+                  >
+                    Cancelar
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={adjSaving}
+                    onClick={handleSaveAdjudications}
+                    className="h-7 px-3 text-xs bg-primary text-primary-foreground hover:bg-primary/90"
+                  >
+                    {adjSaving
+                      ? "Guardando..."
+                      : adjMode === "overwrite"
+                      ? `Sobreescribir (${Object.keys(adjudications).length})`
+                      : `Crear GT (${Object.keys(adjudications).length})`}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Footer */}
-        <div className="p-3 border-t border-border bg-card/60 flex items-center justify-between text-xs text-muted-foreground px-5 shrink-0">
+        <div className="p-3 border-t border-border bg-card/60 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground px-5 shrink-0">
           <span>
             {isModelMode
               ? `Total analizado: ${modelAudit?.total_samples ?? 0} muestras`
               : `Total comparado: ${pairwiseAudit?.total_compared ?? 0} muestras`}
           </span>
           <div className="flex items-center gap-2">
+            {!isModelMode && Object.keys(adjudications).length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setShowAdjPanel((prev) => !prev)}
+                className="h-8 px-3 text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 rounded-sm cursor-pointer"
+              >
+                Guardar adjudicación ({Object.keys(adjudications).length})
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"

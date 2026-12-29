@@ -1730,3 +1730,88 @@ export async function resetOutputFormatConfig(): Promise<OutputFormatConfigRespo
   if (!res.ok) throw new Error("Error al restaurar configuración genérica");
   return res.json();
 }
+
+export interface LocalModelEstimate {
+  model_id: string;
+  mean_latency_ms: number;
+  source: "historical" | "heuristic";
+  cache_entries: number;
+  est_seconds_low: number;
+  est_seconds_high: number;
+}
+
+export interface CloudModelEstimate {
+  model_id: string;
+  net_calls: number;
+  cache_entries: number;
+  quota_note: string;
+  daily_free_tier_warning: boolean;
+}
+
+export interface ExperimentEstimateResponse {
+  sample_size: number;
+  local_models: LocalModelEstimate[];
+  cloud_models: CloudModelEstimate[];
+  total_local_seconds_low: number;
+  total_local_seconds_high: number;
+}
+
+export async function estimateExperimentRuntime(payload: {
+  model_ids: string[];
+  sample_size: number;
+  dataset_id?: string;
+}): Promise<ExperimentEstimateResponse> {
+  const res = await fetch(`${API_BASE}/experiments/estimate`, {
+    method: "POST",
+    headers: {
+      ...(getAuthHeaders() as Record<string, string>),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al estimar duración del experimento");
+  }
+  return res.json();
+}
+
+export interface AdjudicationDecisionInput {
+  sample_id: string;
+  dimension: string;
+  value: string | number | boolean | null;
+  note?: string;
+}
+
+export interface AdjudicateResponse {
+  mode: "overwrite" | "new";
+  ground_truth_dataset_id: string | null;
+  ground_truth_name: string;
+  decisions_applied: number;
+  total_adjudications: number;
+  message: string;
+}
+
+export async function adjudicateExperimentDiscrepancies(
+  experimentId: string,
+  payload: {
+    mode: "overwrite" | "new";
+    new_ground_truth_name?: string;
+    ground_truth_dataset_id?: string;
+    decisions: AdjudicationDecisionInput[];
+  }
+): Promise<AdjudicateResponse> {
+  const res = await fetch(`${API_BASE}/experiments/${encodeURIComponent(experimentId)}/adjudicate`, {
+    method: "POST",
+    headers: {
+      ...(getAuthHeaders() as Record<string, string>),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al guardar la adjudicación");
+  }
+  return res.json();
+}

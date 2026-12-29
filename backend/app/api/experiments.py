@@ -2836,3 +2836,266 @@ async def reconfigure_and_rerun_model(
     await experiment_queue.enqueue_or_start(exp.id)
     db.refresh(exp)
     return exp
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 2.A Pre-launch Time / Quota Estimator (Local Ollama vs Cloud Providers)
+# ─────────────────────────────────────────────────────────────────────────────
+
+class EstimateRequest(BaseModel):
+    model_ids: List[str]
+    sample_size: int = 10
+    dataset_id: Optional[str] = None
+
+
+def _heuristic_latency_ms(model_id: str) -> float:
+    low = model_id.lower()
+    if any(k in low for k in ("70b", "72b", "65b")):
+        return 5500.0
+    if any(k in low for k in ("32b", "31b", "30b", "27b", "26b", "24b")):
+        return 2600.0
+    if any(k in low for k in ("20b", "14b", "12b", "13b")):
+        return 1400.0
+    if any(k in low for k in ("8b", "7b", "9b", "3b", "4b")):
+        return 750.0
+    return 1200.0
+
+
+def _is_cloud_model(model_id: str) -> bool:
+    low = model_id.lower()
+    return (
+        low.startswith(("gemini/", "openai/", "anthropic/", "groq/", "mistral/", "deepseek/"))
+        or ":cloud" in low
+        or "gpt-" in low
+        or "claude-" in low
+        or "gemini-" in low
+    )
+
+
+@router.post("/estimate")
+async def estimate_experiment_runtime(
+    req: EstimateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Estimates runtime range for local Ollama models and API call/quota status for cloud models."""
+    from backend.app.db.models import InferenceCache
+
+    n_samples = max(1, int(req.sample_size or 1))
+    # Gather historical average latencies from completed experiments owned by user
+    hist_latencies: dict[str, list[float]] = {}
+    past_exps = (
+        db.query(Experiment)
+        .filter(Experiment.user_id == current_user.id, Experiment.summaries.isnot(None))
+        .order_by(Experiment.completed_at.desc())
+        .limit(40)
+        .all()
+    )
+    for pe in past_exps:
+        if not isinstance(pe.summaries, dict):
+            continue
+        for mid, s in pe.summaries.items():
+            if isinstance(s, dict) and s.get("mean_latency_ms") and not s.get("is_human_baseline"):
+                lat = float(s["mean_latency_ms"])
+                if lat > 0:
+                    hist_latencies.setdefault(mid, []).append(lat)
+
+    local_models = []
+    cloud_models = []
+    total_local_low_s = 0.0
+    total_local_high_s = 0.0
+
+    for mid in req.model_ids:
+        cache_count = (
+            db.query(InferenceCache)
+            .filter(InferenceCache.model_id == mid)
+            .count()
+        )
+        if _is_cloud_model(mid):
+            cloud_models.append({
+                "model_id": mid,
+                "net_calls": n_samples,
+                "cache_entries": cache_count,
+                "quota_note": "Sujeto a límites del proveedor (RPM/RPD)",
+                "daily_free_tier_warning": n_samples > 50,
+            })
+        else:
+            samples_lat = hist_latencies.get(mid, [])
+            if samples_lat:
+                avg_ms = sum(samples_lat) / len(samples_lat)
+                source = "historical"
+            else:
+                avg_ms = _heuristic_latency_ms(mid)
+                source = "heuristic"
+            est_s = (n_samples * avg_ms) / 1000.0
+            low_s = round(est_s * 0.85, 1)
+            high_s = round(est_s * 1.25, 1)
+            total_local_low_s += low_s
+            total_local_high_s += high_s
+            local_models.append({
+                "model_id": mid,
+                "mean_latency_ms": round(avg_ms, 0),
+                "source": source,
+                "cache_entries": cache_count,
+                "est_seconds_low": low_s,
+                "est_seconds_high": high_s,
+            })
+
+    return {
+        "sample_size": n_samples,
+        "local_models": local_models,
+        "cloud_models": cloud_models,
+        "total_local_seconds_low": round(total_local_low_s, 1),
+        "total_local_seconds_high": round(total_local_high_s, 1),
+    }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 2.C In-Situ Human Adjudication (Overwrite current GT or create new version)
+# ─────────────────────────────────────────────────────────────────────────────
+
+class AdjudicationDecision(BaseModel):
+    sample_id: str
+    dimension: str
+    value: Any
+    note: Optional[str] = None
+
+
+class AdjudicateRequest(BaseModel):
+    mode: str  # "overwrite" | "new"
+    new_ground_truth_name: Optional[str] = None
+    ground_truth_dataset_id: Optional[str] = None
+    decisions: List[AdjudicationDecision]
+
+
+@router.post("/{experiment_id}/adjudicate")
+async def adjudicate_experiment_discrepancies(
+    experiment_id: str,
+    req: AdjudicateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Applies human adjudication decisions by overwriting the current GT or creating a new versioned GT."""
+    import json as _json
+    import uuid as _uuid
+    from pathlib import Path as _Path
+    from sqlalchemy.orm.attributes import flag_modified
+    from backend.app.db.models import DatasetRecord
+
+    exp, _ = _get_accessible_experiment(experiment_id, current_user, db, require_edit=True)
+    if req.mode not in ("overwrite", "new"):
+        raise HTTPException(status_code=400, detail="El modo debe ser 'overwrite' o 'new'.")
+    if not req.decisions:
+        raise HTTPException(status_code=400, detail="Debes incluir al menos una decisión de adjudicación.")
+    if req.mode == "new" and not (req.new_ground_truth_name or "").strip():
+        raise HTTPException(status_code=400, detail="Debes indicar un nombre para el nuevo Ground Truth.")
+
+    target_gt_id = req.ground_truth_dataset_id or exp.ground_truth_dataset_id
+    target_gt_name = exp.ground_truth_name or "Ground Truth"
+    uploads_dir = _Path("/app/uploads")
+
+    # Helper to locate an existing GT JSON file
+    gt_file: Optional[_Path] = None
+    if target_gt_id and uploads_dir.exists():
+        for cand in uploads_dir.glob(f"{target_gt_id}*.json"):
+            gt_file = cand
+            break
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    audit_entries = [
+        {
+            "sample_id": d.sample_id,
+            "dimension": d.dimension,
+            "value": d.value,
+            "note": d.note,
+            "adjudicated_by": current_user.username,
+            "adjudicated_at": now_iso,
+        }
+        for d in req.decisions
+    ]
+
+    result_gt_id = target_gt_id
+    result_gt_name = target_gt_name
+
+    if req.mode == "new":
+        new_id = f"ds_adj_{_uuid.uuid4().hex[:8]}"
+        new_name = req.new_ground_truth_name.strip()
+        rows_data = []
+        if gt_file and gt_file.exists():
+            try:
+                loaded = _json.loads(gt_file.read_text(encoding="utf-8"))
+                rows_data = loaded if isinstance(loaded, list) else loaded.get("rows", [])
+            except Exception:
+                rows_data = []
+
+        # Apply decisions onto copied rows
+        by_id = {str(r.get(exp.id_column or "id") or r.get("sample_id") or r.get("id")): r for r in rows_data if isinstance(r, dict)}
+        for d in req.decisions:
+            sid = str(d.sample_id)
+            if sid in by_id:
+                by_id[sid][d.dimension] = d.value
+            else:
+                new_row = {exp.id_column or "sample_id": sid, d.dimension: d.value}
+                rows_data.append(new_row)
+                by_id[sid] = new_row
+
+        if uploads_dir.exists():
+            out_path = uploads_dir / f"{new_id}__{new_name.replace(' ', '_')}.json"
+            out_path.write_text(_json.dumps(rows_data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        db.add(DatasetRecord(
+            dataset_id=new_id,
+            owner_user_id=current_user.id,
+            display_name=new_name,
+            is_ground_truth=True,
+            file_hash=f"adj_{_uuid.uuid4().hex[:12]}",
+        ))
+        result_gt_id = new_id
+        result_gt_name = new_name
+        gt_ids = list(exp.ground_truth_dataset_ids or [])
+        if new_id not in gt_ids:
+            gt_ids.append(new_id)
+        exp.ground_truth_dataset_ids = gt_ids
+        exp.ground_truth_dataset_id = new_id
+        exp.ground_truth_name = new_name
+        flag_modified(exp, "ground_truth_dataset_ids")
+    else:
+        # Overwrite existing GT JSON file in place if present
+        if gt_file and gt_file.exists():
+            try:
+                loaded = _json.loads(gt_file.read_text(encoding="utf-8"))
+                rows_data = loaded if isinstance(loaded, list) else loaded.get("rows", [])
+                by_id = {str(r.get(exp.id_column or "id") or r.get("sample_id") or r.get("id")): r for r in rows_data if isinstance(r, dict)}
+                for d in req.decisions:
+                    sid = str(d.sample_id)
+                    if sid in by_id:
+                        by_id[sid][d.dimension] = d.value
+                    else:
+                        new_row = {exp.id_column or "sample_id": sid, d.dimension: d.value}
+                        rows_data.append(new_row)
+                        by_id[sid] = new_row
+                gt_file.write_text(_json.dumps(rows_data, ensure_ascii=False, indent=2), encoding="utf-8")
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail=f"No se pudo sobreescribir el Ground Truth: {exc}")
+
+    # Record immutable adjudication history inside eval_spec
+    eval_spec = dict(exp.eval_spec or {}) if isinstance(exp.eval_spec, dict) else {}
+    existing_log = list(eval_spec.get("_adjudications") or [])
+    existing_log.extend(audit_entries)
+    eval_spec["_adjudications"] = existing_log
+    exp.eval_spec = eval_spec
+    flag_modified(exp, "eval_spec")
+    db.commit()
+
+    return {
+        "mode": req.mode,
+        "ground_truth_dataset_id": result_gt_id,
+        "ground_truth_name": result_gt_name,
+        "decisions_applied": len(req.decisions),
+        "total_adjudications": len(existing_log),
+        "message": (
+            f"Se creó el nuevo Ground Truth '{result_gt_name}' con {len(req.decisions)} adjudicaciones."
+            if req.mode == "new"
+            else f"Se sobrescribió '{result_gt_name}' con {len(req.decisions)} adjudicaciones."
+        ),
+    }
