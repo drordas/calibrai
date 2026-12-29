@@ -977,7 +977,6 @@ export function App() {
 
   const handleInspectExperimentResults = (exp: ExperimentDetail) => {
     setHiddenModelIds([]);
-    const totalRows = Math.max(1, exp.total_samples || exp.sample_size || 1);
     const isPartialView = exp.status !== "completed";
     const excludedModels = new Set<string>([
       ...(exp.eval_spec?.omitted_models || []),
@@ -990,10 +989,9 @@ export function App() {
           excludedModels.add(mId);
           continue;
         }
-        const summarySamples = s.total_samples ?? 0;
-        const okRate = Math.min(s.success_rate ?? 100, s.json_validity_rate ?? 100);
-        const failedCount = s.failed_samples ?? (okRate < 100 ? 1 : 0);
-        if (summarySamples < totalRows || failedCount > 0 || okRate < 100) {
+        if (mId.startsWith("human_expert")) continue;
+        // Include partial in-progress models as long as they have at least 1 processed sample
+        if ((s.total_samples ?? 0) <= 0) {
           excludedModels.add(mId);
         }
       }
