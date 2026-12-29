@@ -521,17 +521,14 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
         ...(detail.eval_spec?.omitted_models || []),
         ...(detail.eval_spec?.permanent_failed_models || []),
       ]);
-      const hasCompletedCleanModel = Boolean(
+      const hasAnyProcessedData = Boolean(
         detail.summaries &&
           Object.entries(detail.summaries).some(([mId, s]) => {
-            if (!s || omittedSet.has(mId)) return false;
-            const summarySamples = s.total_samples ?? 0;
-            const okRate = Math.min(s.success_rate ?? 100, s.json_validity_rate ?? 100);
-            const failedCount = s.failed_samples ?? (okRate < 100 ? 1 : 0);
-            return summarySamples >= totalRows && failedCount === 0 && okRate >= 100;
+            if (!s || mId.startsWith("human_expert") || omittedSet.has(mId)) return false;
+            return (s.total_samples ?? 0) > 0;
           })
       );
-      if (detail.status === "completed" || hasCompletedCleanModel) {
+      if (detail.status === "completed" || hasAnyProcessedData) {
         onInspectExperimentResults(detail);
       } else {
         setActiveExpDetail(detail);
