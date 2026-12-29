@@ -29,6 +29,7 @@ import {
   ShieldCheck,
   CheckCircle2,
   Calculator,
+  Lock,
 } from "lucide-react";
 import {
   Card,
@@ -78,6 +79,7 @@ interface DatasetViewerProps {
   groundTruthName?: string;
   setGroundTruthName?: (name: string) => void;
   onGroundTruthSchemaDetected?: (schema: any) => void;
+  lockDataset?: boolean;
 }
 
 export const DatasetViewer: React.FC<DatasetViewerProps> = ({
@@ -100,6 +102,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
   groundTruthName,
   setGroundTruthName,
   onGroundTruthSchemaDetected,
+  lockDataset = false,
 }) => {
   const { t } = useTranslation();
   const [paginatedData, setPaginatedData] = useState<PaginatedRowsResponse | null>(null);
@@ -478,23 +481,43 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
                 </Button>
               </div>
             ) : (
-              <div className="flex flex-wrap gap-2 pt-1">
-                {corpusDatasets.map((ds) => {
-                  const isSelected = selectedDataset?.id === ds.id;
-                  return (
-                    <div
-                      key={ds.id}
-                      className={`group inline-flex items-center rounded-md text-xs font-medium transition-all duration-300 ease-out ${
-                        isSelected
-                           ? "bg-primary text-primary-foreground shadow-none ring-1 ring-primary/40"
-                          : "bg-secondary/70 hover:bg-secondary text-secondary-foreground border border-border/60"
-                      }`}
-                    >
-                      <button
-                        onClick={() => onSelectDataset(ds)}
-                        className="flex items-center gap-2 pl-3.5 pr-2 py-2"
-                      >
-                        <FileSpreadsheet className="w-3.5 h-3.5 opacity-80" />
+              <div className="space-y-2 pt-1">
+                {lockDataset && (
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-sm border border-primary/30 bg-primary/5 text-xs text-foreground">
+                    <Lock className="w-3.5 h-3.5 text-primary shrink-0" />
+                    <span>
+                      Dataset bloqueado: este subexperimento debe usar obligatoriamente el mismo dataset que el experimento raíz.
+                    </span>
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  {corpusDatasets
+                    .filter((ds) => !lockDataset || selectedDataset?.id === ds.id)
+                    .map((ds) => {
+                      const isSelected = selectedDataset?.id === ds.id;
+                      return (
+                        <div
+                          key={ds.id}
+                          className={`group inline-flex items-center rounded-md text-xs font-medium transition-all duration-300 ease-out ${
+                            isSelected
+                               ? "bg-primary text-primary-foreground shadow-none ring-1 ring-primary/40"
+                              : "bg-secondary/70 hover:bg-secondary text-secondary-foreground border border-border/60"
+                          }`}
+                        >
+                          <button
+                            disabled={lockDataset}
+                            onClick={() => {
+                              if (!lockDataset) onSelectDataset(ds);
+                            }}
+                            className={`flex items-center gap-2 pl-3.5 pr-2 py-2 ${
+                              lockDataset ? "cursor-default" : "cursor-pointer"
+                            }`}
+                          >
+                            {lockDataset ? (
+                              <Lock className="w-3.5 h-3.5 opacity-90" />
+                            ) : (
+                              <FileSpreadsheet className="w-3.5 h-3.5 opacity-80" />
+                            )}
                         <span className="font-semibold">{ds.name}</span>
                         <Badge
                           variant="secondary"
@@ -513,28 +536,31 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
                           </Badge>
                         )}
                       </button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        aria-label={t("dataset.deleteDatasetTooltip", { name: ds.name })}
-                        title={t("dataset.deleteDatasetTooltip", { name: ds.name })}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setConfirmDeleteId(ds.id);
-                          setDeleteError(null);
-                        }}
-                        className={`h-9 w-9 sm:h-7 sm:w-7 mr-1 rounded-lg ${
-                          isSelected
-                            ? "text-primary-foreground/70 hover:text-white hover:bg-white/20"
-                            : "text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                        }`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
+                      {!lockDataset && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label={t("dataset.deleteDatasetTooltip", { name: ds.name })}
+                          title={t("dataset.deleteDatasetTooltip", { name: ds.name })}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConfirmDeleteId(ds.id);
+                            setDeleteError(null);
+                          }}
+                          className={`h-9 w-9 sm:h-7 sm:w-7 mr-1 rounded-lg ${
+                            isSelected
+                              ? "text-primary-foreground/70 hover:text-white hover:bg-white/20"
+                              : "text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                          }`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      )}
                     </div>
                   );
                 })}
+                </div>
               </div>
             )}
           </CardContent>

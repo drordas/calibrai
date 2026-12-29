@@ -1076,6 +1076,77 @@ export async function renameExperiment(
   return res.json();
 }
 
+export async function createExperimentVersion(
+  id: string,
+  name?: string
+): Promise<ExperimentDetail> {
+  const res = await fetch(`${API_BASE}/experiments/${id}/create-version`, {
+    method: "POST",
+    headers: {
+      ...(getAuthHeaders() as Record<string, string>),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(name ? { name } : {}),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al crear nueva versión del experimento");
+  }
+  return res.json();
+}
+
+export async function reorderExperimentVersion(
+  id: string,
+  payload: { direction?: "up" | "down"; target_position?: number }
+): Promise<{ family_id: string; order: { id: string; version_number: number }[] }> {
+  const res = await fetch(`${API_BASE}/experiments/${id}/reorder-version`, {
+    method: "POST",
+    headers: {
+      ...(getAuthHeaders() as Record<string, string>),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al reordenar la versión");
+  }
+  return res.json();
+}
+
+export async function detachExperiment(
+  id: string
+): Promise<{ id: string; parent_experiment_id: string | null; version_number: number; message: string }> {
+  const res = await fetch(`${API_BASE}/experiments/${id}/detach`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al desvincular el subexperimento");
+  }
+  return res.json();
+}
+
+export async function attachExperiment(
+  id: string,
+  parentExperimentId: string
+): Promise<{ id: string; parent_experiment_id: string; version_number: number; family_id: string; message: string }> {
+  const res = await fetch(`${API_BASE}/experiments/${id}/attach`, {
+    method: "POST",
+    headers: {
+      ...(getAuthHeaders() as Record<string, string>),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ parent_experiment_id: parentExperimentId }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al vincular el experimento como subexperimento");
+  }
+  return res.json();
+}
+
 export async function addExperimentModels(
   id: string,
   modelIds: string[],
@@ -1101,6 +1172,37 @@ export async function addExperimentModels(
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.detail || "Error al añadir modelos al experimento");
+  }
+  return res.json();
+}
+
+export async function reconfigureAndRerunModel(
+  experimentId: string,
+  payload: {
+    model_id: string;
+    temperature?: number | null;
+    repeat_penalty?: number | null;
+    seed?: number | null;
+    top_k?: number | null;
+    top_p?: number | null;
+    num_predict?: number | null;
+    stop?: string[] | null;
+  }
+): Promise<ExperimentDetail> {
+  const res = await fetch(
+    `${API_BASE}/experiments/${encodeURIComponent(experimentId)}/models/reconfigure-and-rerun`,
+    {
+      method: "POST",
+      headers: {
+        ...(getAuthHeaders() as Record<string, string>),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "No se pudo reconfigurar y reejecutar el modelo");
   }
   return res.json();
 }
@@ -1347,6 +1449,211 @@ export async function exportExperimentModelsJson(
   const filename = match ? match[1] : fallback;
   const blob = await res.blob();
   return { blob, filename };
+}
+
+export async function downloadExperimentManifest(
+  experimentId: string
+): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch(`${API_BASE}/experiments/${experimentId}/manifest`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al generar manifiesto reproducible");
+  }
+  const disposition = res.headers.get("Content-Disposition") || "";
+  const match = disposition.match(/filename="?([^"]+)"?/i);
+  const filename = match ? match[1] : `${experimentId}_manifest.json`;
+  const blob = await res.blob();
+  return { blob, filename };
+}
+
+export interface AssertionRulePayload {
+  type: "enum_check" | "not_empty" | "empty_when_equals" | "max_length" | "min_length" | "verbatim_in_input";
+  field: string;
+  label?: string;
+  allowed?: string[];
+  when_field?: string;
+  when_value?: string;
+  value?: number;
+  input_field?: string;
+}
+
+export interface AssertionRuleStat {
+  index: number;
+  type: string;
+  field: string;
+  label: string;
+  passed: number;
+  failed: number;
+  pass_rate: number;
+  sample_failures: { sample_id: string; reason: string | null }[];
+}
+
+export interface AssertionsResponse {
+  experiment_id: string;
+  rules_count: number;
+  models: Record<
+    string,
+    {
+      total_rows: number;
+      all_passed_rows: number;
+      overall_pass_rate: number;
+      rules: AssertionRuleStat[];
+    }
+  >;
+}
+
+export async function runExperimentAssertions(
+  experimentId: string,
+  rules: AssertionRulePayload[],
+  modelIds?: string[]
+): Promise<AssertionsResponse> {
+  const res = await fetch(`${API_BASE}/experiments/${experimentId}/assertions`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ rules, model_ids: modelIds }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al ejecutar aserciones");
+  }
+  return res.json();
+}
+
+export interface CompareExperimentRunMeta {
+  id: string;
+  name?: string;
+  dataset_id?: string;
+  sample_size?: number;
+  version_number?: number;
+}
+
+export interface CompareMetricMeta {
+  id: string;
+  label: string;
+  unit: string;
+  higher_is_better: boolean;
+  description?: string;
+  digits?: number;
+}
+
+export interface PillarComparisonEntry {
+  key: string;
+  exp_id: string;
+  exp_index: number;
+  exp_name?: string;
+  model_id: string;
+  display_label: string;
+  pillar_1_verbatim: number | null;
+  pillar_1_consistency: number | null;
+  pillar_1_disjointness: number | null;
+  pillar_2_kappa: number | null;
+  pillar_2_alpha: number | null;
+  pillar_2_po: number | null;
+  pillar_2_hbr: number | null;
+  pillar_3_icc: number | null;
+  pillar_4_spearman: number | null;
+}
+
+export interface GlobalMatrixData {
+  participants: { key: string; label: string; is_human: boolean }[];
+  cells: {
+    a_key: string;
+    b_key: string;
+    kappa: number;
+    ci_low: number | null;
+    ci_high: number | null;
+    po: number;
+    symmetry_test: string | null;
+    symmetry_p: number | null;
+    n_common: number;
+  }[];
+}
+
+export interface CompareExperimentsResponse {
+  experiments?: CompareExperimentRunMeta[];
+  available_metrics?: CompareMetricMeta[];
+  matrix?: {
+    model_id: string;
+    best_kappa_exp_id?: string | null;
+    runs: Record<string, Record<string, number | null>>;
+    formatted?: Record<string, Record<string, string>>;
+  }[];
+  pillars_comparison?: PillarComparisonEntry[];
+  global_matrix?: GlobalMatrixData;
+  experiment_a: { id: string; name?: string; dataset_id?: string; sample_size?: number };
+  experiment_b: { id: string; name?: string; dataset_id?: string; sample_size?: number };
+  models: {
+    model_id: string;
+    in_both: boolean;
+    kappa_a: number | null;
+    kappa_b: number | null;
+    delta_kappa: number | null;
+    po_a: number | null;
+    po_b: number | null;
+    delta_po: number | null;
+    alpha_a: number | null;
+    alpha_b: number | null;
+    latency_a: number | null;
+    latency_b: number | null;
+    delta_latency_ms: number | null;
+    verbatim_a: number | null;
+    verbatim_b: number | null;
+    delta_verbatim: number | null;
+    json_validity_a: number | null;
+    json_validity_b: number | null;
+    delta_json_validity: number | null;
+    consistency_a: number | null;
+    consistency_b: number | null;
+    delta_consistency: number | null;
+  }[];
+}
+
+export async function compareExperimentsApi(
+  experimentIds: string[]
+): Promise<CompareExperimentsResponse> {
+  const res = await fetch(`${API_BASE}/experiments/compare`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ experiment_ids: experimentIds }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al comparar experimentos");
+  }
+  return res.json();
+}
+
+export interface SelfConsistencyResponse {
+  model_id: string;
+  runs_count: number;
+  samples_compared: number;
+  exact_agreement_rate: number;
+  mean_pairwise_kappa: number;
+  unstable_count: number;
+  sample_unstable_ids: string[];
+}
+
+export async function computeSelfConsistencyApi(
+  experimentIds: string[],
+  modelId: string,
+  labelField?: string
+): Promise<SelfConsistencyResponse> {
+  const res = await fetch(`${API_BASE}/experiments/self-consistency`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify({
+      experiment_ids: experimentIds,
+      model_id: modelId,
+      label_field: labelField?.trim() || undefined,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Error al calcular estabilidad intra-modelo");
+  }
+  return res.json();
 }
 
 export type LocalizedGuideText = string | { es?: string; en?: string; [key: string]: string | undefined };

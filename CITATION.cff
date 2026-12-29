@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use CalibrAI in your research, please cite it using this metadata."
+title: "CalibrAI: Reproducible Psychometric Evaluation and Calibration Workbench for LLMs"
+type: software
+version: "1.0.0"
+date-released: "2026-12-29"
+license: MIT
+repository-code: "https://github.com/drordas/calibrai"
+url: "https://github.com/drordas/calibrai"
+authors:
+  - alias: drordas
+    affiliation: "CalibrAI Project"
+keywords:
+  - large-language-models
+  - benchmarking
+  - inter-rater-reliability
+  - cohens-kappa
+  - krippendorff-alpha
+  - psychometrics
+  - reproducibility
+  - evaluation

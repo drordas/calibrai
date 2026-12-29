@@ -24,9 +24,13 @@ class ExperimentCreate(BaseModel):
     model_temperatures: Dict[str, float] = Field(default_factory=dict)
     model_repeat_penalties: Dict[str, float] = Field(default_factory=dict)
     model_thinking: Dict[str, Any] = Field(default_factory=dict)
+    parent_experiment_id: Optional[str] = None
+    version_number: Optional[int] = None
 
 class ExperimentSummary(BaseModel):
     id: str
+    parent_experiment_id: Optional[str] = None
+    version_number: int = 1
     name: str
     description: Optional[str] = ""
     dataset_id: str
@@ -60,6 +64,8 @@ class ExperimentSummary(BaseModel):
 class ExperimentResponse(BaseModel):
     id: str
     user_id: int
+    parent_experiment_id: Optional[str] = None
+    version_number: int = 1
     name: str
     description: Optional[str] = ""
     dataset_id: str

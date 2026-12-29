@@ -111,6 +111,8 @@ class Experiment(Base):
 
     id = Column(String(50), primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    parent_experiment_id = Column(String(50), nullable=True, index=True)
+    version_number = Column(Integer, default=1, nullable=False)
     name = Column(String(255), nullable=False)
     description = Column(Text, default="")
     dataset_id = Column(String(100), nullable=False)
@@ -223,3 +225,21 @@ class ConnectionProfileShare(Base):
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
 
     profile = relationship("ConnectionProfile", back_populates="shares")
+
+
+class InferenceCache(Base):
+    """Persistent content-addressed cache of successful LLM responses."""
+    __tablename__ = "inference_cache"
+
+    cache_key = Column(String(64), primary_key=True, index=True)  # SHA-256 hex
+    model_id = Column(String(255), nullable=False, index=True)
+    provider = Column(String(50), nullable=False, default="unknown")
+    raw_response = Column(Text, nullable=False, default="")
+    parsed_json = Column(JSONB, nullable=True, default=dict)
+    is_valid_json = Column(Boolean, nullable=False, default=False)
+    prompt_tokens = Column(Integer, nullable=False, default=0)
+    completion_tokens = Column(Integer, nullable=False, default=0)
+    estimated_cost_usd = Column(Float, nullable=False, default=0.0)
+    latency_ms = Column(Float, nullable=False, default=0.0)
+    hit_count = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow, index=True)

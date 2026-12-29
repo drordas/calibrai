@@ -184,19 +184,53 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
   setRetryConfig,
 }) => {
   const { t } = useTranslation();
+  // Derive initial bulk vs individual Ollama settings from inherited props (e.g. parent experiment or template)
+  const initialOllamaTempState = (() => {
+    const entries = Object.entries(modelTemperatures || {}).filter(
+      ([id, v]) => id.startsWith("ollama/") && typeof v === "number" && !Number.isNaN(v)
+    );
+    if (entries.length === 0) return { same: true, common: 0.8 };
+    const vals = entries.map(([, v]) => v);
+    const first = vals[0];
+    const allEqual = vals.every((v) => Math.abs(v - first) < 1e-6);
+    return { same: allEqual, common: first };
+  })();
+  const initialOllamaRepeatState = (() => {
+    const entries = Object.entries(modelRepeatPenalties || {}).filter(
+      ([id, v]) => id.startsWith("ollama/") && typeof v === "number" && !Number.isNaN(v)
+    );
+    if (entries.length === 0) return { same: true, common: 1.1 };
+    const vals = entries.map(([, v]) => v);
+    const first = vals[0];
+    const allEqual = vals.every((v) => Math.abs(v - first) < 1e-6);
+    return { same: allEqual, common: first };
+  })();
+  const hasInheritedAdvancedOllamaOpts = Boolean(
+    ollamaOptions &&
+      (ollamaOptions.seed != null ||
+        ollamaOptions.num_predict != null ||
+        ollamaOptions.top_k != null ||
+        ollamaOptions.top_p != null ||
+        (Array.isArray(ollamaOptions.stop) && ollamaOptions.stop.length > 0))
+  );
   // Ollama Temperature state (bulk vs individual)
-  const [isSameOllamaTemp, setIsSameOllamaTemp] = useState<boolean>(true);
-  const [commonOllamaTemp, setCommonOllamaTemp] = useState<number>(0.8);
+  const [isSameOllamaTemp, setIsSameOllamaTemp] = useState<boolean>(initialOllamaTempState.same);
+  const [commonOllamaTemp, setCommonOllamaTemp] = useState<number>(initialOllamaTempState.common);
   // Ollama repeat_penalty state (bulk vs individual)
-  const [isSameOllamaRepeatPenalty, setIsSameOllamaRepeatPenalty] = useState<boolean>(true);
-  const [commonOllamaRepeatPenalty, setCommonOllamaRepeatPenalty] = useState<number>(1.1);
+  const [isSameOllamaRepeatPenalty, setIsSameOllamaRepeatPenalty] = useState<boolean>(initialOllamaRepeatState.same);
+  const [commonOllamaRepeatPenalty, setCommonOllamaRepeatPenalty] = useState<number>(initialOllamaRepeatState.common);
   // Selected thinking value per discovered Ollama model (pre-selection)
-  const [pendingThinking, setPendingThinking] = useState<Record<string, string | boolean>>({});
-  // Disable thinking globally by default across all Ollama models
-  const [disableThinkingAll, setDisableThinkingAll] = useState<boolean>(true);
-  // Collapsible toggle for advanced Ollama sampling options
-  const [showAdvancedOllamaOpts, setShowAdvancedOllamaOpts] = useState<boolean>(false);
-  const [autoSyncTopKTopP, setAutoSyncTopKTopP] = useState<boolean>(true);
+  const [pendingThinking, setPendingThinking] = useState<Record<string, string | boolean>>(() => ({
+    ...(modelThinking || {}),
+  }));
+  // Disable thinking globally by default unless inherited modelThinking enables any
+  const [disableThinkingAll, setDisableThinkingAll] = useState<boolean>(() => {
+    const vals = Object.values(modelThinking || {});
+    return vals.length === 0 ? true : vals.every((v) => v === false || v === "false" || v === "off" || v === "none");
+  });
+  // Auto-open advanced Ollama sampling options when inherited from a parent experiment/template
+  const [showAdvancedOllamaOpts, setShowAdvancedOllamaOpts] = useState<boolean>(hasInheritedAdvancedOllamaOpts);
+  const [autoSyncTopKTopP, setAutoSyncTopKTopP] = useState<boolean>(!hasInheritedAdvancedOllamaOpts);
   const [stopSeqDraft, setStopSeqDraft] = useState<string>(() =>
     Array.isArray(ollamaOptions?.stop) ? ollamaOptions.stop.join(", ") : ""
   );
