@@ -8,8 +8,8 @@ license: MIT
 repository-code: "https://github.com/drordas/calibrai"
 url: "https://github.com/drordas/calibrai"
 authors:
-  - alias: drordas
-    affiliation: "CalibrAI Project"
+  - alias: David Ruano-Ordás
+    affiliation: "SING Research Group - University of Vigo"
 keywords:
   - large-language-models
   - benchmarking
