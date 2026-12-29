@@ -3660,8 +3660,17 @@ const jsonErrorHighlightPlugin = ViewPlugin.fromClass(
               schemaToUse = matched.schema;
             }
           }
-          if (!schemaToUse || !schemaToUse.dimensions || schemaToUse.dimensions.length === 0) {
-            const anyCompat = compats.find((c) => c.schema && c.schema.dimensions && c.schema.dimensions.length > 0);
+          if (
+            !schemaToUse ||
+            ((!schemaToUse.dimensions || schemaToUse.dimensions.length === 0) &&
+              (!schemaToUse.flat_fields || Object.keys(schemaToUse.flat_fields).length === 0))
+          ) {
+            const anyCompat = compats.find(
+              (c) =>
+                c.schema &&
+                ((c.schema.dimensions && c.schema.dimensions.length > 0) ||
+                  (c.schema.flat_fields && Object.keys(c.schema.flat_fields).length > 0))
+            );
             if (anyCompat && anyCompat.schema) {
               schemaToUse = anyCompat.schema;
             }
@@ -3669,6 +3678,33 @@ const jsonErrorHighlightPlugin = ViewPlugin.fromClass(
         }
       }
 
+      // Case 1: Flat Ground Truth fields (e.g. HateXplain, Mohler ASAG, SciEntsBank, GoEmotions)
+      if (schemaToUse && schemaToUse.flat_fields && Object.keys(schemaToUse.flat_fields).length > 0) {
+        const flatOutput: Record<string, any> = {};
+        for (const [fieldName, meta] of Object.entries<any>(schemaToUse.flat_fields)) {
+          const fType = meta?.type || "string";
+          if (fType === "array") {
+            flatOutput[fieldName] = ["string"];
+          } else if (fType === "number") {
+            flatOutput[fieldName] = 0.0;
+          } else if (fType === "boolean") {
+            flatOutput[fieldName] = false;
+          } else if (Array.isArray(meta?.categories) && meta.categories.length > 0) {
+            flatOutput[fieldName] = `string (${meta.categories.join(" | ")})`;
+          } else {
+            flatOutput[fieldName] = "string";
+          }
+        }
+        const formattedJson = JSON.stringify(flatOutput, null, 2);
+        setOutputSchemaText(formattedJson);
+        setLastGeneratedGtJson(formattedJson);
+        syncAndValidate(promptRealText, formattedJson, computedSpecs);
+        setAutodetectSuccess(true);
+        setTimeout(() => setAutodetectSuccess(false), 2500);
+        return;
+      }
+
+      // Case 2: Nested multidimensional Ground Truth (e.g. Aaker CBBE)
       if (schemaToUse && schemaToUse.dimensions && schemaToUse.dimensions.length > 0) {
         const detectedOutput: Record<string, any> = {};
         for (const dim of schemaToUse.dimensions) {

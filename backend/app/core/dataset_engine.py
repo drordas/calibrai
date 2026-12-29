@@ -551,15 +551,40 @@ class DatasetEngine:
                 input_fields.append(c)
                 input_field_types[c] = col_types.get(c, "string")
 
-        # Detect ground_truth dimensions and fields
+        # Detect ground_truth dimensions (nested 3-part) and flat fields (2-part: ground_truth.<field>)
         dimensions: Dict[str, Dict[str, Any]] = {}
+        flat_fields: Dict[str, Dict[str, Any]] = {}
         for c in cols:
             parts = c.split(".")
+            if len(parts) == 2 and parts[0] in ["ground_truth", "target"]:
+                field_name = parts[1]
+                raw_type = str(col_types.get(c, "VARCHAR")).upper()
+                if "[]" in raw_type or "LIST" in raw_type or "ARRAY" in raw_type:
+                    f_info: Dict[str, Any] = {"type": "array"}
+                elif any(t in raw_type for t in ("INT", "DOUBLE", "FLOAT", "DECIMAL", "REAL", "NUMERIC")):
+                    f_info = {"type": "number"}
+                elif "BOOL" in raw_type:
+                    f_info = {"type": "boolean"}
+                else:
+                    f_info = {"type": "string"}
+                    try:
+                        with self._lock:
+                            cat_rows = self.conn.execute(
+                                f'SELECT DISTINCT CAST("{c}" AS VARCHAR) FROM {table_name} WHERE "{c}" IS NOT NULL LIMIT 35'
+                            ).fetchall()
+                        cats = sorted({str(cr[0]).strip() for cr in cat_rows if cr[0] is not None and str(cr[0]).strip()})
+                        if 0 < len(cats) <= 30:
+                            f_info["categories"] = cats
+                    except Exception:
+                        pass
+                flat_fields[field_name] = f_info
+                continue
+
             dim_name, field_name = None, None
             if len(parts) >= 3 and parts[0] in ["ground_truth", "target"]:
                 dim_name = parts[1]
                 field_name = parts[2]
-            elif len(parts) == 2 and parts[0] not in ["input"]:
+            elif len(parts) == 2 and parts[0] not in ["input", "ground_truth", "target"]:
                 dim_name = parts[0]
                 field_name = parts[1]
 
@@ -585,7 +610,7 @@ class DatasetEngine:
                 elif any(m in field_name.lower() for m in ["marker", "cita", "snippet"]):
                     dimensions[dim_name]["markers_fields"].append(field_name)
 
-        has_ground_truth = len(dimensions) > 0
+        has_ground_truth = len(dimensions) > 0 or len(flat_fields) > 0
         all_sentiment_cats = set()
         for d in dimensions.values():
             all_sentiment_cats.update(d.get("sentiment_categories", []))
@@ -599,6 +624,7 @@ class DatasetEngine:
             "input_fields": list(set(input_fields)),
             "input_field_types": input_field_types,
             "dimensions": list(dimensions.values()),
+            "flat_fields": flat_fields,
             "sentiment_categories": sorted(list(all_sentiment_cats))
         }
         meta["cached_schema"] = schema_res
