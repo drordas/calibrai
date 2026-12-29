@@ -189,12 +189,17 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
 
   // Load all experiments on mount and on poll so tab & dropdown counts stay accurate
   const isFetchingListRef = useRef(false);
+  const lastExperimentsSigRef = useRef<string>("");
   const loadExperimentsList = async () => {
     if (isFetchingListRef.current) return;
     isFetchingListRef.current = true;
     try {
       const data = await fetchExperiments();
-      setExperiments(data);
+      const sig = JSON.stringify(data);
+      if (sig !== lastExperimentsSigRef.current) {
+        lastExperimentsSigRef.current = sig;
+        setExperiments(data);
+      }
     } catch (err) {
       console.error("Error loading experiments:", err);
     } finally {
@@ -205,9 +210,22 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
 
   useEffect(() => {
     loadExperimentsList();
-    // Poll every 3 seconds to keep progress and queue state live
-    const interval = setInterval(loadExperimentsList, 3000);
-    return () => clearInterval(interval);
+    // Poll every 3 seconds while tab is visible to keep progress and queue state live
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        loadExperimentsList();
+      }
+    }, 3000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        loadExperimentsList();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
   }, []);
 
   // Handle Pause

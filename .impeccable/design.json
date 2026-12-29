@@ -1,98 +1,278 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-19T16:50:30Z",
-  "title": "Design System: LLM Benchmark Studio",
+  "generatedAt": "2026-12-29T12:25:00Z",
+  "title": "Design System: CalibrAI",
   "extensions": {
     "colorMeta": {
       "archival-cream": {
         "role": "neutral",
         "displayName": "Archival Monograph Cream",
         "canonical": "hsl(36 33% 97%)",
-        "tonalRamp": ["#24211C", "#3D3830", "#5C5549", "#82796A", "#ABA292", "#D5CFC2", "#EFECE4", "#FAF8F5"]
+        "tonalRamp": [
+          "#24211C",
+          "#3D3830",
+          "#5C5549",
+          "#82796A",
+          "#ABA292",
+          "#D5CFC2",
+          "#EFECE4",
+          "#FAF8F5"
+        ]
       },
       "vellum-card": {
         "role": "neutral",
         "displayName": "Warm Vellum Card",
         "canonical": "hsl(38 38% 98.5%)",
-        "tonalRamp": ["#26231D", "#403B32", "#615A4C", "#877E6C", "#B0A795", "#D8D1C3", "#F4F0E8", "#FCFBF9"]
+        "tonalRamp": [
+          "#26231D",
+          "#403B32",
+          "#615A4C",
+          "#877E6C",
+          "#B0A795",
+          "#D8D1C3",
+          "#F4F0E8",
+          "#FCFBF9"
+        ]
       },
       "charcoal-ink": {
         "role": "neutral",
         "displayName": "Deep Charcoal Ink",
         "canonical": "hsl(60 3% 8%)",
-        "tonalRamp": ["#141413", "#262624", "#3D3D3A", "#575753", "#787873", "#9E9E98", "#C7C7C1", "#EBEBE6"]
+        "tonalRamp": [
+          "#141413",
+          "#262624",
+          "#3D3D3A",
+          "#575753",
+          "#787873",
+          "#9E9E98",
+          "#C7C7C1",
+          "#EBEBE6"
+        ]
       },
       "scholarly-crimson": {
         "role": "primary",
         "displayName": "Scholarly JCR Crimson",
         "canonical": "hsl(354 62% 30%)",
-        "tonalRamp": ["#330B0F", "#541319", "#7C1D26", "#A32935", "#C83E4B", "#DF6B76", "#F0A5AC", "#FBE9EB"]
+        "tonalRamp": [
+          "#330B0F",
+          "#541319",
+          "#7C1D26",
+          "#A32935",
+          "#C83E4B",
+          "#DF6B76",
+          "#F0A5AC",
+          "#FBE9EB"
+        ]
       },
       "illuminated-crimson": {
         "role": "primary",
         "displayName": "Illuminated Crimson",
         "canonical": "hsl(354 56% 52%)",
-        "tonalRamp": ["#360C10", "#59151C", "#7C1D26", "#A32935", "#C83E4B", "#E06C77", "#F2A7AE", "#FCEBED"]
+        "tonalRamp": [
+          "#360C10",
+          "#59151C",
+          "#7C1D26",
+          "#A32935",
+          "#C83E4B",
+          "#E06C77",
+          "#F2A7AE",
+          "#FCEBED"
+        ]
       },
       "prussian-slate": {
         "role": "secondary",
         "displayName": "Prussian Academic Slate",
         "canonical": "hsl(214 52% 25%)",
-        "tonalRamp": ["#101F33", "#1E3A5F", "#2B5182", "#3B6BA8", "#5B82B5", "#7BA3D4", "#B8CBE3", "#E8EFF7"]
+        "tonalRamp": [
+          "#101F33",
+          "#1E3A5F",
+          "#2B5182",
+          "#3B6BA8",
+          "#5B82B5",
+          "#7BA3D4",
+          "#B8CBE3",
+          "#E8EFF7"
+        ]
       },
       "nocturnal-prussian": {
         "role": "secondary",
         "displayName": "Nocturnal Prussian Slate",
         "canonical": "hsl(213 50% 66%)",
-        "tonalRamp": ["#101F33", "#1E3A5F", "#2B5182", "#3B6BA8", "#5B82B5", "#7BA3D4", "#B8CBE3", "#E8EFF7"]
+        "tonalRamp": [
+          "#101F33",
+          "#1E3A5F",
+          "#2B5182",
+          "#3B6BA8",
+          "#5B82B5",
+          "#7BA3D4",
+          "#B8CBE3",
+          "#E8EFF7"
+        ]
       },
       "warm-stone": {
         "role": "secondary",
         "displayName": "Archival Warm Stone",
         "canonical": "hsl(39 27% 90%)",
-        "tonalRamp": ["#29251E", "#453F34", "#635B4B", "#877D69", "#ADA38E", "#CFC6B4", "#EDE8DD", "#F8F6F2"]
+        "tonalRamp": [
+          "#29251E",
+          "#453F34",
+          "#635B4B",
+          "#877D69",
+          "#ADA38E",
+          "#CFC6B4",
+          "#EDE8DD",
+          "#F8F6F2"
+        ]
       },
       "muted-paper": {
         "role": "neutral",
         "displayName": "Muted Paper",
         "canonical": "hsl(38 24% 92%)",
-        "tonalRamp": ["#26231D", "#423D33", "#615A4C", "#857C6A", "#ABA290", "#CFC8B8", "#F0ECE3", "#FAF8F4"]
+        "tonalRamp": [
+          "#26231D",
+          "#423D33",
+          "#615A4C",
+          "#857C6A",
+          "#ABA290",
+          "#CFC8B8",
+          "#F0ECE3",
+          "#FAF8F4"
+        ]
       },
       "editorial-slate-brown": {
         "role": "neutral",
         "displayName": "Editorial Slate-Brown",
         "canonical": "hsl(36 9% 35%)",
-        "tonalRamp": ["#1F1D1A", "#36332E", "#4D4941", "#615C52", "#7D776C", "#9E988D", "#C4BFB6", "#E8E5DF"]
+        "tonalRamp": [
+          "#1F1D1A",
+          "#36332E",
+          "#4D4941",
+          "#615C52",
+          "#7D776C",
+          "#9E988D",
+          "#C4BFB6",
+          "#E8E5DF"
+        ]
       },
       "booktabs-rule": {
         "role": "neutral",
         "displayName": "Crisp Booktabs Rule",
         "canonical": "hsl(39 18% 80%)",
-        "tonalRamp": ["#2B2822", "#474238", "#665F52", "#8A8170", "#B0A796", "#D5CFC2", "#EAE6DE", "#F7F5F2"]
+        "tonalRamp": [
+          "#2B2822",
+          "#474238",
+          "#665F52",
+          "#8A8170",
+          "#B0A796",
+          "#D5CFC2",
+          "#EAE6DE",
+          "#F7F5F2"
+        ]
       },
       "alert-vermilion": {
         "role": "tertiary",
         "displayName": "Alert Vermilion",
         "canonical": "hsl(8 74% 42%)",
-        "tonalRamp": ["#3B0F08", "#661A0E", "#912615", "#BA311C", "#DB4B35", "#E87A68", "#F3AEA3", "#FCEAE7"]
+        "tonalRamp": [
+          "#3B0F08",
+          "#661A0E",
+          "#912615",
+          "#BA311C",
+          "#DB4B35",
+          "#E87A68",
+          "#F3AEA3",
+          "#FCEAE7"
+        ]
       },
       "nocturnal-folio": {
         "role": "neutral",
         "displayName": "Nocturnal Archival Folio",
         "canonical": "hsl(225 10% 8%)",
-        "tonalRamp": ["#121316", "#18191E", "#212329", "#2D3038", "#434752", "#636875", "#9297A3", "#CFD2D9"]
+        "tonalRamp": [
+          "#121316",
+          "#18191E",
+          "#212329",
+          "#2D3038",
+          "#434752",
+          "#636875",
+          "#9297A3",
+          "#CFD2D9"
+        ]
       },
       "nocturnal-card": {
         "role": "neutral",
         "displayName": "Nocturnal Archival Card",
         "canonical": "hsl(225 10% 10.5%)",
-        "tonalRamp": ["#121316", "#18191E", "#25272D", "#31333A", "#484B54", "#686C78", "#979BA6", "#D2D4DC"]
+        "tonalRamp": [
+          "#121316",
+          "#18191E",
+          "#25272D",
+          "#31333A",
+          "#484B54",
+          "#686C78",
+          "#979BA6",
+          "#D2D4DC"
+        ]
       },
       "warm-parchment": {
         "role": "neutral",
         "displayName": "Warm Parchment",
         "canonical": "hsl(38 22% 92%)",
-        "tonalRamp": ["#26241F", "#423E36", "#615B50", "#857D6F", "#ABA393", "#CFC9BC", "#EFECE6", "#FAF9F6"]
+        "tonalRamp": [
+          "#26241F",
+          "#423E36",
+          "#615B50",
+          "#857D6F",
+          "#ABA393",
+          "#CFC9BC",
+          "#EFECE6",
+          "#FAF9F6"
+        ]
+      },
+      "status-success": {
+        "role": "tertiary",
+        "displayName": "Archival Verification Green",
+        "canonical": "hsl(152 60% 28%)",
+        "tonalRamp": [
+          "#0A2417",
+          "#113D27",
+          "#1C724A",
+          "#27915F",
+          "#38AE76",
+          "#63C796",
+          "#A4E1C3",
+          "#E8F8F0"
+        ]
+      },
+      "status-warning": {
+        "role": "tertiary",
+        "displayName": "Amber Marginalia",
+        "canonical": "hsl(32 82% 36%)",
+        "tonalRamp": [
+          "#2E1904",
+          "#542E07",
+          "#A75C10",
+          "#CC7618",
+          "#EA9B42",
+          "#F1B874",
+          "#F8D8B0",
+          "#FEF5E8"
+        ]
+      },
+      "status-info": {
+        "role": "secondary",
+        "displayName": "Prussian Info Slate",
+        "canonical": "hsl(214 52% 25%)",
+        "tonalRamp": [
+          "#101F33",
+          "#1E3A5F",
+          "#2B5182",
+          "#3B6BA8",
+          "#5B82B5",
+          "#7BA3D4",
+          "#B8CBE3",
+          "#E8EFF7"
+        ]
       }
     },
     "typographyMeta": {
@@ -129,13 +309,30 @@
         "name": "interactive-cell",
         "value": "background-color 140ms ease-out, border-color 140ms ease-out",
         "purpose": "Crisp color and rule contrast transitions on table cells, filter pills, and booktabs ledger rows."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "transition-duration: 120ms; animate-pulse/animate-ping: 2.4s; animate-spin: 1.8s",
+        "purpose": "Calm motion alternative under prefers-reduced-motion that preserves essential loading and live-status feedback."
       }
     ],
     "breakpoints": [
-      { "name": "sm", "value": "640px" },
-      { "name": "md", "value": "768px" },
-      { "name": "lg", "value": "1024px" },
-      { "name": "2xl", "value": "1400px" }
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "2xl",
+        "value": "1400px"
+      }
     ]
   },
   "components": [
@@ -237,5 +434,10 @@
       "Don't introduce off-palette neon accents (such as purple or emerald gradient CTA pills) where Scholarly JCR Crimson (--primary) or Prussian Academic Slate (--accent-foreground) belongs.",
       "Don't render numerical columns or correlation matrices in proportional sans-serif figures without tabular-nums."
     ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "09626b17d631086facde4dd1beac40fec8008010a0c5149bad668c7ea3a15dfb"
   }
 }

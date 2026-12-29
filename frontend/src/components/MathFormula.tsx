@@ -16,7 +16,7 @@ const escapeHtml = (str: string): string =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 
-export const MathFormula: React.FC<MathFormulaProps> = ({
+export const MathFormula: React.FC<MathFormulaProps> = React.memo(({
   math,
   displayMode = true,
   className = "",
@@ -44,4 +44,5 @@ export const MathFormula: React.FC<MathFormulaProps> = ({
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );
-};
+});
+MathFormula.displayName = "MathFormula";

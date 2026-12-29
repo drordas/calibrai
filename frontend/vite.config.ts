@@ -1,10 +1,26 @@
 import path from "path"
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
+
+/** Keep only woff2 font files from KaTeX CSS (supported by all modern browsers). */
+function katexWoff2Only(): Plugin {
+  return {
+    name: "katex-woff2-only",
+    enforce: "pre",
+    transform(code, id) {
+      if (id.includes("katex/dist/katex.min.css")) {
+        const cleaned = code
+          .replace(/,url\(fonts\/[^)]+\.woff\) format\("woff"\)/g, "")
+          .replace(/,url\(fonts\/[^)]+\.ttf\) format\("truetype"\)/g, "");
+        return { code: cleaned, map: null };
+      }
+    },
+  };
+}
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [katexWoff2Only(), react()],
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),

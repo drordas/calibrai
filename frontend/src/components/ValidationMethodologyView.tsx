@@ -27,6 +27,13 @@ import {
   CardDescription,
   CardContent,
 } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -1441,43 +1448,24 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
       {/* ──────────────────────────────────────────────────────────── */}
       {/* ADJUST BATTERIES & RECALCULATE MODAL */}
       {/* ──────────────────────────────────────────────────────────── */}
-      {isAdjustModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="adjust-methodology-modal-title"
-          className="fixed inset-0 z-50 bg-background/90 flex items-center justify-center p-4"
-          onClick={() => !isSaving && setIsAdjustModalOpen(false)}
-          onKeyDown={(e) => {
-            if (e.key === "Escape" && !isSaving) setIsAdjustModalOpen(false);
-          }}
-        >
-          <Card
-            className="w-full max-w-2xl max-h-[90vh] bg-card border border-border shadow-none rounded-sm overflow-hidden animate-in fade-in zoom-in-95 duration-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <CardHeader className="p-5 border-b border-border bg-muted/20 flex flex-row items-center justify-between">
-              <div className="space-y-0.5">
-                <CardTitle id="adjust-methodology-modal-title" className="text-sm font-semibold flex items-center gap-2 text-foreground">
-                  <Settings2 className="w-4 h-4 text-primary" />
-                  <span>Ajustar Marco Metodológico y Recalcular</span>
-                </CardTitle>
-                <CardDescription className="text-xs text-muted-foreground">
-                  Modifica qué baterías estadísticas se calculan y edita los campos evaluados sin necesidad de reejecutar las inferencias LLM.
-                </CardDescription>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setIsAdjustModalOpen(false)}
-                className="h-8 w-8 p-0 rounded-full cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </Button>
-            </CardHeader>
+      <Dialog
+        open={isAdjustModalOpen}
+        onOpenChange={(open) => {
+          if (!open && !isSaving) setIsAdjustModalOpen(false);
+        }}
+      >
+        <DialogContent className="w-[calc(100vw-1.5rem)] max-w-2xl max-h-[90vh] p-0 gap-0 bg-card border border-border shadow-none rounded-sm overflow-hidden flex flex-col">
+          <DialogHeader className="p-5 pr-10 border-b border-border bg-muted/20 text-left space-y-0.5">
+            <DialogTitle className="text-sm font-semibold flex items-center gap-2 text-foreground">
+              <Settings2 className="w-4 h-4 text-primary" />
+              <span>Ajustar Marco Metodológico y Recalcular</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Modifica qué baterías estadísticas se calculan y edita los campos evaluados sin necesidad de reejecutar las inferencias LLM.
+            </DialogDescription>
+          </DialogHeader>
 
-            <CardContent className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+          <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
               <div className="space-y-3">
                 <span className="text-xs font-semibold text-foreground">Pilares Activos:</span>
 
@@ -1788,10 +1776,9 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
                   <span>{isSaving ? "Recalculando..." : "Aplicar y Recalcular Métricas"}</span>
                 </Button>
               </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
+            </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Add Ground Truth Corpus Modal */}
       {onGroundTruthsAdded && (

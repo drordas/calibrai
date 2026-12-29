@@ -233,15 +233,6 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
     });
   }, [nonExecutedModels, selectedProviders, search]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
-
   if (!isOpen || !experimentId) return null;
 
   const toggleProvider = (provider: string) => {
@@ -390,30 +381,22 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="add-models-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/90 p-4"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-sm border border-border bg-card shadow-none"
-        onClick={(e) => e.stopPropagation()}
+    <>
+      <Dialog
+        open={isOpen && Boolean(experimentId)}
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-muted/20">
-          <div>
-            <h3 id="add-models-modal-title" className="text-sm font-semibold text-foreground">
+        <DialogContent className="w-[calc(100vw-1.5rem)] max-w-lg max-h-[90vh] overflow-y-auto p-0 gap-0 rounded-sm border border-border bg-card shadow-none">
+          <DialogHeader className="px-4 py-3 pr-10 border-b border-border bg-muted/20 text-left space-y-0.5">
+            <DialogTitle className="text-sm font-semibold text-foreground">
               Añadir Modelo al experimento
-            </h3>
-            <p className="text-xs text-muted-foreground truncate max-w-md">
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground truncate max-w-md">
               {experimentName} · {onStageModels ? "Se añadirán al panel Configuración de Modelos para editarlos y lanzarlos cuando quieras." : "Se ejecutarán solo los modelos nuevos con el mismo dataset y prompt."}
-            </p>
-          </div>
-          <Button variant="ghost" size="icon" aria-label="Cerrar" onClick={onClose} className="h-9 w-9 sm:h-7 sm:w-7 cursor-pointer">
-            <X className="w-4 h-4" />
-          </Button>
-        </div>
+            </DialogDescription>
+          </DialogHeader>
 
         <div className="p-4 space-y-3">
           <div className="relative">
@@ -551,7 +534,8 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
             </Button>
           </div>
         </div>
-      </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Per-model parameter override dialog */}
       <Dialog
@@ -772,6 +756,6 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 };
