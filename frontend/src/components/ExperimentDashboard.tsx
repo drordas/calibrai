@@ -173,6 +173,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
   const [sharingUserId, setSharingUserId] = useState<number | null>(null);
   const [revokingShareId, setRevokingShareId] = useState<number | null>(null);
   const [respondingShareId, setRespondingShareId] = useState<number | null>(null);
+  const [expandedRetryIds, setExpandedRetryIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (openDatasetsSignal > 0) {
@@ -703,7 +704,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                 setCompareContext(null);
                 setShowCompareModal(true);
               }}
-              className="h-9 w-full justify-start px-3.5 text-xs font-semibold border-border bg-card hover:bg-muted text-foreground gap-1.5 rounded-sm cursor-pointer transition-colors"
+              className="h-9 w-full sm:col-span-2 justify-center px-3.5 text-xs font-semibold border-border bg-card hover:bg-muted text-foreground gap-1.5 rounded-sm cursor-pointer transition-colors"
             >
               <GitCompare className="w-3.5 h-3.5 text-primary shrink-0" />
               <span>Comparar / Estabilidad</span>
@@ -1551,31 +1552,52 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                               const s = sec % 60;
                               return h > 0 ? `${h}h ${m}m` : m > 0 ? `${m}m ${s}s` : `${s}s`;
                             };
+                            const isRetryExpanded = Boolean(expandedRetryIds[exp.id]);
                             return (
-                              <div className="p-2 rounded-sm border border-primary/30 bg-primary/5 text-[11px] space-y-1">
-                                <div className="flex items-center justify-between gap-2">
+                              <div className="rounded-sm border border-primary/30 bg-primary/5 text-[11px] overflow-hidden">
+                                <button
+                                  type="button"
+                                  aria-expanded={isRetryExpanded}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setExpandedRetryIds((prev) => ({
+                                      ...prev,
+                                      [exp.id]: !prev[exp.id],
+                                    }));
+                                  }}
+                                  className="w-full px-2 py-1.5 flex items-center justify-between gap-2 text-left hover:bg-primary/10 transition-colors cursor-pointer"
+                                >
                                   <span className="font-semibold text-primary">
                                     Reintento automático · Intento #{rr.attempts || 1}
                                   </span>
-                                </div>
-                                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-muted-foreground">
-                                  <span>
-                                    {rr.waiting ? `Próximo reintento: ${fmtDur(nextSec)}` : ""}
-                                  </span>
-                                  <span className="text-left sm:text-right sm:ml-auto">
-                                    Tiempo restante de auto-reintentos: {fmtDur(remWindowSec)}
-                                  </span>
-                                </div>
-                                {(rr.last_message || rr.next_timeout_seconds) && (
-                                  <div className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
-                                    <p className="break-words sm:truncate min-w-0 flex-1" title={rr.last_message || ""}>
-                                      {rr.last_message ? `Mensaje LLM: ${rr.last_message}` : ""}
-                                    </p>
-                                    {rr.next_timeout_seconds ? (
-                                      <span className="font-mono shrink-0">
-                                        Timeout reintento: {rr.next_timeout_seconds}s/{rr.max_timeout_seconds || 600}s
+                                  <ChevronDown
+                                    className={`w-3.5 h-3.5 text-primary shrink-0 transition-transform ${
+                                      isRetryExpanded ? "rotate-180" : ""
+                                    }`}
+                                  />
+                                </button>
+                                {isRetryExpanded && (
+                                  <div className="px-2 pb-2 pt-1 border-t border-primary/20 space-y-1">
+                                    <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-muted-foreground">
+                                      <span>
+                                        {rr.waiting ? `Próximo reintento: ${fmtDur(nextSec)}` : ""}
                                       </span>
-                                    ) : null}
+                                      <span className="text-left sm:text-right sm:ml-auto">
+                                        Tiempo restante de auto-reintentos: {fmtDur(remWindowSec)}
+                                      </span>
+                                    </div>
+                                    {(rr.last_message || rr.next_timeout_seconds) && (
+                                      <div className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
+                                        <p className="break-words sm:truncate min-w-0 flex-1" title={rr.last_message || ""}>
+                                          {rr.last_message ? `Mensaje LLM: ${rr.last_message}` : ""}
+                                        </p>
+                                        {rr.next_timeout_seconds ? (
+                                          <span className="font-mono shrink-0">
+                                            Timeout reintento: {rr.next_timeout_seconds}s/{rr.max_timeout_seconds || 600}s
+                                          </span>
+                                        ) : null}
+                                      </div>
+                                    )}
                                   </div>
                                 )}
                               </div>
