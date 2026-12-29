@@ -383,7 +383,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                 {headerJudges.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-xs font-serif font-semibold text-muted-foreground mr-1 flex items-center gap-1 shrink-0">
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                       <span>Jueces:</span>
                     </span>
                     {headerJudges.map(renderChip)}
@@ -501,7 +501,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
                           <TooltipTrigger asChild>
                             <button
                               type="button"
-                              className="inline-flex items-center justify-center text-muted-foreground hover:text-primary transition-colors cursor-help focus:outline-none"
+                              className="inline-flex items-center justify-center text-muted-foreground hover:text-primary transition-colors cursor-help focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-sm"
                               aria-label={`Cómo se calcula: ${getCardLabel(card)}`}
                             >
                               <Info className="w-3.5 h-3.5" />
@@ -714,7 +714,7 @@ export const Leaderboard: React.FC<LeaderboardProps> = ({
         });
 
   return (
-          <Card className="bg-card border border-border rounded-lg overflow-hidden shadow-sm">
+          <Card className="bg-card border border-border rounded-sm overflow-hidden shadow-none">
             <CardHeader className="p-4 border-b border-border bg-muted/20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
               <div className="space-y-0.5">
                 <CardTitle className="text-sm font-semibold flex items-center gap-2 text-foreground">

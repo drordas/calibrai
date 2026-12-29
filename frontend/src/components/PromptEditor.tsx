@@ -7372,7 +7372,7 @@ const jsonErrorHighlightPlugin = ViewPlugin.fromClass(
                             onChangeTree(nextTree);
                           }}
                           placeholder="valor"
-                          className="w-20 px-1 py-0.5 bg-transparent text-xs font-mono text-center focus:outline-none"
+                          className="w-20 px-1 py-0.5 bg-transparent text-xs font-mono text-center focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-sm"
                         />
                         <button
                           type="button"

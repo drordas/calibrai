@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, ReactNode } from "react";
+import React, { createContext, useContext, useState, useCallback, useEffect, ReactNode } from "react";
 import esDict from "../locales/es.json";
 import ukDict from "../locales/uk.json";
 import usaDict from "../locales/usa.json";
@@ -51,6 +51,15 @@ export const I18nProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const saved = localStorage.getItem(STORAGE_KEY);
     return normalizeLanguageCode(saved);
   });
+
+  useEffect(() => {
+    const htmlLangMap: Record<Language, string> = {
+      es: "es",
+      uk: "en-GB",
+      usa: "en-US",
+    };
+    document.documentElement.lang = htmlLangMap[language] || "es";
+  }, [language]);
 
   const setLanguage = useCallback(async (newLang: Language, persistToBackend: boolean = true) => {
     const validLang = normalizeLanguageCode(newLang);

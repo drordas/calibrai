@@ -742,7 +742,7 @@ export const LaunchExperimentView: React.FC<LaunchExperimentViewProps> = ({
                       >
                         <div
                           className={`w-3.5 h-3.5 rounded border flex items-center justify-center transition-colors ${
-                            isSelected ? "bg-white text-emerald-700 border-white" : "border-muted-foreground/40 bg-background/50"
+                            isSelected ? "bg-white text-emerald-700 dark:text-emerald-700 border-white" : "border-muted-foreground/40 bg-background/50"
                           }`}
                         >
                           {isSelected && <CheckSquare className="w-3.5 h-3.5" />}

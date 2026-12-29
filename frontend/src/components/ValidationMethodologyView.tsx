@@ -66,7 +66,7 @@ const MetricCalcInfo: React.FC<{
       <TooltipTrigger asChild>
         <button
           type="button"
-          className="inline-flex items-center justify-center ml-1 text-muted-foreground hover:text-primary transition-colors cursor-help align-middle focus:outline-none"
+          className="inline-flex items-center justify-center ml-1 text-muted-foreground hover:text-primary transition-colors cursor-help align-middle focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-sm"
           aria-label={`Cómo se calcula: ${title}`}
         >
           <Info className="w-3.5 h-3.5" />
@@ -1442,11 +1442,23 @@ export const ValidationMethodologyView: React.FC<ValidationMethodologyViewProps>
       {/* ADJUST BATTERIES & RECALCULATE MODAL */}
       {/* ──────────────────────────────────────────────────────────── */}
       {isAdjustModalOpen && (
-        <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <Card className="w-full max-w-2xl bg-card border border-border shadow-none rounded-md overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="adjust-methodology-modal-title"
+          className="fixed inset-0 z-50 bg-background/90 flex items-center justify-center p-4"
+          onClick={() => !isSaving && setIsAdjustModalOpen(false)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && !isSaving) setIsAdjustModalOpen(false);
+          }}
+        >
+          <Card
+            className="w-full max-w-2xl max-h-[90vh] bg-card border border-border shadow-none rounded-sm overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
             <CardHeader className="p-5 border-b border-border bg-muted/20 flex flex-row items-center justify-between">
               <div className="space-y-0.5">
-                <CardTitle className="text-sm font-semibold flex items-center gap-2 text-foreground">
+                <CardTitle id="adjust-methodology-modal-title" className="text-sm font-semibold flex items-center gap-2 text-foreground">
                   <Settings2 className="w-4 h-4 text-primary" />
                   <span>Ajustar Marco Metodológico y Recalcular</span>
                 </CardTitle>

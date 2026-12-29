@@ -713,7 +713,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
               className="h-9 w-full sm:col-span-2 justify-center px-3.5 text-xs font-semibold border-border bg-card hover:bg-muted text-foreground gap-1.5 rounded-sm cursor-pointer transition-colors"
             >
               <GitCompare className="w-3.5 h-3.5 text-primary shrink-0" />
-              <span>Comparar / Estabilidad</span>
+              <span>{t("dashboard.compareStability")}</span>
             </Button>
           </div>
         </div>
@@ -931,7 +931,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
           <span>{t("dashboard.loadingExperiments")}</span>
         </div>
       ) : experiments.length === 0 ? (
-        <Card className="border border-dashed border-border p-12 text-center space-y-4 rounded-lg bg-card">
+        <Card className="border border-dashed border-border p-12 text-center space-y-4 rounded-sm shadow-none bg-card">
           <div className="w-10 h-10 rounded-md bg-muted text-muted-foreground flex items-center justify-center mx-auto">
             <Layers className="w-5 h-5" />
           </div>
@@ -1574,7 +1574,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                                   className="w-full px-2 py-1.5 flex items-center justify-between gap-2 text-left hover:bg-primary/10 transition-colors cursor-pointer"
                                 >
                                   <span className="font-semibold text-primary">
-                                    Reintento automático · Intento #{rr.attempts || 1}
+                                    {t("dashboard.autoRetryAttempt", { attempt: rr.attempts || 1 })}
                                   </span>
                                   <ChevronDown
                                     className={`w-3.5 h-3.5 text-primary shrink-0 transition-transform ${
@@ -2148,7 +2148,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                                 );
                               }}
                               title={`#${pos} · ${m.name} (${m.status}) — clic para filtrar/ver`}
-                              className={`inline-flex items-center justify-center w-6 h-6 rounded-full border-2 font-mono text-[10px] font-bold shrink-0 cursor-pointer transition-all ${nodeStatusClasses(
+                              className={`inline-flex items-center justify-center w-7 h-7 rounded-full border-2 font-mono text-[10px] font-bold shrink-0 cursor-pointer transition-all ${nodeStatusClasses(
                                 m.status
                               )} ${
                                 isFocused
@@ -2371,9 +2371,9 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                   size="sm"
                   disabled={currentPage <= 1}
                   onClick={() => onPageChange(Math.max(1, currentPage - 1))}
-                  className="h-7 w-7 p-0 rounded-sm border-border bg-card hover:bg-muted disabled:opacity-40 cursor-pointer"
-                  title="Página anterior"
-                  aria-label="Página anterior"
+                  className="h-8 w-8 p-0 rounded-sm border-border bg-card hover:bg-muted disabled:opacity-40 cursor-pointer"
+                  title={t("dashboard.paginationPrev")}
+                  aria-label={t("dashboard.paginationPrev")}
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                 </Button>
@@ -2393,7 +2393,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                       variant={item === currentPage ? "default" : "outline"}
                       size="sm"
                       onClick={() => onPageChange(item)}
-                      className={`h-7 min-w-7 px-2 text-xs font-mono rounded-sm cursor-pointer ${
+                      className={`h-8 min-w-8 px-2 text-xs font-mono rounded-sm cursor-pointer ${
                         item === currentPage
                           ? "bg-primary text-primary-foreground border-primary hover:bg-primary/90"
                           : "border-border bg-card text-foreground hover:bg-muted"
@@ -2411,9 +2411,9 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                   size="sm"
                   disabled={currentPage >= totalPages}
                   onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
-                  className="h-7 w-7 p-0 rounded-sm border-border bg-card hover:bg-muted disabled:opacity-40 cursor-pointer"
-                  title="Página siguiente"
-                  aria-label="Página siguiente"
+                  className="h-8 w-8 p-0 rounded-sm border-border bg-card hover:bg-muted disabled:opacity-40 cursor-pointer"
+                  title={t("dashboard.paginationNext")}
+                  aria-label={t("dashboard.paginationNext")}
                 >
                   <ChevronRight className="w-3.5 h-3.5" />
                 </Button>
@@ -2421,7 +2421,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
 
               <div className="flex items-center justify-center sm:justify-end gap-2">
                 <span className="text-[11px] font-mono text-muted-foreground whitespace-nowrap">
-                  Por página:
+                  {t("dashboard.paginationPerPage")}
                 </span>
                 <Select
                   value={String(pageSize)}
@@ -2430,7 +2430,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                     onPageChange(1);
                   }}
                 >
-                  <SelectTrigger className="h-7 w-[68px] text-xs font-mono bg-card border-border rounded-sm">
+                  <SelectTrigger className="h-8 w-[68px] text-xs font-mono bg-card border-border rounded-sm">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -2508,7 +2508,7 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
       {/* Detail / Live Monitor Modal */}
       {showDetailModal && activeExpDetail && (
         <Dialog open={showDetailModal} onOpenChange={setShowDetailModal}>
-          <DialogContent className="max-w-4xl max-h-[90vh] bg-card border border-border p-6 flex flex-col rounded-lg">
+          <DialogContent className="max-w-4xl max-h-[90vh] bg-card border border-border p-6 flex flex-col rounded-sm shadow-none">
             <DialogHeader className="border-b border-border pb-3 pr-8">
               <div className="flex items-center justify-between">
                 <div className="space-y-0.5">

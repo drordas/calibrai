@@ -747,7 +747,7 @@ export const AppTutorial: React.FC<AppTutorialProps> = ({
     >
       {!rect && (
         <div
-          className="fixed inset-0 bg-black/60 backdrop-blur-[1px]"
+          className="fixed inset-0 bg-black/65"
           onClick={() => handleCloseAndCleanup(activeTour.id, "dismissed")}
         />
       )}

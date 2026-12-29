@@ -3255,7 +3255,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                         variant="ghost"
                         size="icon" aria-label="Eliminar"
                         onClick={() => removeModelFromExperiment(id)}
-                        className="w-7 h-7 ml-auto text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg"
+                        className="w-8 h-8 ml-auto text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-sm"
                         title={t("models.removeModelTooltip")}
                       >
                         <Trash2 className="w-3.5 h-3.5" />

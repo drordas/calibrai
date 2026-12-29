@@ -50,7 +50,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col font-sans">
       {/* Topbar */}
-      <header className="sticky top-0 z-30 bg-background/95 backdrop-blur-sm border-t-[3px] border-t-foreground border-b border-b-border">
+      <header className="sticky top-0 z-30 bg-background/95 border-t-[3px] border-t-foreground border-b border-b-border">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           {/* Brand with stacked subtitle */}
           <div className="flex items-center gap-2.5 shrink-0">

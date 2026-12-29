@@ -126,7 +126,12 @@
     "statusCompleted": "Completed",
     "statusFailed": "Failed",
     "statusCancelled": "Cancelled",
-    "statusDraft": "Draft"
+    "statusDraft": "Draft",
+    "compareStability": "Compare / Stability",
+    "autoRetryAttempt": "Auto-retry · Attempt #{attempt}",
+    "paginationPrev": "Previous page",
+    "paginationNext": "Next page",
+    "paginationPerPage": "Per page:"
   },
   "wizard": {
     "exitToExperiments": "Back to Experiments",
@@ -167,7 +172,6 @@
     "columns": "Columns",
     "size": "Size",
     "deleteThisDataset": "Delete this Dataset",
-
     "gtTitle": "Ground Truth Datasets (Expert Annotators)",
     "gtMultiOptional": "Optional Multi-Selection",
     "gtDesc": "Files with reference annotations from experts to benchmark models and measure inter-rater agreement (Adrian, Sandra, etc.)",
@@ -190,7 +194,6 @@
     "singleGtSelected": "1 Expert Annotator Selected: {name}",
     "multiGtSelected": "{count} Expert Annotators Selected: {names}",
     "deselectAllGt": "Deselect All Ground Truths",
-
     "columnMappingTitle": "Column Assignment for Benchmark",
     "columnMappingDesc": "Classify dataset columns so the prompt builder can interpolate {variable} placeholders and align predictions.",
     "colRolePrimary": "Primary Text",
@@ -202,7 +205,6 @@
     "colBadgeId": "ID",
     "colBadgeIgnore": "Unassigned",
     "colSampleValues": "Sample values:",
-
     "guideTitle": "Column Assignment Guide:",
     "guidePrimaryTitle": "Primary Text:",
     "guidePrimaryDesc": "The central content to evaluate or classify (e.g. review_text, claim, equation, question).",
@@ -210,7 +212,6 @@
     "guideContextDesc": "Metadata variables to inject into the prompt (e.g. rating, product_category, timestamp).",
     "guideIdTitle": "Row ID:",
     "guideIdDesc": "Unique row identifier used to match model predictions against Ground Truth in DuckDB.",
-
     "duckdbPreviewTitle": "Fast Preview & Analytical Inspection (DuckDB Engine)",
     "duckdbPreviewDesc": "Querying local memory in real time. Inspect columns before configuring prompts.",
     "searchPlaceholder": "Filter rows in real time...",
@@ -220,7 +221,6 @@
     "showingRows": "Showing {from} - {to} of {total} rows",
     "queryingDuckdb": "Querying DuckDB Engine...",
     "hundredPercentUnique": "100% unique",
-
     "deleteModalTitle": "Delete this Dataset?",
     "deleteModalDesc": "This action will permanently delete the corpus from storage and its associated analytical tables in DuckDB.",
     "deleteModalName": "Name:",
@@ -679,7 +679,9 @@
     "specFormulaCol": "Formula / Function",
     "specMeanCol": "Mean (μ)",
     "specRangeCol": "Range [Min, Max]",
-    "specStdCol": "Std Dev (σ)"
+    "specStdCol": "Std Dev (σ)",
+    "modelConfigTitle": "Model Configuration",
+    "runModels": "Run models"
   },
   "live": {
     "title": "Real-Time Inference Streaming",
@@ -951,7 +953,7 @@
     "acceptShare": "Accept",
     "rejectShare": "Decline",
     "viewTooltip": "View dataset",
-    "copyTooltip": "Create dataset copy",
+    "copyTooltip": "Independent copy",
     "copySuccess": "Copy of \"{name}\" created successfully.",
     "deleteTooltip": "Delete dataset",
     "shareTooltip": "Share dataset",
@@ -983,8 +985,7 @@
     "uploadFileLabel": "File",
     "uploading": "Uploading...",
     "uploadSuccess": "Dataset uploaded successfully.",
-    "renameTooltip": "Edit name",
-    "copyTooltip": "Independent copy"
+    "renameTooltip": "Edit name"
   },
   "notifications": {
     "title": "Notifications",

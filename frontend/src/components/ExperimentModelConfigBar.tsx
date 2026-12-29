@@ -350,7 +350,7 @@ export const ExperimentModelConfigBar: React.FC<ExperimentModelConfigBarProps> =
           <div className="flex items-center gap-2 text-xs font-serif font-bold text-foreground">
             <ChevronDown className="w-4 h-4 text-primary transition-transform duration-200 -rotate-90 group-open:rotate-0 shrink-0" />
             <Sliders className="w-4 h-4 text-primary shrink-0" />
-            <span>Configuración de Modelos</span>
+            <span>{t("results.modelConfigTitle")}</span>
           </div>
           <Badge
             variant="outline"
@@ -592,7 +592,7 @@ export const ExperimentModelConfigBar: React.FC<ExperimentModelConfigBarProps> =
                               variant="ghost"
                               size="icon"
                               onClick={() => setEditingModelId(null)}
-                              className="h-7 w-7 rounded-sm"
+                              className="h-8 w-8 rounded-sm"
                               title="Cancelar"
                             >
                               <X className="w-3.5 h-3.5" />
@@ -606,7 +606,7 @@ export const ExperimentModelConfigBar: React.FC<ExperimentModelConfigBarProps> =
                               size="icon"
                               aria-label="Editar parámetros"
                               onClick={() => startEdit(rowKey, current)}
-                              className="h-7 w-7 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-sm"
+                              className="h-8 w-8 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-sm"
                               title="Editar parámetros de este modelo"
                             >
                               <Pencil className="w-3.5 h-3.5" />
@@ -642,7 +642,7 @@ export const ExperimentModelConfigBar: React.FC<ExperimentModelConfigBarProps> =
                                     aria-label="Eliminar modelo"
                                     disabled={!canDelete}
                                     onClick={handleDeleteClick}
-                                    className="h-7 w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-sm disabled:opacity-35 disabled:cursor-not-allowed"
+                                    className="h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-sm disabled:opacity-35 disabled:cursor-not-allowed"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </Button>
@@ -692,7 +692,7 @@ export const ExperimentModelConfigBar: React.FC<ExperimentModelConfigBarProps> =
             >
               <Play className="w-3.5 h-3.5" />
               <span>
-                Ejecutar modelos{eligibleRows.length > 0 ? ` (${eligibleRows.length})` : ""}
+                {t("results.runModels")}{eligibleRows.length > 0 ? ` (${eligibleRows.length})` : ""}
               </span>
             </Button>
           )}
@@ -705,7 +705,7 @@ export const ExperimentModelConfigBar: React.FC<ExperimentModelConfigBarProps> =
           <DialogHeader className="border-b border-border pb-3">
             <DialogTitle className="font-serif text-base font-bold text-foreground flex items-center gap-2">
               <Play className="w-4 h-4 text-primary" />
-              <span>Ejecutar modelos</span>
+              <span>{t("results.runModels")}</span>
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
               Selecciona qué modelos nuevos o con parámetros modificados quieres ejecutar sobre este experimento.

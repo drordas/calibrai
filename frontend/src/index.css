@@ -35,6 +35,11 @@
     --destructive: 8 74% 42%;
     --destructive-foreground: 36 33% 98%;
 
+    /* Semantic Status Tokens */
+    --status-success: 152 60% 28%;
+    --status-warning: 32 82% 36%;
+    --status-info: 214 52% 25%;
+
     /* Crisp Booktabs Rules (#D5CFC2) */
     --border: 39 18% 80%;
     --input: 39 18% 78%;
@@ -68,6 +73,11 @@
 
     --destructive: 4 72% 54%;
     --destructive-foreground: 38 33% 98%;
+
+    /* Semantic Status Tokens (Dark) */
+    --status-success: 152 50% 52%;
+    --status-warning: 38 80% 60%;
+    --status-info: 214 55% 66%;
 
     --border: 225 8% 21%;
     --input: 225 8% 22%;
@@ -166,9 +176,15 @@
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
     transition-duration: 120ms !important;
     scroll-behavior: auto !important;
+  }
+  .animate-pulse,
+  .animate-ping {
+    animation-duration: 2.4s !important;
+    animation-timing-function: ease-in-out !important;
+  }
+  .animate-spin {
+    animation-duration: 1.8s !important;
   }
 }

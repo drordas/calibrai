@@ -1183,7 +1183,7 @@ export function App() {
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col font-sans relative overflow-x-hidden">
       {/* Monograph Double-Ruled Editorial Masthead */}
-      <header className="sticky top-0 z-30 bg-background/95 backdrop-blur-sm border-t-[3px] border-t-foreground border-b border-b-foreground/85">
+      <header className="sticky top-0 z-30 bg-background/95 border-t-[3px] border-t-foreground border-b border-b-foreground/85">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 min-h-16 py-2.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 lg:gap-3">
           {/* Left Editorial Masthead & Active Dataset Telemetry */}
           <button

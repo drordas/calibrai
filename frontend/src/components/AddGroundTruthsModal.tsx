@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from "react";
-import { Plus, RefreshCw, X } from "lucide-react";
+import { Plus, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   addExperimentGroundTruths,
   CompatibleGroundTruth,
@@ -73,35 +73,17 @@ export const AddGroundTruthsModal: React.FC<AddGroundTruthsModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4"
-      onClick={onClose}
-    >
-      <Card
-        className="w-full max-w-lg bg-card border-border shadow-none"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <CardHeader className="pb-3 border-b border-border flex flex-row items-center justify-between">
-          <div>
-            <CardTitle className="text-sm font-semibold">
-              Añadir Corpus de Validación (Ground Truth)
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Solo muestra corpus compatibles con el dataset del experimento. Recalcula métricas sin coste de LLM.
-            </CardDescription>
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Cerrar"
-            onClick={onClose}
-            className="h-9 w-9 sm:h-7 sm:w-7 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </Button>
-        </CardHeader>
-        <CardContent className="p-4 space-y-3">
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto bg-card border border-border p-0 gap-0 shadow-none sm:rounded-sm">
+        <DialogHeader className="p-4 pr-10 border-b border-border text-left space-y-1">
+          <DialogTitle className="text-sm font-semibold">
+            Añadir Corpus de Validación (Ground Truth)
+          </DialogTitle>
+          <DialogDescription className="text-xs">
+            Solo muestra corpus compatibles con el dataset del experimento. Recalcula métricas sin coste de LLM.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="p-4 space-y-3">
           {error && (
             <div className="text-xs text-destructive bg-destructive/10 border border-destructive/30 rounded-sm px-2.5 py-1.5">
               {error}
@@ -169,8 +151,8 @@ export const AddGroundTruthsModal: React.FC<AddGroundTruthsModalProps> = ({
               <span>{submitting ? "Añadiendo..." : "Añadir y recalcular"}</span>
             </Button>
           </div>
-        </CardContent>
-      </Card>
-    </div>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 };

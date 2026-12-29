@@ -761,7 +761,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
                       >
                         <div
                           className={`w-3.5 h-3.5 rounded border flex items-center justify-center transition-colors ${
-                            isSelected ? "bg-white text-emerald-700 border-white" : "border-muted-foreground/40 bg-background/50"
+                            isSelected ? "bg-white text-emerald-700 dark:text-emerald-700 border-white" : "border-muted-foreground/40 bg-background/50"
                           }`}
                         >
                           {isSelected && <CheckSquare className="w-3.5 h-3.5" />}
@@ -1207,7 +1207,7 @@ export const DatasetViewer: React.FC<DatasetViewerProps> = ({
 
           <div className="relative">
             {loading && (
-              <div className="absolute inset-0 bg-background/60 backdrop-blur-sm flex items-center justify-center z-20">
+              <div className="absolute inset-0 bg-background/80 flex items-center justify-center z-20">
                 <span className="text-xs font-semibold text-primary animate-pulse flex items-center gap-2">
                   <Loader2 className="w-4 h-4 animate-spin" />
                   <span>{t("dataset.queryingDuckdb")}</span>

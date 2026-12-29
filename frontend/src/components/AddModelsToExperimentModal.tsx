@@ -233,6 +233,15 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
     });
   }, [nonExecutedModels, selectedProviders, search]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen || !experimentId) return null;
 
   const toggleProvider = (provider: string) => {
@@ -382,16 +391,19 @@ export const AddModelsToExperimentModal: React.FC<AddModelsToExperimentModalProp
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="add-models-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-background/90 p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-md border border-border bg-card shadow-none overflow-hidden"
+        className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-sm border border-border bg-card shadow-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-muted/20">
           <div>
-            <h3 className="text-sm font-semibold text-foreground">
+            <h3 id="add-models-modal-title" className="text-sm font-semibold text-foreground">
               Añadir Modelo al experimento
             </h3>
             <p className="text-xs text-muted-foreground truncate max-w-md">

@@ -126,7 +126,12 @@
     "statusCompleted": "Completado",
     "statusFailed": "Fallido",
     "statusCancelled": "Cancelado",
-    "statusDraft": "Borrador"
+    "statusDraft": "Borrador",
+    "compareStability": "Comparar / Estabilidad",
+    "autoRetryAttempt": "Reintento automático · Intento #{attempt}",
+    "paginationPrev": "Página anterior",
+    "paginationNext": "Página siguiente",
+    "paginationPerPage": "Por página:"
   },
   "wizard": {
     "exitToExperiments": "Volver a Experimentos",
@@ -167,7 +172,6 @@
     "columns": "Columnas",
     "size": "Tamaño",
     "deleteThisDataset": "Eliminar este Dataset",
-
     "gtTitle": "Datasets de Ground Truth (Anotadores Expertos)",
     "gtMultiOptional": "Multi-Selección Opcional",
     "gtDesc": "Archivos con anotaciones de referencia de expertos para contrastar modelos y medir acuerdo inter-jueces (Adrián, Sandra, etc.)",
@@ -190,7 +194,6 @@
     "singleGtSelected": "1 Anotador Experto Seleccionado: {name}",
     "multiGtSelected": "{count} Anotadores Expertos Seleccionados: {names}",
     "deselectAllGt": "Desmarcar Todos los Ground Truth",
-
     "columnMappingTitle": "Asignación de Columnas para el Benchmark",
     "columnMappingDesc": "Clasifica las columnas del dataset para que el constructor de prompts pueda interpolar variables {variable} y alinear predicciones.",
     "colRolePrimary": "Texto Principal",
@@ -202,7 +205,6 @@
     "colBadgeId": "ID",
     "colBadgeIgnore": "Sin asignar",
     "colSampleValues": "Valores muestra:",
-
     "guideTitle": "Guía de Asignación de Columnas:",
     "guidePrimaryTitle": "Texto Principal:",
     "guidePrimaryDesc": "El contenido central a evaluar o clasificar (ej: review_text, claim, ecuación, pregunta).",
@@ -210,7 +212,6 @@
     "guideContextDesc": "Variables de apoyo que se inyectan en el prompt (ej: rating, product_category, fecha).",
     "guideIdTitle": "ID Fila:",
     "guideIdDesc": "Identificador único de fila para cruzar predicciones con Ground Truth en DuckDB.",
-
     "duckdbPreviewTitle": "Vista Previa Rápida & Inspección Analítica (Motor DuckDB)",
     "duckdbPreviewDesc": "Consultando memoria local en tiempo real. Revisa las columnas antes de configurar prompts.",
     "searchPlaceholder": "Filtrar filas en tiempo real...",
@@ -220,7 +221,6 @@
     "showingRows": "Mostrando {from} - {to} de {total} filas",
     "queryingDuckdb": "Consultando Motor DuckDB...",
     "hundredPercentUnique": "100% únicos",
-
     "deleteModalTitle": "¿Eliminar este Dataset?",
     "deleteModalDesc": "Esta acción eliminará permanentemente el corpus de la base de datos y sus tablas analíticas asociadas en DuckDB.",
     "deleteModalName": "Nombre:",
@@ -679,7 +679,9 @@
     "specFormulaCol": "Fórmula / Función",
     "specMeanCol": "Media (μ)",
     "specRangeCol": "Rango [Min, Max]",
-    "specStdCol": "Desv. Est. (σ)"
+    "specStdCol": "Desv. Est. (σ)",
+    "modelConfigTitle": "Configuración de Modelos",
+    "runModels": "Ejecutar modelos"
   },
   "live": {
     "title": "Streaming de Inferencia en Tiempo Real",
@@ -951,7 +953,7 @@
     "acceptShare": "Aceptar",
     "rejectShare": "Rechazar",
     "viewTooltip": "Ver dataset",
-    "copyTooltip": "Crear copia del dataset",
+    "copyTooltip": "Copia independiente",
     "copySuccess": "Copia de \"{name}\" creada correctamente.",
     "deleteTooltip": "Eliminar dataset",
     "shareTooltip": "Compartir dataset",
@@ -983,8 +985,7 @@
     "uploadFileLabel": "Archivo",
     "uploading": "Subiendo...",
     "uploadSuccess": "Dataset cargado correctamente.",
-    "renameTooltip": "Editar nombre",
-    "copyTooltip": "Copia independiente"
+    "renameTooltip": "Editar nombre"
   },
   "notifications": {
     "title": "Notificaciones",

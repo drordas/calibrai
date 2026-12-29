@@ -143,7 +143,7 @@ export const PairwiseMatrix: React.FC<PairwiseMatrixProps> = ({
         tabIndex={0}
         role="region"
         aria-label={isNumericTask ? t("results.matrixNumericTitle") : t("results.matrixConsensusTitle")}
-        className="bg-card border border-border rounded-lg shadow-none p-5 overflow-x-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        className="bg-card border border-border rounded-sm shadow-none p-5 overflow-x-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       >
         <table className="border-collapse mx-auto">
           <thead>
@@ -239,7 +239,7 @@ export const PairwiseMatrix: React.FC<PairwiseMatrixProps> = ({
 
       {/* Selected Pair Deep Dive Card */}
       {selectedPair && (
-        <Card className="bg-card border border-border rounded-lg p-5 space-y-4">
+        <Card className="bg-card border border-border rounded-sm shadow-none p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-border pb-3">
             <div className="flex items-center gap-2 flex-wrap">
               <Layers className="w-4 h-4 text-muted-foreground" />
@@ -367,7 +367,7 @@ export const PairwiseMatrix: React.FC<PairwiseMatrixProps> = ({
               </span>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {Object.entries(selectedPair.dimension_agreements).map(([dim, rate]) => (
-                  <div key={dim} className="p-2.5 rounded-lg bg-muted/30 border border-border flex items-center justify-between text-xs">
+                  <div key={dim} className="p-2.5 rounded-sm bg-muted/30 border border-border flex items-center justify-between text-xs">
                     <span className="font-medium text-muted-foreground capitalize">
                       {dim.replace(/_/g, " ")}
                     </span>
