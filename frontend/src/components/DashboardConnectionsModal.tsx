@@ -4,6 +4,8 @@ import {
   ConnectionProfileItem,
   ConnectionProfileShareItem,
   deleteConnectionProfile,
+  discoverLocalModels,
+  discoverRemoteModels,
   fetchConnectionProfiles,
   fetchProfileShares,
   revokeProfileShare,
@@ -34,6 +36,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   AlertCircle,
+  CircleCheckBig,
   Cloud,
   Eye,
   EyeOff,
@@ -42,6 +45,7 @@ import {
   Pencil,
   Plug,
   Plus,
+  Save,
   Server,
   Share2,
   Trash2,
@@ -112,6 +116,8 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
   const [showNewKey, setShowNewKey] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [isTestingCreate, setIsTestingCreate] = useState(false);
+  const [testCreateResult, setTestCreateResult] = useState<{ ok: boolean; text: string } | null>(null);
 
   const handleOpenCreate = () => {
     setNewName("");
@@ -128,7 +134,68 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
     setNewExtraBody("");
     setShowNewKey(false);
     setCreateError(null);
+    setTestCreateResult(null);
     setShowCreateModal(true);
+  };
+
+  const handleTestNewConnection = async () => {
+    setCreateError(null);
+    setTestCreateResult(null);
+    setIsTestingCreate(true);
+    try {
+      if (newProvider === "ollama") {
+        const res = await discoverLocalModels(newUrl.trim() || "http://localhost:11434", undefined, newApiKey.trim());
+        if (res.is_online) {
+          setTestCreateResult({
+            ok: true,
+            text: `Conexión correcta · ${res.models?.length ?? 0} modelo(s) local(es) detectado(s).`,
+          });
+        } else {
+          setTestCreateResult({
+            ok: false,
+            text: (res as any).error || (res as any).message || "El servidor Ollama no respondió.",
+          });
+        }
+      } else {
+        const key = newApiKey.trim();
+        if (!key) {
+          setTestCreateResult({ ok: false, text: "Introduce una API Key antes de probar la conexión." });
+          return;
+        }
+        let configJson: Record<string, any> | null = null;
+        if (newProvider === "openai_compatible" || newProvider === "openai-compatible") {
+          const extra: Record<string, any> = {};
+          if (newExtraHeaders.trim()) extra.extra_headers = JSON.parse(newExtraHeaders);
+          if (newExtraBody.trim()) extra.extra_body = JSON.parse(newExtraBody);
+          if (Object.keys(extra).length > 0) configJson = extra;
+        }
+        const res = await discoverRemoteModels(
+          newProvider,
+          key,
+          undefined,
+          newUrl.trim() || undefined,
+          configJson
+        );
+        if (res.is_valid) {
+          setTestCreateResult({
+            ok: true,
+            text: `Conexión correcta · ${res.models?.length ?? 0} modelo(s) disponible(s).`,
+          });
+        } else {
+          setTestCreateResult({
+            ok: false,
+            text: (res as any).error || (res as any).message || "No se pudo validar la clave con el proveedor.",
+          });
+        }
+      }
+    } catch (err: any) {
+      setTestCreateResult({
+        ok: false,
+        text: err?.message || "Error al probar la conexión.",
+      });
+    } finally {
+      setIsTestingCreate(false);
+    }
   };
 
   const handleConfirmCreate = async (e: React.FormEvent) => {
@@ -989,24 +1056,56 @@ export const DashboardConnectionsModal: React.FC<DashboardConnectionsModalProps>
               </div>
             )}
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-border">
+            {testCreateResult && (
+              <div
+                className={`p-2 rounded-sm border text-xs flex items-center gap-2 ${
+                  testCreateResult.ok
+                    ? "bg-emerald-500/10 border-emerald-600/30 text-emerald-700 dark:text-emerald-300"
+                    : "bg-destructive/10 border-destructive/30 text-destructive"
+                }`}
+              >
+                {testCreateResult.ok ? (
+                  <CircleCheckBig className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>{testCreateResult.text}</span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-border">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={isCreating}
+                disabled={isCreating || isTestingCreate}
                 onClick={() => setShowCreateModal(false)}
                 className="h-9 sm:h-8 text-xs"
               >
                 Cancelar
               </Button>
               <Button
-                type="submit"
+                type="button"
+                variant="outline"
                 size="sm"
-                disabled={isCreating}
+                disabled={isCreating || isTestingCreate}
+                onClick={handleTestNewConnection}
                 className="h-9 sm:h-8 text-xs gap-1.5"
               >
-                {isCreating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                {isTestingCreate ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CircleCheckBig className="w-3.5 h-3.5 text-primary" />
+                )}
+                <span>{isTestingCreate ? "Probando..." : "Probar conexión"}</span>
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={isCreating || isTestingCreate}
+                className="h-9 sm:h-8 text-xs gap-1.5"
+              >
+                {isCreating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                 <span>{isCreating ? "Guardando..." : "Guardar conexión"}</span>
               </Button>
             </div>

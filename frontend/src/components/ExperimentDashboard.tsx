@@ -1484,7 +1484,9 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                         Math.min((exp.current_sample_index || 0) + 1, exp.total_samples || exp.sample_size);
 
                       const hasMultipleModels = Boolean(exp.model_ids && exp.model_ids.length > 1);
-                      const displayedModelStep = completedModelsCount;
+                      const displayedModelStep = isProcessing
+                        ? Math.min(completedModelsCount + 1, exp.model_ids.length)
+                        : completedModelsCount;
                       const modelProgressPct = Math.min(
                         100,
                         Math.max(0, ((exp.current_sample_index || 0) / totalRows) * 100)
@@ -1498,7 +1500,9 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                               <span className="flex items-center gap-1.5 flex-wrap min-w-0">
                                 {hasMultipleModels ? (
                                   <span>
-                                    Progreso general ({displayedModelStep}/{exp.model_ids.length} modelos)
+                                    {isProcessing
+                                      ? `Progreso general (modelo ${displayedModelStep}/${exp.model_ids.length})`
+                                      : `Progreso general (${displayedModelStep}/${exp.model_ids.length} modelos)`}
                                   </span>
                                 ) : isLoadingVram ? (
                                   <span className="flex items-center gap-1.5 text-blue-700 dark:text-blue-400 font-semibold">
@@ -1679,16 +1683,17 @@ export const ExperimentDashboard: React.FC<ExperimentDashboardProps> = ({
                       </div>
                     )}
 
-                    {/* Pause Button (icon-only, matching Eye and Trash2) */}
-                    {isProcessing && (
+                    {/* Pause / Remove-from-Queue Button (icon-only, matching Eye and Trash2) */}
+                    {(isProcessing || isQueued) && (
                       <Button
                         type="button"
                         variant="ghost"
-                        size="icon" aria-label="Pausar"
+                        size="icon"
+                        aria-label={isQueued ? "Quitar de la cola" : "Pausar"}
                         disabled={isActionLoading}
                         onClick={(e) => handlePause(exp.id, e)}
                         className="h-9 w-9 sm:h-7 sm:w-7 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-all duration-150"
-                        title={t("dashboard.pause")}
+                        title={isQueued ? "Quitar de la cola y pausar" : t("dashboard.pause")}
                       >
                         <Pause className="w-3.5 h-3.5" />
                       </Button>

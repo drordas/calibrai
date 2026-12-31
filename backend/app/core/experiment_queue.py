@@ -60,8 +60,33 @@ class ExperimentQueueManager:
             except Exception:
                 pass
 
+    @staticmethod
+    def _get_experiment_connectors(exp: Experiment) -> set:
+        """Returns connector identifiers used by an experiment so distinct connectors can run in parallel."""
+        connectors = set()
+        eval_spec = exp.eval_spec if isinstance(exp.eval_spec, dict) else {}
+        ollama_url = str(eval_spec.get("ollama_url") or "default").rstrip("/").lower()
+        for mid in (exp.model_ids or []):
+            low = str(mid or "").lower()
+            if ":cloud" in low:
+                connectors.add(f"ollama_cloud:{low.split(':')[0]}")
+            elif low.startswith("ollama/") or "ollama" in low:
+                connectors.add(f"ollama:{ollama_url}")
+            elif "/" in low:
+                provider = low.split("/", 1)[0]
+                connectors.add(f"cloud:{provider}")
+            elif "gemini" in low:
+                connectors.add("cloud:gemini")
+            elif "gpt-" in low:
+                connectors.add("cloud:openai")
+            elif "claude" in low:
+                connectors.add("cloud:anthropic")
+            else:
+                connectors.add(f"ollama:{ollama_url}")
+        return connectors
+
     async def enqueue_or_start(self, exp_id: str):
-        """Starts experiment immediately if parallel or if no sequential is currently running."""
+        """Starts immediately when connectors are free (or parallel mode); queues only on shared connector conflict."""
         async with self._queue_lock:
             db: Session = SessionLocal()
             try:
@@ -69,21 +94,34 @@ class ExperimentQueueManager:
                 if not exp:
                     return
 
-                # If sequential, check if another sequential is currently executing
-                if exp.execution_mode == "sequential":
-                    active_running = db.query(Experiment).filter(
+                eval_spec = exp.eval_spec if isinstance(exp.eval_spec, dict) else {}
+                force_parallel = bool(eval_spec.get("force_parallel"))
+                target_connectors = self._get_experiment_connectors(exp)
+
+                # If sequential and not forced parallel, check only running experiments that share a connector
+                if exp.execution_mode == "sequential" and not force_parallel:
+                    running_exps = db.query(Experiment).filter(
                         Experiment.status == "running",
                         Experiment.execution_mode == "sequential",
                         Experiment.id != exp_id
-                    ).first()
+                    ).all()
 
-                    if active_running and self.is_running(active_running.id):
+                    conflict = None
+                    for r_exp in running_exps:
+                        if not self.is_running(r_exp.id):
+                            continue
+                        r_connectors = self._get_experiment_connectors(r_exp)
+                        if target_connectors & r_connectors:
+                            conflict = r_exp
+                            break
+
+                    if conflict is not None:
                         exp.status = "queued"
                         db.commit()
                         await self.broadcast(exp_id, "status_change", {"status": "queued"})
                         return
 
-                # Otherwise start execution directly
+                # Otherwise start execution directly (including in parallel with other connectors)
                 self._pause_flags[exp_id] = False
                 self._cancel_flags[exp_id] = False
                 exp.status = "running"
@@ -139,16 +177,21 @@ class ExperimentQueueManager:
                 except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
                     pass
 
+        was_running = False
         db: Session = SessionLocal()
         try:
             exp = db.query(Experiment).filter(Experiment.id == exp_id).first()
             if exp and exp.status in ("queued", "running"):
+                was_running = exp.status == "running"
                 exp.status = "paused"
                 exp.paused_at = _utcnow_naive()
                 db.commit()
                 await self.broadcast(exp_id, "status_change", {"status": "paused"})
         finally:
             db.close()
+
+        if was_running:
+            await self._check_next_in_queue()
 
     async def resume_experiment(self, exp_id: str):
         """Resumes a paused experiment from its row checkpoint."""
@@ -222,22 +265,39 @@ class ExperimentQueueManager:
         await self._check_next_in_queue()
 
     async def _check_next_in_queue(self):
-        """Checks and starts the next queued sequential experiment."""
+        """Starts every queued sequential experiment whose connectors are currently free (FIFO)."""
         async with self._queue_lock:
             db: Session = SessionLocal()
             try:
-                next_exp = db.query(Experiment).filter(
+                running_exps = db.query(Experiment).filter(
+                    Experiment.status == "running",
+                    Experiment.execution_mode == "sequential",
+                ).all()
+                busy_connectors = set()
+                for r_exp in running_exps:
+                    if self.is_running(r_exp.id):
+                        busy_connectors.update(self._get_experiment_connectors(r_exp))
+
+                queued_exps = db.query(Experiment).filter(
                     Experiment.status == "queued",
                     Experiment.execution_mode == "sequential"
-                ).order_by(Experiment.created_at.asc()).first()
+                ).order_by(Experiment.created_at.asc()).all()
 
-                if next_exp:
+                for next_exp in queued_exps:
+                    eval_spec = next_exp.eval_spec if isinstance(next_exp.eval_spec, dict) else {}
+                    force_parallel = bool(eval_spec.get("force_parallel"))
+                    target_connectors = self._get_experiment_connectors(next_exp)
+                    if not force_parallel and (target_connectors & busy_connectors):
+                        continue
+
                     next_id = next_exp.id
                     next_exp.status = "running"
                     if not next_exp.started_at:
                         next_exp.started_at = _utcnow_naive()
                     db.commit()
-                    
+
+                    if not force_parallel:
+                        busy_connectors.update(target_connectors)
                     self._pause_flags[next_id] = False
                     self._cancel_flags[next_id] = False
                     await self.broadcast(next_id, "status_change", {"status": "running"})
